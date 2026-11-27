@@ -727,6 +727,7 @@ class BaseGenerator:
                 process_defaults
                 and isinstance(child_node, ColumnNode)
                 and util.get_column_constraint_expression(child_node.expr)
+                and not selected_node  # Don't double-process the default node
             ):
                 default_node = child_node
                 # TODO: unset all index positions, set 'default=true' as position

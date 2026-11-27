@@ -40,8 +40,14 @@ def test__insert_on_conflict_with_table(holder):
     """
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
-    assert h.holders[0].transformed.statement.sql(dialect=DIALECT) == "INSERT INTO fruit.processed (name, kind) SELECT r.name AS name, 'apple' AS kind FROM fruit.raw AS r"
-    assert h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT) == "INSERT INTO fruit.processed (kind) SELECT 'apple' || r.kind AS kind FROM fruit.raw AS r"
+    assert (
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed (name, kind) SELECT r.name AS name, 'apple' AS kind FROM fruit.raw AS r"
+    )
+    assert (
+        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed (kind) SELECT 'apple' || r.kind AS kind FROM fruit.raw AS r"
+    )
 
     assert h.paths == [
         ["column[fruit.raw.name]", "column[fruit.processed.name]"],
@@ -66,7 +72,8 @@ def test__insert_on_conflict_with_values(holder):
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
     assert (
-        h.holders[0].transformed.statement.sql(dialect=DIALECT) == "INSERT INTO fruit.processed (name, created_at) SELECT 'pear' AS name, CURRENT_TIMESTAMP AS created_at"
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed (name, created_at) SELECT 'pear' AS name, CURRENT_TIMESTAMP AS created_at"
     )
     # The inner UPDATE query
     assert (
@@ -96,7 +103,10 @@ def test__insert_on_conflict_do_nothing(holder):
     """
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
-    assert h.holders[0].transformed.statement.sql(dialect=DIALECT) == "INSERT INTO fruit.processed (name) SELECT 'john' AS name"
+    assert (
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed (name) SELECT 'john' AS name"
+    )
 
     assert h.paths == [['literal["john"]', "column[fruit.processed.name]"]]
     assert len(h.nodes) == 2
@@ -133,17 +143,15 @@ def test__insert_default_values(holder):
     assert h.paths == [
         ["null[NULL]", "column[fruit.b.color]"],
         ["literal[-1]", "column[fruit.b.age]"],
-        ["literal[-1]", "column[fruit.b.age]"],
         ["null[NULL]", "column[fruit.a.name]"],
         ["null[NULL]", "column[fruit.a.kind]"],
-        ["literal[99]", "column[fruit.a.size]"],
         ["literal[99]", "column[fruit.a.size]"],
     ]
     assert (
         h.holders[2].transformed.statement.sql() == "INSERT INTO fruit.b (color, age) SELECT NULL AS color, -1 AS age"
     )
-    assert len(h.nodes) == 12
-    assert len(h.edges) == 7
+    assert len(h.nodes) == 10
+    assert len(h.edges) == 5
 
 
 def test__insert_select_with_aliases(holder):
