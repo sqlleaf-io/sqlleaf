@@ -84,7 +84,10 @@ def test__select_basic(holder):
     SELECT * FROM source;
     """
     h = holder(sql=sql, dialect=DIALECT)
-    assert h.holders[1].transformed.statement.sql(dialect=DIALECT) == "SELECT source.name AS name FROM public.source AS source"
+    assert (
+        h.holders[1].transformed.statement.sql(dialect=DIALECT)
+        == "SELECT source.name AS name FROM public.source AS source"
+    )
     assert h.paths == []
     assert h.nodes_full == []
 
@@ -96,7 +99,9 @@ def test__select_unknown_target_table_fails(holder):
         """
         holder(sql=sql, dialect=DIALECT)
 
-    assert e.value.args[0] == "Could not find table 'unknown_table'. Did you forget to define a 'CREATE TABLE' statement?"
+    assert (
+        e.value.args[0] == "Could not find table 'unknown_table'. Did you forget to define a 'CREATE TABLE' statement?"
+    )
 
 
 def test__select_unknown_source_table_fails(holder):
@@ -690,6 +695,34 @@ def test__select_table_alias_one_column(holder):
     ]
     assert len(h.nodes) == 6
     assert len(h.edges) == 4
+
+
+prefixed_string_literals = [
+    ("N'Alice'", "Alice"),
+    ("X'1F'", "1F"),
+    ("B'101'", "101"),
+    ("E'a\\nb'", "a\nb"),
+    ("$$hello$$", "hello"),
+    ("U&'d\\0061t'", "d\\0061t"),
+]
+
+
+@pytest.mark.parametrize("case, value", prefixed_string_literals)
+def test__select_prefixed_string_literal(holder, case: str, value: str):
+    sql = f"""
+    CREATE TABLE target (name VARCHAR(50));
+
+    INSERT INTO target (name)
+    SELECT {case};
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [[f'literal["{value}"]', "column[public.target.name]"]]
+    assert h.nodes_full == [
+        f'literal[name="{value}" type=UNKNOWN position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
+        "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=public]]",
+    ]
+    assert len(h.edges) == 1
 
 
 # TODO:
