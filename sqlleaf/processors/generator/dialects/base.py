@@ -244,6 +244,21 @@ class BaseGenerator:
         parent = self.create_node(LiteralNode(name=expr.sql()).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
+    @process.register(exp.National)
+    @process.register(exp.HexString)
+    @process.register(exp.BitString)
+    @process.register(exp.ByteString)
+    @process.register(exp.RawString)
+    @process.register(exp.UnicodeString)
+    def process_prefixed_string(
+        self, expr: exp.Expr, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT N'hello' AS greeting, X'1F' AS hex, B'101' AS bits, E'a\\nb' AS bytes, $$hi$$ AS raw, U&'d\\0061t' AS uni
+        """
+        literal = exp.Literal.string(expr.this)
+        yield from self.process_literal(literal, gen_ctx.replace(expr=literal), pos_ctx)
+
     @process.register
     def process_star(
         self, expr: exp.Star, gen_ctx: GeneratorContext, pos_ctx: PositionContext
