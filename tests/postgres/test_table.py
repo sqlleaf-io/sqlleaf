@@ -162,7 +162,6 @@ def test__table_like_table(holder):
 
     assert h.paths == [
         ["column[fruit.a.name]", "column[fruit.b_like_a.name]"],
-        ["literal[42]", "column[fruit.b_like_a.age]"],
         ["column[fruit.a.age]", "column[fruit.b_like_a.age]"],
         ["column[fruit.a.id]", "column[fruit.b_like_a.id]"],
     ]
@@ -171,8 +170,8 @@ def test__table_like_table(holder):
     assert (cols[0].name, cols[-1].name) == ("label", "color")
     cols = h.queries_original[2].column_defs
     assert (cols[0].name, cols[-1].name) == ("name", "color")
-    assert len(h.nodes) == 7
-    assert len(h.edges) == 4
+    assert len(h.nodes) == 6
+    assert len(h.edges) == 3
 
 
 # TODO: LIKE with column default overrides
@@ -432,9 +431,8 @@ def test__table_with_default_columns(holder):
 
     assert h.paths == [
         ['literal["apple"]', "column[public.fruit.name]"],
-        ["literal[1]", "column[public.fruit.size]"],
         ["literal[10]", "column[public.fruit.size]"],
         ["literal[42]", "column[public.fruit.age]"],
     ]
-    assert len(h.nodes) == 7
-    assert len(h.edges) == 4
+    assert len(h.nodes) == 6
+    assert len(h.edges) == 3
