@@ -27,7 +27,6 @@ class Query:
         object_mapping: mappings.ObjectMapping,
         source_info: SourceInfo | None,
         target_info: TargetInfo | None,
-        skip_type_annotation: bool = False,
     ):
         self.kind = self.KIND
         self.dialect = dialect
@@ -40,9 +39,7 @@ class Query:
         for expr in statement.walk():
             expr.pop_comments()
 
-        if skip_type_annotation:
-            # Prevent overwriting the types with UNKNOWN if they've already been annotated
-            annotate_types(statement, dialect=dialect, schema=object_mapping)
+        annotate_types(statement, dialect=dialect, schema=object_mapping, overwrite_types=True)
 
         self.statement: exp.Expr = statement
         self.statement_index = statement_index  # The position of this query within a list of queries

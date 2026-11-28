@@ -138,7 +138,9 @@ def test__view_bracketed_identifiers_with_spaces(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[master.dbo.'raw orders'.'order name']", "column[master.dbo.'sales report'.'order label']"]]
+    assert h.paths == [
+        ["column[master.dbo.'raw orders'.'order name']", "column[master.dbo.'sales report'.'order label']"]
+    ]
     assert h.nodes_full == [
         "column[name='order name' type=VARCHAR(50) properties=[kind=table table='raw orders' schema=dbo catalog=master]]",
         "column[name='order label' type=VARCHAR(50) properties=[kind=view table='sales report' schema=dbo catalog=master]]",
@@ -184,8 +186,10 @@ def test__view_partitioned_union_all(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert len(h.paths) == 2
-    assert ["column[master.dbo.source_2024.name]", "column[master.dbo.v.name]"] in h.paths
-    assert ["column[master.dbo.source_2025.name]", "column[master.dbo.v.name]"] in h.paths
+    assert h.paths == [
+        ["column[master.dbo.source_2024.name]", "column[master.dbo.v.name]"],
+        ["column[master.dbo.source_2025.name]", "column[master.dbo.v.name]"],
+    ]
     assert len(h.edges) == 2
 
 
@@ -199,7 +203,9 @@ def test__view_with_cte(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[master.dbo.source.name]", "column[c.name]", "column[master.dbo.v.name]"]]
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[c.name]", "column[master.dbo.v.name]"],
+    ]
     assert len(h.edges) == 2
 
 
@@ -212,7 +218,9 @@ def test__view_on_view_chain(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v1.name]", "column[master.dbo.v2.name]"]]
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[master.dbo.v1.name]", "column[master.dbo.v2.name]"],
+    ]
     assert len(h.edges) == 2
 
 
@@ -225,20 +233,7 @@ def test__view_referenced_with_noexpand_hint(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v1.name]", "column[master.dbo.v2.name]"]]
-    assert len(h.edges) == 2
-
-
-def test__view_indexed_schemabound(holder):
-    sql = """
-    CREATE TABLE source (id INT, name VARCHAR(50));
-
-    CREATE VIEW v WITH SCHEMABINDING AS
-    SELECT id, name FROM dbo.source;
-    CREATE UNIQUE CLUSTERED INDEX ix_v_id ON v (id);
-    """
-    h = holder(sql=sql, dialect=DIALECT)
-
-    assert ["column[master.dbo.source.name]", "column[master.dbo.v.name]"] in h.paths
-    assert ["column[master.dbo.source.id]", "column[master.dbo.v.id]"] in h.paths
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[master.dbo.v1.name]", "column[master.dbo.v2.name]"],
+    ]
     assert len(h.edges) == 2

@@ -4,6 +4,7 @@ import logging
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer import RULES, optimize, qualify
+from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf import exception, util
@@ -28,6 +29,7 @@ EXCLUDE_OPTIMIZER_RULES = [
     "qualify",  # We qualify when we need to
     "quote_identifiers",  # Preserve identifiers
     "eliminate_subqueries",  # Preserve subqueries
+    "optimize_joins",  # Preserve join types (e.g. CROSS APPLY is not a CROSS JOIN)
 ]
 LOG_TRANSFORMATIONS = True
 SEQUENCE_FUNCTIONS = ["nextval", "currval", "setval"]
@@ -73,6 +75,7 @@ class BaseQueryTransformer:
         self._expand_to_query(statement)
         self._convert_table_to_select(statement)
         self._rewrite_exclude_columns(statement)
+        self._convert_identity_type_argument(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
 
@@ -98,12 +101,12 @@ class BaseQueryTransformer:
         Run a set of transformations over every statement
         AFTER the type-specific transformations.
         """
-        # TODO: ideally this is done here, but it would overwrite the types manually added for COPY, UNLOAD etc
-        # statement = annotate_types(statement, dialect=self.query.dialect, schema=self.query.object_mapping)
+        statement = annotate_types(statement, dialect=self.query.dialect, schema=self.query.object_mapping, overwrite_types=False)
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
         self._qualify_sequence_names(statement)
+        self._qualify_next_value_for_sequences(statement)
         self._add_aliases_to_udfs(statement)
         self._qualify_function_columns(statement)
         self._apply_qualify(statement, validate_columns)
@@ -228,6 +231,20 @@ class BaseQueryTransformer:
                 table = source.pop()
                 statement.set("expression", exp.select("*").from_(table))
 
+    def _convert_identity_type_argument(self, statement: E) -> None:
+        """
+        Convert the data type argument of the T-SQL IDENTITY(type, seed, increment) function from a column into a
+        data type, so that qualify() does not try to resolve it as a column.
+
+        The argument 'INT' is parsed as Column(INT), and is converted into DataType(INT), which generates the same SQL.
+        """
+        for func in statement.find_all(exp.Anonymous):
+            if func.name.upper() != "IDENTITY" or not func.expressions:
+                continue
+            type_arg = func.expressions[0]
+            if isinstance(type_arg, exp.Column):
+                type_arg.replace(exp.DataType.build(type_arg.name))
+
     def _rewrite_exclude_columns(self, statement: E) -> None:
         """
         Rewrite the Athena exclude_columns table function into a star with an EXCEPT list, so that it is processed
@@ -307,6 +324,20 @@ class BaseQueryTransformer:
                 schema = object_mapping.current_user_schema
 
             args[0].replace(exp.Literal.string(f"{schema}.{seq_name}"))
+
+    def _qualify_next_value_for_sequences(self, statement: E) -> None:
+        """
+        Convert the sequence in 'NEXT VALUE FOR seq' from a column into a table, so that qualify() does not
+        try to resolve it as a column of a table.
+        """
+        object_mapping = self.query.object_mapping
+        for node in list(statement.find_all(exp.NextValueFor)):
+            if not isinstance(node.this, exp.Column):
+                continue
+
+            column = node.this
+            db = column.table or object_mapping.current_user_schema
+            node.set("this", exp.table_(column.name, db=db, catalog=column.db or None))
 
     def _add_aliases_to_udfs(self, statement: E) -> None:
         """
@@ -580,13 +611,15 @@ class BaseQueryTransformer:
 
         db = self.query.object_mapping.current_user_schema
 
-        dialect_config = DialectConfig(dialect)
-        if dialect_config.DEFAULT_TEMPORARY_CATALOG:
-            self._qualify_temporary_tables_in_catalog(statement, dialect_config.DEFAULT_TEMPORARY_CATALOG)
-        if dialect_config.DEFAULT_TEMPORARY_SCHEMA:
-            self._qualify_tables_in_schema(statement, dialect_config.DEFAULT_TEMPORARY_SCHEMA)
-        if dialect_config.DEFAULT_SYSTEM_SCHEMA:
-            self._qualify_tables_in_schema(statement, dialect_config.DEFAULT_SYSTEM_SCHEMA)
+
+        dc = DialectConfig(dialect)
+        logger.debug(f"Qualifying statement using: TEMPORARY_CATALOG={dc.DEFAULT_TEMPORARY_CATALOG} TEMPORARY_SCHEMA={dc.DEFAULT_TEMPORARY_SCHEMA} SYSTEM_SCHEMA={dc.DEFAULT_SYSTEM_SCHEMA}")
+        if dc.DEFAULT_TEMPORARY_CATALOG:
+            self._qualify_temporary_tables_in_catalog(statement, dc.DEFAULT_TEMPORARY_CATALOG)
+        if dc.DEFAULT_TEMPORARY_SCHEMA:
+            self._qualify_tables_in_schema(statement, dc.DEFAULT_TEMPORARY_SCHEMA)
+        if dc.DEFAULT_SYSTEM_SCHEMA:
+            self._qualify_tables_in_schema(statement, dc.DEFAULT_SYSTEM_SCHEMA)
 
         qualify.qualify(
             statement,

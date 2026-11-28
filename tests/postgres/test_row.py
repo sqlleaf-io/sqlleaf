@@ -317,12 +317,12 @@ def test__row_access_lateral(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[3].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b, c) SELECT sub.a AS a, sub.b AS b, sub.c AS c FROM public.t1 AS t1 CROSS JOIN LATERAL (SELECT t1.a AS a, t1.b AS b, t1.c AS c) AS sub"
+        "INSERT INTO public.dest (a, b, c) SELECT sub.a AS a, sub.b AS b, sub.c AS c FROM public.t1 AS t1, LATERAL (SELECT t1.a AS a, t1.b AS b, t1.c AS c) AS sub"
     )
     assert h.paths == [
-        ["column[t1.a]", "column[sub.a]", "column[public.dest.a]"],
-        ["column[t1.b]", "column[sub.b]", "column[public.dest.b]"],
-        ["column[t1.c]", "column[sub.c]", "column[public.dest.c]"],
+        ["column[public.t1.a]", "column[sub.a]", "column[public.dest.a]"],
+        ["column[public.t1.b]", "column[sub.b]", "column[public.dest.b]"],
+        ["column[public.t1.c]", "column[sub.c]", "column[public.dest.c]"],
     ]
 
 

@@ -51,9 +51,13 @@ def calculate_function_name(expr: exp.Expr, dialect: str) -> str:
     try:
         # Get the name without its parameters
         name = expr.__class__().sql(dialect=dialect)
-    except (TypeError, AttributeError, ValueError):
+    except (TypeError, AttributeError, ValueError, KeyError):
         # Some classes can't be converted to SQL using this method (e.g. CONCAT() in Postgres)
-        name = expr.__class__().sql()
+        try:
+            name = expr.__class__().sql()
+        except AttributeError:
+            # Occurs if expressions require arguments to be set
+            return expr.sql_name()
         if not name:
             name = expr.sql(dialect=dialect)
 

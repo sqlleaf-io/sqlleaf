@@ -70,7 +70,6 @@ class TableQuery(Query):
             object_mapping=object_mapping,
             source_info=source,
             target_info=TargetInfo(expression=target, type=target_type),
-            skip_type_annotation=True,
         )
         self.column_defs: list[exp.ColumnDef] = []
         self.system_column_defs: list[exp.ColumnDef] = []

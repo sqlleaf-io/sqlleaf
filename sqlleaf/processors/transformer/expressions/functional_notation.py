@@ -18,4 +18,3 @@ def rewrite_functional_notation_columns(statement: exp.Expr) -> None:
             if isinstance(arg, exp.TableColumn):
                 new_col = exp.Column(this=anon.this, table=arg.this)
                 anon.replace(new_col)
-

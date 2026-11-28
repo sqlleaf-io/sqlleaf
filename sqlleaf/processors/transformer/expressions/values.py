@@ -136,13 +136,18 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
     - Subquery(Values), which updates the inner expression and preserves the outer alias/columns.
     - Direct 'From(Values)', which converts and transfers aliases.
     """
+    outer_subquery = values.find_ancestor(exp.Subquery)
+    column_names = None
+    if outer_subquery is not None and outer_subquery.this is values and isinstance(outer_subquery.parent, exp.Lateral):
+        column_names = outer_subquery.parent.alias_column_names
+
     converted = _values_to_select_expr(
         values=values,
         dialect=dialect,
+        column_names=column_names,
     )
 
     # SELECT (VALUES ...)
-    outer_subquery = values.find_ancestor(exp.Subquery)
     if outer_subquery is not None and outer_subquery.this is values:
         converted = _unwrap_if_subquery(converted)
         outer_subquery.set("this", converted)
