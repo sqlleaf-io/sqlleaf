@@ -63,10 +63,10 @@ class NodeAttributes:
     def get_name(self) -> str:
         return self.name
 
-    def _build_name(self, fields_dict: dict[str, str], with_positions: bool = False) -> str:
+    def _build_name(self, fields_dict: dict[str, str], with_positions: bool = False, name: str | None = None) -> str:
         """Build a formatted name with fields."""
         fields_dict = fields_dict.copy()
-        main_parts = [f"name={self.get_name()}"]
+        main_parts = [f"name={name or self.get_name()}"]
 
         type_val = fields_dict.pop("type", None)
         if type_val:

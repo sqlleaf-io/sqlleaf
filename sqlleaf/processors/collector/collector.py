@@ -217,6 +217,9 @@ def _collect_structural_children(
     elif isinstance(query, MultitableInsertQuery):
         _collect_multitable_insert_children(query, holder, object_mapping)
 
+    if isinstance(query, (InsertQuery, UpdateQuery, DeleteQuery)):
+        _collect_output_into_children(query, holder, object_mapping)
+
     if not isinstance(query, (CopyQuery, PutQuery)):
         _collect_writable_cte_queries(query, holder, dialect, object_mapping)
 
@@ -320,6 +323,103 @@ def _collect_insert_children(
     )
     downstream_holder = QueryHolder(original=update_query)
     parent_holder.add_downstream_holder(downstream_holder)
+
+
+def _collect_output_into_children(
+    query: InsertQuery | UpdateQuery | DeleteQuery, parent_holder: QueryHolder, object_mapping: mappings.ObjectMapping
+) -> None:
+    """
+    Collect the T-SQL 'OUTPUT <pseudotable>.<col> INTO <table> (<col>)' clause of an INSERT, UPDATE or DELETE
+    as a child INSERT. The 'inserted' and 'deleted' pseudotables are mapped to the target table.
+
+    For example, the query:
+
+        INSERT INTO target (name)
+        OUTPUT inserted.name INTO audit_log (name)
+        SELECT name FROM source;
+
+    has a child query that is transformed into:
+
+        INSERT INTO audit_log (name)
+        SELECT target.name AS name FROM target;
+    """
+    statement = query.statement
+    if query.dialect != "tsql" or not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
+        return
+
+    returning = statement.args.get("returning")
+    into = returning.args.get("into") if returning else None
+    if not into:
+        return
+
+    if isinstance(into, exp.Anonymous):
+        # sqlglot parses 'audit_log (name)' as a function call
+        target = exp.to_table(into.name, dialect=query.dialect)
+        columns = [col.copy() for col in into.expressions]
+    else:
+        target = into.copy()
+        columns = []
+
+    parent_target = query.get_target_as_table()
+    set_values = {}
+    if isinstance(statement, exp.Update):
+        set_values = {eq.left.name: eq.right for eq in statement.expressions if isinstance(eq.left, exp.Column)}
+
+    values = []
+    for i, expr in enumerate(returning.expressions):
+        expr = expr.transform(
+            _map_output_pseudocolumn,
+            statement=statement,
+            target_alias=parent_target.alias_or_name,
+            set_values=set_values,
+        )
+        if columns:
+            expr = exp.alias_(expr, columns[i].name)
+        values.append(expr)
+
+    select_expr = exp.select(*values).from_(parent_target.copy())
+    if isinstance(statement, exp.Update) and (from_clause := statement.args.get("from_")):
+        select_expr = select_expr.join(from_clause.this.copy())
+
+    insert_expr = exp.insert(
+        expression=select_expr,
+        into=target,
+        columns=[exp.to_identifier(col.name) for col in columns] or None,
+        dialect=query.dialect,
+    )
+    child_query = InsertQuery(
+        expr=insert_expr,
+        dialect=query.dialect,
+        object_mapping=object_mapping,
+        statement_index=0,
+    )
+    downstream_holder = QueryHolder(original=child_query)
+    parent_holder.add_downstream_holder(downstream_holder)
+
+
+def _map_output_pseudocolumn(
+    node: exp.Expr,
+    statement: exp.Insert | exp.Update | exp.Delete,
+    target_alias: str,
+    set_values: dict[str, exp.Expr],
+) -> exp.Expr:
+    """
+    Map an 'inserted' or 'deleted' pseudocolumn in an OUTPUT clause to an expression on the target table.
+    'inserted' holds the new row values (the SET expression for an UPDATE) and 'deleted' holds the old row values.
+    Rows that do not exist for a statement type (e.g. 'deleted' for an INSERT) are mapped to NULL.
+    """
+    if not isinstance(node, exp.Column) or node.table.lower() not in ("inserted", "deleted"):
+        return node
+
+    if node.table.lower() == "inserted":
+        if isinstance(statement, exp.Delete):
+            return exp.null()
+        if isinstance(statement, exp.Update) and node.name in set_values:
+            return set_values[node.name].copy()
+    elif isinstance(statement, exp.Insert):
+        return exp.null()
+
+    return exp.column(node.name, table=target_alias)
 
 
 def _collect_merge_children(

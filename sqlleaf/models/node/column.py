@@ -15,6 +15,10 @@ from sqlleaf.typing import TableOrScopeType, TableSubtype, TableType
 logger = logging.getLogger("sqlleaf")
 
 
+def _quote_if_spaced(token: str) -> str:
+    return f"'{token}'" if any(c.isspace() for c in token) else token
+
+
 class ColumnNode(NodeAttributes):
     KIND = NodeKind.COLUMN
 
@@ -269,7 +273,7 @@ class ColumnNode(NodeAttributes):
     @property
     def friendly_name(self) -> str:
         tokens = [self.catalog, self.schema, self.table, self.name]
-        name = ".".join([tok for tok in tokens if tok])
+        name = ".".join([_quote_if_spaced(tok) for tok in tokens if tok])
         fields = self.friendly_fields()
 
         parts = []
@@ -283,6 +287,10 @@ class ColumnNode(NodeAttributes):
         content = " ".join(parts)
         return self.wrap(content)
 
+    @property
+    def full_name(self) -> str:
+        return self._build_name(self.fields(), with_positions=self._emits_positions, name=_quote_if_spaced(self.name))
+
     def as_table(self) -> exp.Table:
         return exp.table_(catalog=self.catalog, db=self.schema, table=self.table)
 
@@ -293,9 +301,9 @@ class ColumnNode(NodeAttributes):
 
         table = self.table.removesuffix(self.metadata_field) if self.metadata_field else self.table
         f |= {
-            "table": table,
-            "schema": self.schema,
-            "catalog": self.catalog,
+            "table": _quote_if_spaced(table),
+            "schema": _quote_if_spaced(self.schema),
+            "catalog": _quote_if_spaced(self.catalog),
             "type": self.data_type,
         }
 
