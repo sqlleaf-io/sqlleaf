@@ -41,7 +41,12 @@ class TSQLGenerator(BaseGenerator):
         seq_table = exp.table_(table=expr.this.name, db=expr.this.db)
         seq_query = gen_ctx.query.object_mapping.lookup_sequence_query(table=seq_table)
         gen_ctx = gen_ctx.replace(new_data_type=exp.DataType.build("INT"))
-        parent = (
-            SequenceNode(name=expr.this.name, subkind=seq_query.property).with_context(gen_ctx).with_positions(pos_ctx)
+        seq_target = seq_query.target_info.expression
+        node = SequenceNode(
+            name=seq_target.name,
+            schema=seq_target.db,
+            catalog=seq_target.catalog,
+            subkind=seq_query.property,
         )
+        parent = self.create_node(node.with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)

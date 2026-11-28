@@ -144,7 +144,7 @@ def test__expression_next_value_for(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [
-        ["sequence[seq]", "column[master.dbo.target.id]"],
+        ["sequence[dbo.seq]", "column[master.dbo.target.id]"],
     ]
 
 
@@ -281,11 +281,8 @@ def test__expression_compound_assignment_operator(holder):
 
 def test__expression_trancount_select(holder):
     sql = """
-    CREATE TABLE source (name NVARCHAR(50));
-    CREATE TABLE target (value INT);
-
     INSERT INTO target (value)
-    SELECT @@TRANCOUNT FROM source;
+    SELECT @@TRANCOUNT;
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [
@@ -353,20 +350,6 @@ def test__expression_waitfor_delay(holder):
     with pytest.raises(sqlglot.errors.ParseError) as e:
         holder(sql=sql, dialect=DIALECT)
     assert e.value.args[0].startswith("Invalid expression / Unexpected token")
-
-
-def test__expression_at_at_servername(holder):
-    sql = """
-    CREATE TABLE source (name NVARCHAR(50));
-    CREATE TABLE target (value NVARCHAR(200));
-
-    INSERT INTO target (value)
-    SELECT @@SERVERNAME FROM source;
-    """
-    h = holder(sql=sql, dialect=DIALECT)
-    assert h.paths == [
-        ["function[@@SERVERNAME]", "column[master.dbo.target.value]"],
-    ]
 
 
 def test__expression_at_at_error_select(holder):

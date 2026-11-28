@@ -125,7 +125,7 @@ class PostgresGenerator(BaseGenerator):
 
         subkind = seq_query.property
         gen_ctx = gen_ctx.replace(new_data_type=exp.DataType.build("INT"))
-        parent = SequenceNode(name=seq_name, subkind=subkind).with_context(gen_ctx).with_positions(pos_ctx)
+        parent = self.create_node(SequenceNode(name=seq_name, subkind=subkind).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
