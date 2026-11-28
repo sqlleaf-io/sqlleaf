@@ -21,8 +21,8 @@ def test__insert_basic(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [
-        ["literal[1]", "column[dbo.target.id]"],
-        ['literal["Alice"]', "column[dbo.target.name]"],
+        ["literal[1]", "column[master.dbo.target.id]"],
+        ['literal["Alice"]', "column[master.dbo.target.name]"],
     ]
     assert len(h.edges) == 2
 
@@ -36,8 +36,8 @@ def test__insert_default_values(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [
-        ["null[NULL]", "column[dbo.target.id]"],
-        ["function[GETDATE]", "column[dbo.target.created_at]"],
+        ["null[NULL]", "column[master.dbo.target.id]"],
+        ["function[GETDATE]", "column[master.dbo.target.created_at]"],
     ]
     assert len(h.edges) == 2
 
@@ -52,7 +52,7 @@ def test__insert_select_top(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.target.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.target.name]"]]
     assert len(h.edges) == 1
 
 
@@ -79,7 +79,7 @@ def test__insert_select_derived_table(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.target.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.target.name]"]]
     assert len(h.edges) == 1
 
 
@@ -93,7 +93,7 @@ def test__insert_bracketed_identifiers(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.target.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.target.name]"]]
     assert len(h.edges) == 1
 
 
@@ -109,7 +109,7 @@ def test__insert_select_cross_apply(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.lookup.code]", "column[l.code]", "column[dbo.target.code]"]]
+    assert h.paths == [["column[master.dbo.lookup.code]", "column[l.code]", "column[master.dbo.target.code]"]]
     assert len(h.edges) == 2
 
 
@@ -122,8 +122,8 @@ def test__insert_values_default_keyword(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [
-        ["literal[0]", "column[dbo.target.id]"],
-        ['literal["Carol"]', "column[dbo.target.name]"],
+        ["literal[0]", "column[master.dbo.target.id]"],
+        ['literal["Carol"]', "column[master.dbo.target.name]"],
     ]
     assert len(h.edges) == 2
 
@@ -140,7 +140,7 @@ def test__insert_select_where_exists(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.target.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.target.name]"]]
     assert len(h.edges) == 1
 
 
@@ -154,7 +154,7 @@ def test__insert_select_distinct(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.target.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.target.name]"]]
     assert len(h.edges) == 1
 
 
@@ -183,7 +183,7 @@ def test__insert_select_offset_fetch(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.target.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.target.name]"]]
     assert len(h.edges) == 1
 
 
@@ -196,9 +196,9 @@ def test__insert_unicode_literal(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [['literal["Alice"]', "column[dbo.target.name]"]]
+    assert h.paths == [['literal["Alice"]', "column[master.dbo.target.name]"]]
     assert h.nodes_full == [
         'literal[name="Alice" type=UNKNOWN position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
-        "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=dbo]]",
+        "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=dbo catalog=master]]",
     ]
     assert len(h.edges) == 1

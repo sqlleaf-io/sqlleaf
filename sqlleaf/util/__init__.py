@@ -15,6 +15,7 @@ from sqlleaf.util.expression import (
     is_row_function as is_row_function,
     qualify_and_annotate as qualify_and_annotate,
     rename_if_stage as rename_if_stage,
+    restore_temporary_prefix as restore_temporary_prefix,
     str_to_column_def as str_to_column_def,
     unwrap_expression as unwrap_expression,
     validate_athena_table_options as validate_athena_table_options

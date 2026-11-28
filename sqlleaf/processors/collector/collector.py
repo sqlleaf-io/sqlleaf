@@ -44,6 +44,9 @@ def process_statement(
     """
     Classify, transform, and build a query holder for a single statement.
     """
+    if dialect == "tsql":
+        statement = util.restore_temporary_prefix(statement)
+
     if not kind:
         if isinstance(statement, exp.Command):
             kind, supported = _classify_command(statement, dialect)

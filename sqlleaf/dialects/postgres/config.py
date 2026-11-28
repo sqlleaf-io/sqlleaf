@@ -18,6 +18,7 @@ class PostgresConfig(DialectConfig):
         "xmax": "OID",
         "xmin": "OID",
     }
+    DEFAULT_CATALOGS = ["postgres", "template0", "template1"]
 
     @property
     def SYSTEM_COLUMNS(self) -> list[exp.ColumnDef]:

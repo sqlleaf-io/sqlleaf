@@ -68,11 +68,27 @@ def calculate_function_name(expr: exp.Expr, dialect: str) -> str:
     return name[:first_bracket] + name[last_bracket + 1 :]
 
 
+def restore_temporary_prefix(statement: exp.Expr) -> exp.Expr:
+    """
+    Restore the '#' (local) or '##' (global) prefix to temporary table names. This occurs for T-SQL.
+    sqlglot strips the prefix and records it as a flag on the identifier, or on the INTO clause for 'SELECT INTO'.
+    """
+    for identifier in statement.find_all(exp.Identifier):
+        if identifier.args.get("temporary") or identifier.args.get("global_"):
+            prefix = "##" if identifier.args.get("global_") else "#"
+            identifier.set("this", prefix + identifier.this)
+            identifier.set("temporary", None)
+            identifier.set("global_", None)
+    for into in statement.find_all(exp.Into):
+        into.set("temporary", None)
+    return statement
+
+
 def find_property(statement: exp.Create, child_object: exp.Expr, dialect: str) -> str:
     """
     Get the table/view's property (e.g. TEMPORARY, EXTERNAL, RECURSIVE)
     """
-    if dialect == "redshift" and isinstance(child_object, exp.Table) and child_object.name.startswith("#"):
+    if dialect in ["redshift", "tsql"] and isinstance(child_object, exp.Table) and child_object.name.startswith("#"):
         return "temporary"
 
     properties = (exp.TemporaryProperty, exp.ExternalProperty, exp.MaterializedProperty)
@@ -243,6 +259,10 @@ def _align_ctas_columns(stmt: exp.Create, dialect: str) -> None:
 def qualify_and_annotate(
     expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, remove_added_aliases: bool = False
 ) -> None:
+    for table in expr.find_all(exp.Table):
+        if not table.catalog and table.name.startswith("#"):
+            table.set("catalog", exp.to_identifier(object_mapping.get_current_catalog(table)))
+
     stmt = qualify(
         expr,
         db=object_mapping.get_current_schema(expr),

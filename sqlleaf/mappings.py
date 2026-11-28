@@ -201,6 +201,7 @@ class ObjectMapping(MappingSchema):
         self.current_catalog: str = self.dialect_config.DEFAULT_CATALOG
         self.current_user_schema: str = self.dialect_config.DEFAULT_USER_SCHEMA
         self.current_system_schema: str = self.dialect_config.DEFAULT_SYSTEM_SCHEMA
+        self.temporary_catalog: str = self.dialect_config.DEFAULT_TEMPORARY_CATALOG
         self.temporary_schema: str = self.dialect_config.DEFAULT_TEMPORARY_SCHEMA
         # Load system objects lazily from disk
         self.system_object_loader = object_loader
@@ -215,6 +216,14 @@ class ObjectMapping(MappingSchema):
         if self.temporary_schema and statement.find(exp.TemporaryProperty):
             return self.temporary_schema
         return self.current_user_schema
+
+    def get_current_catalog(self, table: exp.Table) -> str:
+        """
+        Get the catalog an unqualified table is created in. Temporary tables (prefixed with '#') live in the temporary catalog, if there is one.
+        """
+        if self.temporary_catalog and table.name.startswith("#"):
+            return self.temporary_catalog
+        return self.current_catalog
 
     def add_database_query(self, query: DatabaseQuery) -> None:
         self._add_query(query=query, dialect=query.dialect)

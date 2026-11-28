@@ -246,17 +246,14 @@ class ColumnNode(NodeAttributes):
         Determine the physical type of the table, such as a base table or view, by resolving its name against the object mapping.
         """
         if isinstance(source, exp.Table):
-            tokens = [str(s) for s in source.parts]
+            tab = source.copy()
         else:
-            tokens = [catalog, schema, table]
+            if not any([catalog, schema, table]):
+                self.parent_kind = TableType.TABLE
+                return
+            tab = exp.table_(table=table, db=schema, catalog=catalog)
 
         # Get the table type from the mapping
-        name = ".".join([tok for tok in tokens if tok])
-        if not name:
-            self.parent_kind = TableType.TABLE
-            return
-
-        tab = exp.to_table(name, dialect=gen_ctx.query.dialect)
         query = gen_ctx.query.object_mapping.get_table_or_stage(table=tab, raise_on_missing=True)
 
         if not query or query.kind == "ctas":

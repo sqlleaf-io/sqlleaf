@@ -581,6 +581,8 @@ class BaseQueryTransformer:
         db = self.query.object_mapping.current_user_schema
 
         dialect_config = DialectConfig(dialect)
+        if dialect_config.DEFAULT_TEMPORARY_CATALOG:
+            self._qualify_temporary_tables_in_catalog(statement, dialect_config.DEFAULT_TEMPORARY_CATALOG)
         if dialect_config.DEFAULT_TEMPORARY_SCHEMA:
             self._qualify_tables_in_schema(statement, dialect_config.DEFAULT_TEMPORARY_SCHEMA)
         if dialect_config.DEFAULT_SYSTEM_SCHEMA:
@@ -596,6 +598,16 @@ class BaseQueryTransformer:
             validate_qualify_columns=validate_columns,
             quote_identifiers=False,
         )
+
+    def _qualify_temporary_tables_in_catalog(self, statement: E, catalog: str) -> None:
+        """
+        Temporary tables (prefixed with '#') live in the temporary catalog, so they are qualified with it.
+        """
+        for table in statement.find_all(exp.Table):
+            if table.name.startswith("#") and not table.catalog:
+                table.set("catalog", exp.to_identifier(catalog))
+                if not table.db:
+                    table.set("db", exp.to_identifier(self.query.object_mapping.current_user_schema))
 
     def _qualify_tables_in_schema(self, statement: E, schema: str) -> None:
         """

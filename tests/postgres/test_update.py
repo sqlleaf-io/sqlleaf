@@ -97,10 +97,9 @@ def test__update_with_default(holder):
 
     assert h.paths == [
         ["literal[3]", "column[public.source.age]"],
-        ["literal[3]", "column[public.source.age]"],
     ]
     assert len(h.nodes_full) == 2
-    assert len(h.edges) == 2
+    assert len(h.edges) == 1
 
 
 def test__merge_only_update(holder):
