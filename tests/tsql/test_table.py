@@ -96,6 +96,19 @@ def test__insert_from_select_into_temp_table(holder):
     assert len(h.edges) == 2
 
 
+def test__select_into_tempdb_single_dot_local_temp_table(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+
+    SELECT name INTO tempdb.#X FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[master.dbo.source.name]", "column[tempdb.dbo.#x.name]"]]
+    assert len(h.nodes) == 2
+    assert len(h.edges) == 1
+
+
 # def test__insert_into_table_variable(holder):
 #     sql = """
 #     DECLARE @names TABLE (name VARCHAR(50));
@@ -121,6 +134,147 @@ def test__insert_into_global_temp_table(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [["column[master.dbo.source.name]", "column[tempdb.dbo.##global.name]"]]
+    assert len(h.edges) == 1
+
+
+def test__insert_into_tempdb_table_and_global_temp_table_are_distinct(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE tempdb.dbo.MyTable (name VARCHAR(50));
+    CREATE TABLE tempdb.dbo.##MyTempTable (name VARCHAR(50));
+
+    INSERT INTO tempdb.dbo.MyTable (name)
+    SELECT name FROM source;
+
+    INSERT INTO tempdb.dbo.##MyTempTable (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[tempdb.dbo.##mytemptable.name]"],
+        ["column[master.dbo.source.name]", "column[tempdb.dbo.mytable.name]"],
+    ]
+    assert len(h.nodes) == 3
+    assert len(h.edges) == 2
+
+
+def test__temp_table_and_regular_table_with_same_name_are_distinct(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE dbo.SameName (name VARCHAR(50));
+    CREATE TABLE #SameName (name VARCHAR(50));
+
+    INSERT INTO dbo.SameName (name)
+    SELECT name FROM source;
+
+    INSERT INTO #SameName (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[tempdb.dbo.#samename.name]"],
+        ["column[master.dbo.source.name]", "column[master.dbo.samename.name]"],
+    ]
+    assert len(h.nodes) == 3
+    assert len(h.edges) == 2
+
+
+def test__local_table_and_tempdb_table_with_same_name_are_distinct(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE MyTable (name VARCHAR(50));
+    CREATE TABLE tempdb.dbo.MyTable (name VARCHAR(50));
+
+    INSERT INTO MyTable (name)
+    SELECT name FROM source;
+
+    INSERT INTO tempdb.dbo.MyTable (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[master.dbo.mytable.name]"],
+        ["column[master.dbo.source.name]", "column[tempdb.dbo.mytable.name]"],
+    ]
+    assert len(h.nodes) == 3
+    assert len(h.edges) == 2
+
+
+def test__insert_into_tempdb_double_dot_local_temp_table(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE tempdb..#MyTable (name VARCHAR(50));
+
+    INSERT INTO tempdb..#MyTable (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[master.dbo.source.name]", "column[tempdb.dbo.#mytable.name]"]]
+    assert len(h.edges) == 1
+
+
+def test__insert_into_tempdb_single_dot_local_temp_table(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE tempdb.#MyTable (name VARCHAR(50));
+
+    INSERT INTO tempdb.#MyTable (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[master.dbo.source.name]", "column[tempdb.dbo.#mytable.name]"]]
+    assert len(h.edges) == 1
+
+
+def test__insert_into_bracketed_tempdb_local_temp_table(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE [tempdb].[dbo].[#MyTable] (name VARCHAR(50));
+
+    INSERT INTO [tempdb].[dbo].[#MyTable] (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[master.dbo.source.name]", "column[tempdb.dbo.#mytable.name]"]]
+    assert len(h.nodes) == 2
+    assert len(h.edges) == 1
+
+
+def test__insert_into_bare_and_double_dot_local_temp_table_are_same(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE #MyTable (name VARCHAR(50));
+
+    INSERT INTO tempdb..#MyTable (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.source.name]", "column[tempdb.dbo.#mytable.name]"],
+    ]
+    assert len(h.nodes) == 2
+    assert len(h.edges) == 1
+
+
+def test__insert_into_tempdb_double_dot_global_temp_table(holder):
+    sql = """
+    CREATE TABLE source (name VARCHAR(50));
+    CREATE TABLE tempdb..##MyGlobal (name VARCHAR(50));
+
+    INSERT INTO tempdb..##MyGlobal (name)
+    SELECT name FROM source;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[master.dbo.source.name]", "column[tempdb.dbo.##myglobal.name]"]]
+    assert len(h.nodes) == 2
     assert len(h.edges) == 1
 
 

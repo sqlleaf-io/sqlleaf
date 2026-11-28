@@ -14,6 +14,7 @@ from sqlleaf.util.expression import (
     get_udf_name as get_udf_name,
     is_row_function as is_row_function,
     qualify_and_annotate as qualify_and_annotate,
+    remove_temporary_catalog_from_schema as remove_temporary_catalog_from_schema,
     rename_if_stage as rename_if_stage,
     restore_temporary_prefix as restore_temporary_prefix,
     str_to_column_def as str_to_column_def,

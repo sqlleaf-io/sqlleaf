@@ -53,6 +53,7 @@ class TableQuery(Query):
             source = None
 
         target = util.get_table(expr.this)
+        util.remove_temporary_catalog_from_schema(target, object_mapping.get_current_catalog(target))
         if not target.db and object_mapping.current_user_schema:
             # Set the schema as the currently selected one
             default_schema = object_mapping.get_current_schema(expr)

@@ -256,12 +256,22 @@ def _align_ctas_columns(stmt: exp.Create, dialect: str) -> None:
         stmt.expression.set("expressions", aligned + selects)
 
 
+def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None:
+    """
+    T-SQL parses 'tempdb.#MyTable' with 'tempdb' in the schema slot. Remove it so the temporary catalog can be applied.
+    """
+    if table.name.startswith("#") and not table.catalog and table.text("db") == catalog:
+        table.set("db", None)
+
+
 def qualify_and_annotate(
     expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, remove_added_aliases: bool = False
 ) -> None:
     for table in expr.find_all(exp.Table):
         if not table.catalog and table.name.startswith("#"):
-            table.set("catalog", exp.to_identifier(object_mapping.get_current_catalog(table)))
+            catalog = object_mapping.get_current_catalog(table)
+            remove_temporary_catalog_from_schema(table, catalog)
+            table.set("catalog", exp.to_identifier(catalog))
 
     stmt = qualify(
         expr,
