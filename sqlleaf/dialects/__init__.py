@@ -5,4 +5,5 @@ DIALECT_MODULES = {
     "plpgsql": "sqlleaf.dialects.plpgsql.p_dialect",
     "postgres": "sqlleaf.dialects.postgres.config",
     "redshift": "sqlleaf.dialects.redshift.config",
+    "tsql": "sqlleaf.dialects.tsql.config",
 }
