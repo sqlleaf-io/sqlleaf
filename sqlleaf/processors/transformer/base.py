@@ -605,6 +605,7 @@ class BaseQueryTransformer:
         """
         for table in statement.find_all(exp.Table):
             if table.name.startswith("#") and not table.catalog:
+                util.remove_temporary_catalog_from_schema(table, catalog)
                 table.set("catalog", exp.to_identifier(catalog))
                 if not table.db:
                     table.set("db", exp.to_identifier(self.query.object_mapping.current_user_schema))
