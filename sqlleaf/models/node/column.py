@@ -186,8 +186,8 @@ class ColumnNode(NodeAttributes):
             self.parent_kind = TableType.DERIVED_TABLE
             return True
 
-        if isinstance(source, exp.Table) and isinstance(source.this, (exp.Anonymous, exp.JSONTable)):
-            # Table function, e.g. SELECT * FROM FUNCTION() or SELECT * FROM JSON_TABLE()
+        if isinstance(source, exp.Table) and isinstance(source.this, (exp.Anonymous, exp.GenerateSeries, exp.JSONTable)):
+            # Table function, e.g. SELECT * FROM FUNCTION(), SELECT * FROM JSON_TABLE() or SELECT * FROM GENERATE_SERIES()
             self.parent_kind = TableType.UDTF
             return True
 

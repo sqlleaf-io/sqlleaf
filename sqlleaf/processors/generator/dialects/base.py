@@ -179,6 +179,26 @@ class BaseGenerator:
         yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
     @process.register
+    def process_lateral(
+        self, expr: exp.Lateral, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT ... CROSS APPLY ...
+        """
+        gen_ctx = gen_ctx.replace(expr=expr.this)
+        yield from self.process(expr.this, gen_ctx, pos_ctx)
+
+    @process.register
+    def process_ts_or_ds_to_date(
+        self, expr: exp.TsOrDsToDate, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT EOMONTH(created_at) FROM source
+        """
+        parent = gen_ctx.child_node
+        yield from self.do_grandparents([expr.this], parent, gen_ctx, pos_ctx)
+
+    @process.register
     def process_tuple(
         self, expr: exp.Tuple, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
@@ -226,6 +246,11 @@ class BaseGenerator:
         """
         SELECT ROW_NUMBER() OVER (ORDER BY name DESC) AS amount
         """
+        if isinstance(expr.this, exp.WithinGroup):
+            # SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY amount) OVER () AS median
+            yield from self.process(expr.this, gen_ctx, pos_ctx)
+            return
+
         parent = self.create_node(WindowNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
@@ -287,6 +312,18 @@ class BaseGenerator:
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
+    def process_bitwise_not(
+        self, expr: exp.BitwiseNot, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT ~id AS inverted
+        """
+        parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+        yield EdgeToCreate(parent, gen_ctx.child_node)
+
+        yield from self.do_grandparents([expr.this], parent, gen_ctx, pos_ctx)
+
+    @process.register
     def process_anonymous(
         self, expr: exp.Anonymous, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
@@ -321,7 +358,11 @@ class BaseGenerator:
         SELECT MODE() WITHIN GROUP (ORDER BY name DESC) AS name
         """
         gen_ctx = gen_ctx.replace(expr=expr.this)
-        yield from self.process(expr.this, gen_ctx, pos_ctx)
+        parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+        yield EdgeToCreate(parent, gen_ctx.child_node)
+
+        grandparents = util.get_function_args(expr=expr.this) + [ordered.this for ordered in expr.expression.expressions]
+        yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
     @process.register
     def process_select(
@@ -445,16 +486,17 @@ class BaseGenerator:
             if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
                 source_table = dict(scope.lateral_sources).get(expr.table)
 
-            elif scope.scope_type == ScopeType.SUBQUERY and isinstance(expr, exp.Column):
+            elif scope.scope_type in (ScopeType.SUBQUERY, ScopeType.SET_OPERATION) and isinstance(expr, exp.Column):
                 source_table = dict(scope.references).get(expr.table)
 
                 if not source_table:
                     # Check the scope's parents recursively for the actual source.
                     # This occurs in a subquery, e.g. SELECT ((SELECT r.name)) FROM fruit.raw r
+                    # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
                     parent = scope.parent
                     while parent:
-                        source_table = dict(parent.references).get(expr.table)
-                        if source_table or parent.scope_type != ScopeType.SUBQUERY:
+                        source_table = dict(parent.references).get(expr.table) or dict(parent.lateral_sources).get(expr.table)
+                        if source_table or parent.scope_type not in (ScopeType.SUBQUERY, ScopeType.SET_OPERATION):
                             break
                         parent = parent.parent
             else:
@@ -518,6 +560,9 @@ class BaseGenerator:
     ) -> t.Iterator[EdgeToCreate]:
         if isinstance(expr.this, exp.JSONTable):
             yield from self._process_json_table(expr, gen_ctx, pos_ctx)
+        elif isinstance(expr.this, exp.GenerateSeries):
+            gen_ctx = gen_ctx.replace(expr=expr.this)
+            yield from self.process(expr.this, gen_ctx, pos_ctx)
 
     def _process_json_table(
         self, expr: exp.Table, gen_ctx: GeneratorContext, pos_ctx: PositionContext

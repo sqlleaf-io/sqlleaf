@@ -52,6 +52,10 @@ def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, 
             statement = sqlglot.parse_one(
                 f"CREATE {temporary}TABLE {target.sql()} AS {select.sql()}", dialect=dialect
             )
+            # TODO: rely on the temporary property rather than the hashes
+            # if dialect == "tsql" and (temporary_property := statement.find(exp.TemporaryProperty)):
+            #     # The '#' prefix already marks the table as temporary; keeping the property doubles it to '##'
+            #     temporary_property.pop()
             kind = "ctas"
         else:
             message = f"Expression 'SELECT INTO' has not been implemented yet for dialect: {dialect}"

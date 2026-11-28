@@ -6,6 +6,7 @@ import typing as t
 from sqlglot import exp
 
 from sqlleaf.models.context import GeneratorContext, PositionContext
+from sqlleaf.models.node import FunctionNode, SequenceNode
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
 
 logger = logging.getLogger("sqlleaf")
@@ -17,3 +18,30 @@ class TSQLGenerator(BaseGenerator):
     @singledispatchmethodlogger
     def process(self, expr: exp.Expr, gen_ctx: GeneratorContext, pos_ctx: PositionContext) -> t.Iterator[EdgeToCreate]:
         yield from super().process(expr, gen_ctx, pos_ctx)
+
+    @process.register
+    def process_parameter(
+        self, expr: exp.Parameter, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT @@ERROR
+        """
+        node = FunctionNode().with_context(gen_ctx).with_positions(pos_ctx)
+        node.name = expr.sql(dialect=self.dialect)
+        parent = self.create_node(node)
+        yield EdgeToCreate(parent, gen_ctx.child_node)
+
+    @process.register
+    def process_next_value_for(
+        self, expr: exp.NextValueFor, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT NEXT VALUE FOR dbo.seq;
+        """
+        seq_table = exp.table_(table=expr.this.name, db=expr.this.db)
+        seq_query = gen_ctx.query.object_mapping.lookup_sequence_query(table=seq_table)
+        gen_ctx = gen_ctx.replace(new_data_type=exp.DataType.build("INT"))
+        parent = (
+            SequenceNode(name=expr.this.name, subkind=seq_query.property).with_context(gen_ctx).with_positions(pos_ctx)
+        )
+        yield EdgeToCreate(parent, gen_ctx.child_node)

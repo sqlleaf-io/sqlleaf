@@ -21,7 +21,6 @@ class ResetQuery(Query):
             object_mapping=object_mapping,
             source_info=None,
             target_info=None,
-            skip_type_annotation=True,
         )
 
         self.reset_schema()

@@ -681,8 +681,8 @@ def _unnest_values_inside_select(statement: exp.Create, dialect: str):
         while isinstance(parent, exp.Select) and parent.is_star and parent.parent_select:
             parent = parent.parent_select
 
-        if parent and parent.parent:
-            # sqlglot converts "SELECT UNION VALUES" into "SELECT UNION SELECT * FROM (VALUES ()) AS _values"
+        if parent and parent.parent and parent.is_star:
+            # sqlglot converts "SELECT .. UNION VALUES" into "SELECT UNION SELECT * FROM (VALUES ()) AS _values"
             # We undo that transformation (risky, as actual query may have that alias)
             if alias := values_expr.args["alias"]:
                 if alias.name != "_values":

@@ -20,7 +20,6 @@ class UseQuery(Query):
             object_mapping=object_mapping,
             source_info=None,
             target_info=None,
-            skip_type_annotation=True,
         )
 
         self.object_mapping.current_user_schema = expr.this.name
