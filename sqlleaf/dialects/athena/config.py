@@ -7,6 +7,7 @@ from sqlleaf.dialects.base import DialectConfig
 class AthenaConfig(DialectConfig):
     DIALECT = "athena"
     DEFAULT_CATALOG = "awsdatacatalog"
+    DEFAULT_CATALOGS = ["awsdatacatalog", "s3tablescatalog"]
     DEFAULT_USER_SCHEMA = "default"
     DEFAULT_SYSTEM_SCHEMA = ""
     PSEUDOCOLUMNS = {

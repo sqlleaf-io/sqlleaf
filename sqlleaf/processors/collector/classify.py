@@ -5,6 +5,7 @@ import sqlglot
 from sqlglot import exp, TokenType
 
 from sqlleaf import exception
+from sqlleaf.util import restore_temporary_prefix
 
 
 logger = logging.getLogger("sqlleaf")
@@ -39,9 +40,18 @@ def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, 
         # 'SELECT ... INTO ...'
         if dialect in ["postgres", "mysql"]:
             kind = "select"
-        elif dialect in ["redshift"]:
+        elif dialect in ["redshift", "tsql"]:
             # Convert the statement into a CTAS for simplicity TODO: should be done in transformer
-            statement = sqlglot.parse_one(statement.sql(dialect=""), dialect=dialect)
+            if dialect == "tsql":
+                statement = restore_temporary_prefix(statement.copy())
+            select = statement.copy()
+            into = select.args["into"]
+            temporary = "TEMPORARY " if into.args.get("temporary") else ""
+            target = into.this.copy()
+            select.set("into", None)
+            statement = sqlglot.parse_one(
+                f"CREATE {temporary}TABLE {target.sql()} AS {select.sql()}", dialect=dialect
+            )
             kind = "ctas"
         else:
             message = f"Expression 'SELECT INTO' has not been implemented yet for dialect: {dialect}"

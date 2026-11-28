@@ -25,11 +25,14 @@ def with_parameter_modes(parse_function_parameter: t.Callable) -> t.Callable:
 class DialectConfig:
     # A registry to store subclasses
     _dialects = {}
-    DIALECT = ""
+    DIALECT: str = ""
+    # All catalogs that the dialect provides out of the box or can't be configured via DDL statements
+    DEFAULT_CATALOGS: list[str] = []
     # The catalog that the dialect's objects belong to, if the dialect has a catalog level above schemas
-    DEFAULT_CATALOG = ""
-    DEFAULT_USER_SCHEMA = ""
-    DEFAULT_SYSTEM_SCHEMA = ""
+    DEFAULT_CATALOG: str = ""
+    DEFAULT_TEMPORARY_CATALOG: str = ""
+    DEFAULT_USER_SCHEMA: str = ""
+    DEFAULT_SYSTEM_SCHEMA: str = ""
     # The schema that temporary objects are created in, if the dialect has one
     DEFAULT_TEMPORARY_SCHEMA: str = ""
     # The language of procedures that do not declare one explicitly

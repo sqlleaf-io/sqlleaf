@@ -18,7 +18,7 @@ def test__view_basic(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -31,7 +31,7 @@ def test__view_with_schemabinding(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -58,7 +58,7 @@ def test__view_with_encryption(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -70,7 +70,7 @@ def test__view_with_view_metadata(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -100,7 +100,7 @@ def test__view_create_or_alter(holder):
 
     # TODO: determine if edges should be duplicated or a single edge with a stack
     #  This prevents duplicate path traversal
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -112,7 +112,7 @@ def test__view_with_column_list(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.col_name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.col_name]"]]
     assert len(h.edges) == 1
 
 
@@ -125,7 +125,7 @@ def test__view_top_100_percent_order_by(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -138,10 +138,10 @@ def test__view_bracketed_identifiers_with_spaces(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.'raw orders'.'order name']", "column[dbo.'sales report'.'order label']"]]
+    assert h.paths == [["column[master.dbo.'raw orders'.'order name']", "column[master.dbo.'sales report'.'order label']"]]
     assert h.nodes_full == [
-        "column[name='order name' type=VARCHAR(50) properties=[kind=table table='raw orders' schema=dbo]]",
-        "column[name='order label' type=VARCHAR(50) properties=[kind=view table='sales report' schema=dbo]]",
+        "column[name='order name' type=VARCHAR(50) properties=[kind=table table='raw orders' schema=dbo catalog=master]]",
+        "column[name='order label' type=VARCHAR(50) properties=[kind=view table='sales report' schema=dbo catalog=master]]",
     ]
     assert len(h.edges) == 1
 
@@ -155,7 +155,7 @@ def test__view_in_non_default_schema(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[sales.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.sales.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -167,7 +167,7 @@ def test__view_select_star(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 1
 
 
@@ -184,8 +184,8 @@ def test__view_partitioned_union_all(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert len(h.paths) == 2
-    assert ["column[dbo.source_2024.name]", "column[dbo.v.name]"] in h.paths
-    assert ["column[dbo.source_2025.name]", "column[dbo.v.name]"] in h.paths
+    assert ["column[master.dbo.source_2024.name]", "column[master.dbo.v.name]"] in h.paths
+    assert ["column[master.dbo.source_2025.name]", "column[master.dbo.v.name]"] in h.paths
     assert len(h.edges) == 2
 
 
@@ -199,7 +199,7 @@ def test__view_with_cte(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[c.name]", "column[dbo.v.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[c.name]", "column[master.dbo.v.name]"]]
     assert len(h.edges) == 2
 
 
@@ -212,7 +212,7 @@ def test__view_on_view_chain(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v1.name]", "column[dbo.v2.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v1.name]", "column[master.dbo.v2.name]"]]
     assert len(h.edges) == 2
 
 
@@ -225,7 +225,7 @@ def test__view_referenced_with_noexpand_hint(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [["column[dbo.source.name]", "column[dbo.v1.name]", "column[dbo.v2.name]"]]
+    assert h.paths == [["column[master.dbo.source.name]", "column[master.dbo.v1.name]", "column[master.dbo.v2.name]"]]
     assert len(h.edges) == 2
 
 
@@ -239,6 +239,6 @@ def test__view_indexed_schemabound(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert ["column[dbo.source.name]", "column[dbo.v.name]"] in h.paths
-    assert ["column[dbo.source.id]", "column[dbo.v.id]"] in h.paths
+    assert ["column[master.dbo.source.name]", "column[master.dbo.v.name]"] in h.paths
+    assert ["column[master.dbo.source.id]", "column[master.dbo.v.id]"] in h.paths
     assert len(h.edges) == 2
