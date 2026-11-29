@@ -116,8 +116,8 @@ class Query:
             # temporary; figure out how to handle this case
             _type = SqlObjectType.SET
 
-        elif isinstance(expr, list) and isinstance(expr[0], exp.EQ):
-            # UPDATE .. SET
+        elif isinstance(expr, list) and isinstance(expr[0], (exp.EQ, exp.Dot)):
+            # UPDATE .. SET (including T-SQL partial updates: col.WRITE(...))
             _type = SqlObjectType.SET
 
         elif isinstance(expr, (exp.Insert, exp.Update, exp.Delete, exp.Merge)):

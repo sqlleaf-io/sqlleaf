@@ -358,6 +358,24 @@ def get_column_index(column: exp.Column | int, expr: exp.Expr) -> int:
     return index
 
 
+def expand_output_star(expressions: list[exp.Expr], column_names: list[str]) -> list[exp.Expr]:
+    """
+    Expand an 'inserted.*' or 'deleted.*' star in a T-SQL OUTPUT clause into one column per name in `column_names`.
+
+    Example:
+        OUTPUT inserted.* INTO t2 (id, val)  with column_names ['id', 'val']
+        ->
+        OUTPUT inserted.id, inserted.val INTO t2 (id, val)
+    """
+    expanded = []
+    for expr in expressions:
+        if isinstance(expr, exp.Column) and isinstance(expr.this, exp.Star) and expr.table.lower() in ("inserted", "deleted"):
+            expanded.extend(exp.column(name, table=expr.table) for name in column_names)
+        else:
+            expanded.append(expr)
+    return expanded
+
+
 def get_column_constraint_expression(expr: exp.ColumnDef) -> exp.ColumnConstraintKind | None:
     """
     Get the DEFAULT or GENERATED expression for this column, if it exists.

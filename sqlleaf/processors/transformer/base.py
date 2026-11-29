@@ -78,6 +78,7 @@ class BaseQueryTransformer:
         self._convert_identity_type_argument(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
+        self._expand_output_star(statement)
 
         # Remove any FILTER clauses (not used for lineage)
         for filter_expr in statement.find_all(exp.Filter):
@@ -726,6 +727,31 @@ class BaseQueryTransformer:
             # Append missing identifiers to the alias column list
             new_cols = existing_cols + [exp.to_identifier(n) for n in missing]
             tbl_alias.set("columns", new_cols)
+
+    def _expand_output_star(self, statement: E) -> None:
+        """
+        Expand the 'inserted.*' or 'deleted.*' star in a T-SQL 'OUTPUT .. INTO' clause into one column per
+        column of the target table, so that the OUTPUT expressions are fully qualified.
+
+        For example, the query:
+            UPDATE t1 SET id = 2, val = 1 OUTPUT inserted.* INTO t2 (id, val) WHERE id = 1;
+
+        is rewritten to:
+            UPDATE t1 SET id = 2, val = 1 OUTPUT inserted.id, inserted.val INTO t2 (id, val) WHERE id = 1;
+        """
+        if not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
+            return
+
+        returning = statement.args.get("returning")
+        if not returning or not returning.args.get("into"):
+            return
+
+        table_query = self.query.object_mapping.lookup_table_query(table=self.query.get_target_as_table())
+        if not table_query:
+            return
+
+        column_names = [c.name for c in table_query.get_column_defs()]
+        returning.set("expressions", util.expand_output_star(returning.expressions, column_names))
 
     def _rename_returning_columns(self, statement: exp.CTE, child_table: exp.Table) -> None:
         """

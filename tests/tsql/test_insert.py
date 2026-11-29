@@ -288,6 +288,24 @@ def test__insert_output_nested_in_insert(holder):
     assert e.value.args[0].startswith("Expected table name but got")
 
 
+def test__insert_output_inserted_star(holder):
+    sql = """
+    CREATE TABLE t1 (id INT, val INT);
+    CREATE TABLE t2 (id INT, val INT);
+    INSERT INTO t1 (id, val) OUTPUT inserted.* INTO t2 (id, val) VALUES (2, 1);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+    assert h.holders[2].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO master.dbo.t1 (id, val) "
+        "OUTPUT inserted.id, inserted.val INTO T2(id, val) "
+        "SELECT 2 AS id, 1 AS val"
+    )
+    assert h.paths == [
+        ["literal[2]", "column[master.dbo.t1.id]", "column[master.dbo.t2.id]"],
+        ["literal[1]", "column[master.dbo.t1.val]", "column[master.dbo.t2.val]"],
+    ]
+
+
 def test__insert_into_write_cte_from_read_cte(holder):
     sql = """
     CREATE TABLE t2 (id INT, val INT);
