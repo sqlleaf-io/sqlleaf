@@ -284,6 +284,7 @@ def _rebuild_insert_with_expression(statement: exp.Insert, new_statement: exp.Ex
         returning=statement.args.get("returning"),
     )
     insert_expr.set("conflict", statement.args.get("conflict"))
+    insert_expr.set("with_", statement.args.get("with_"))
     statement.replace(insert_expr)
     return insert_expr
 

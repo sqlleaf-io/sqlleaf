@@ -108,6 +108,9 @@ def generate_lineage_for_columns(
     scope = get_scope(statement=gen_ctx.query.source_info.expression.root())
     gen_ctx.scope_positions.calculate(scope)
 
+    target_cte = gen_ctx.query.find_cte_for_table(gen_ctx.query.target_info.expression)
+    cte_scope = scope.sources.get(target_cte.alias_or_name) if target_cte else None
+
     # Process the selected columns
     for selected_node, default_node in generator.iter_child_nodes(gen_ctx, pos_ctx):
         child_node = selected_node or default_node
@@ -132,6 +135,12 @@ def generate_lineage_for_columns(
         if selected_node:
             child_pos_ctx = child_node.ctx
             walk_query_and_build_graph(generator, child_node, scope, gen_ctx, child_pos_ctx)
+
+            if cte_scope:
+                # The INSERT target is a CTE: walk its body from the same target node, with edges reversed
+                walk_query_and_build_graph(
+                    generator, child_node, cte_scope, gen_ctx.replace(reverse_edges=True), child_pos_ctx
+                )
 
 
 def generate_lineage_for_copy_without_select(
@@ -329,12 +338,10 @@ def walk_expressions_and_build_graph(
 
             for parent in [parent_node] + inherited_columns_of_parent:
                 for child in [child_node] + inherited_columns_of_child:
-                    add_nodes_with_edge_to_graph(
-                        parent,
-                        child,
-                        gen_ctx.graph,
-                        gen_ctx.query,
-                    )
+                    if gen_ctx.reverse_edges:
+                        add_nodes_with_edge_to_graph(child, parent, gen_ctx.graph, gen_ctx.query)
+                    else:
+                        add_nodes_with_edge_to_graph(parent, child, gen_ctx.graph, gen_ctx.query)
     return nodes_created
 
 
@@ -419,7 +426,7 @@ def add_nodes_with_edge_to_graph(
     child_node: N | None,
     graph: MultiDiGraph,
     query: Q,
-):
+)-> None:
     """
     Add two node and an edge between them to the graph.
     """

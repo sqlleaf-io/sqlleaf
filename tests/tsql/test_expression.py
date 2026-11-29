@@ -281,6 +281,8 @@ def test__expression_compound_assignment_operator(holder):
 
 def test__expression_trancount_select(holder):
     sql = """
+    CREATE TABLE target (value NVARCHAR(200));
+
     INSERT INTO target (value)
     SELECT @@TRANCOUNT;
     """

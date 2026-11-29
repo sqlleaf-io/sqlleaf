@@ -20,7 +20,7 @@ class DeleteQuery(Query):
             target_info=TargetInfo(expression=expr.this, type=SqlObjectType.TABLE),
         )
 
-    def get_ctes(self):
+    def get_ctes(self) -> list:
         if "with_" in self.statement.args:
             return self.statement.args["with_"].expressions
         return []

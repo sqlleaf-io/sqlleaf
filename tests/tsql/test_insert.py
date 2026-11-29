@@ -202,3 +202,119 @@ def test__insert_unicode_literal(holder):
         "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=dbo catalog=master]]",
     ]
     assert len(h.edges) == 1
+
+
+def test__insert_into_cte_by_name(holder):
+    sql = """
+    CREATE TABLE t2 (id INT, val INT);
+    WITH c AS (SELECT id, val FROM t2) INSERT INTO c (id, val) VALUES (1, 10);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["literal[1]", "column[c.id]", "column[master.dbo.t2.id]"],
+        ["literal[10]", "column[c.val]", "column[master.dbo.t2.val]"],
+    ]
+
+
+def test__insert_into_cte_select_from_table(holder):
+    sql = """
+    CREATE TABLE t2 (id INT, val INT);
+    CREATE TABLE t3 (id INT, val INT);
+
+    WITH c AS (SELECT id, val FROM t2) INSERT INTO c (id, val) SELECT id, val FROM t3;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+    assert (
+        h.holders[2].transformed.statement.sql(dialect=DIALECT)
+        == "WITH c AS (SELECT t2.id AS id, t2.val AS val FROM master.dbo.t2 AS t2) "
+        "INSERT INTO c (id, val) SELECT t3.id AS id, t3.val AS val FROM master.dbo.t3 AS t3"
+    )
+
+    assert h.paths == [
+        ["column[master.dbo.t3.id]", "column[c.id]", "column[master.dbo.t2.id]"],
+        ["column[master.dbo.t3.val]", "column[c.val]", "column[master.dbo.t2.val]"],
+    ]
+    assert h.nodes_full == [
+        "column[name=id type=INT properties=[kind=cte table=c statement=2]]",
+        "column[name=val type=INT properties=[kind=cte table=c statement=2]]",
+        "column[name=id type=INT properties=[kind=table table=t2 schema=dbo catalog=master]]",
+        "column[name=val type=INT properties=[kind=table table=t2 schema=dbo catalog=master]]",
+        "column[name=id type=INT properties=[kind=table table=t3 schema=dbo catalog=master]]",
+        "column[name=val type=INT properties=[kind=table table=t3 schema=dbo catalog=master]]",
+    ]
+    assert len(h.edges) == 4
+
+
+def test__insert_select_from_cte(holder):
+    sql = """
+    CREATE TABLE t2 (id INT, val INT);
+    CREATE TABLE t3 (id INT, val INT);
+
+    WITH c AS (SELECT id, val FROM t2) INSERT INTO t3 (id, val) SELECT id, val FROM c;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.t2.id]", "column[c.id]", "column[master.dbo.t3.id]"],
+        ["column[master.dbo.t2.val]", "column[c.val]", "column[master.dbo.t3.val]"],
+    ]
+    assert len(h.edges) == 4
+
+
+def test__insert_select_from_chained_ctes(holder):
+    sql = """
+    CREATE TABLE t1 (id INT);
+    CREATE TABLE t2 (id INT);
+
+    WITH a AS (SELECT id FROM t1), b AS (SELECT id FROM a) INSERT INTO t2 (id) SELECT id FROM b;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[master.dbo.t1.id]", "column[a.id]", "column[b.id]", "column[master.dbo.t2.id]"]]
+    assert len(h.edges) == 3
+
+
+def test__insert_output_nested_in_insert(holder):
+    with pytest.raises(sqlglot.errors.ParseError) as e:
+        sql = """
+        CREATE TABLE t1 (id INT, val INT);
+        CREATE TABLE t2 (id INT);
+
+        INSERT INTO t2 (id)
+        SELECT x.id FROM (INSERT INTO t1 (id, val) OUTPUT inserted.id VALUES (3, 30)) AS x;
+        """
+        holder(sql=sql, dialect=DIALECT)
+    assert e.value.args[0].startswith("Expected table name but got")
+
+
+def test__insert_into_write_cte_from_read_cte(holder):
+    sql = """
+    CREATE TABLE t2 (id INT, val INT);
+    CREATE TABLE t3 (id INT, val INT);
+
+    WITH r AS (SELECT id, val FROM t2), w AS (SELECT id, val FROM r) INSERT INTO w (id, val) SELECT id, val FROM t3;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.t3.id]", "column[w.id]", "column[r.id]", "column[master.dbo.t2.id]"],
+        ["column[master.dbo.t3.val]", "column[w.val]", "column[r.val]", "column[master.dbo.t2.val]"],
+    ]
+    assert len(h.edges) == 6
+
+
+def test__insert_into_cte_select_from_read_cte(holder):
+    sql = """
+    CREATE TABLE t2 (id INT, val INT);
+    CREATE TABLE t3 (id INT, val INT);
+
+    WITH r AS (SELECT id, val FROM t2), w AS (SELECT id, val FROM t3) INSERT INTO w (id, val) SELECT id, val FROM r;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[master.dbo.t2.id]", "column[r.id]", "column[w.id]", "column[master.dbo.t3.id]"],
+        ["column[master.dbo.t2.val]", "column[r.val]", "column[w.val]", "column[master.dbo.t3.val]"],
+    ]
+    assert len(h.edges) == 6

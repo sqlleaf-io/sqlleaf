@@ -159,6 +159,9 @@ class Query:
         if source_info and target_info and source_info.type != SqlObjectType.SET:
             if target_info.type == SqlObjectType.TABLE:
                 target_exprs = self._get_table_column_copies(target_info.expression)
+                if not target_exprs:
+                    # INSERT INTO <cte>: the CTE's columns are the projections of its select
+                    target_exprs = self._get_cte_column_defs(target_info.expression)
             if source_info.type == SqlObjectType.TABLE:
                 source_exprs = self._get_table_column_copies(source_info.expression)
 
@@ -189,6 +192,7 @@ class Query:
     def _get_table_column_copies(self, table: exp.Table | exp.Var | exp.Schema) -> list[exp.ColumnDef]:
         """
         Return copies of a table's columns, so that the object mapping is never aliased.
+        # TODO: is this needed?
         """
         if isinstance(table, exp.Schema):
             # INSERT INTO <table>(<columns>)
@@ -198,15 +202,36 @@ class Query:
             return []
         return [col.copy() for col in table_query.get_column_defs(include_invisible=True)]
 
+    def _get_cte_column_defs(self, table: exp.Table | exp.Var | exp.Schema) -> list[exp.ColumnDef]:
+        """
+        Return the columns of a CTE's expression for a given table.
+        """
+        cte = self.find_cte_for_table(table)
+        if not cte or not isinstance(cte.this, exp.Select):
+            return []
+        return [
+            exp.ColumnDef(this=exp.to_identifier(col.alias_or_name), kind=col.unalias().type) for col in cte.this.selects
+        ]
+
+    def find_cte_for_table(self, table: exp.Expr | None) -> exp.CTE | None:
+        """
+        Return the CTE that a table name refers to, if any.
+        """
+        if isinstance(table, exp.Schema):
+            table = table.this
+        if not isinstance(table, exp.Table) or table.db:
+            return None
+        return next((cte for cte in self.get_ctes() if cte.alias_or_name == table.name), None)
+
     def get_sources(self) -> list[exp.Expr]:
         """
-        Return the source expressions, fixed at instantiation.
+        Return the source expressions.
         """
         return self.source_info.expressions if self.source_info else []
 
     def get_targets(self) -> list[exp.Expr]:
         """
-        Return the target expressions, fixed at instantiation.
+        Return the target expressions.
         """
         return self.target_info.expressions if self.target_info else []
 
@@ -266,7 +291,7 @@ class Query:
 
         return queries
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, str | int]:
         result = {
             "id": self.id,
             "kind": self.kind,
