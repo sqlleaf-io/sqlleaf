@@ -291,7 +291,10 @@ class ColumnNode(NodeAttributes):
 
     @property
     def full_name(self) -> str:
-        return self._build_name(self.fields(), with_positions=self._emits_positions, name=_quote_if_spaced(self.name))
+        position = None
+        if self._has_statement_position:
+            position = f"statement={self.ctx.statement_index}"
+        return self._build_name(self.fields(), name=_quote_if_spaced(self.name), position=position)
 
     def as_table(self) -> exp.Table:
         return exp.table_(catalog=self.catalog, db=self.schema, table=self.table)
@@ -315,10 +318,12 @@ class ColumnNode(NodeAttributes):
         if self.parent_kind == TableType.CTE and self.parent_subkind == TableSubtype.RECURSIVE:
             f["member"] = self.member
 
-        if self.parent_kind in [TableType.CTE, TableType.DERIVED_TABLE] and self.ctx is not None:
-            f["statement"] = str(self.ctx.statement_index)
-
         return f
+
+    @property
+    def _has_statement_position(self) -> bool:
+        # Unique per statement
+        return self.parent_kind in [TableType.CTE, TableType.DERIVED_TABLE] and self.ctx is not None
 
 
 class FileColumnNode(NodeAttributes):
