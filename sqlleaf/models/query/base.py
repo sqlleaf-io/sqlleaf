@@ -88,7 +88,10 @@ class Query:
                 _type = SqlObjectType.PREPARED_STATEMENT
 
         elif isinstance(expr, exp.Table):
-            if isinstance(expr.this, exp.Var) and dialect == "snowflake":
+            if isinstance(expr.this, exp.Parameter):
+                # MySQL 'INTO @var' assigns a variable, not a table
+                _type = SqlObjectType.VARIABLE
+            elif isinstance(expr.this, exp.Var) and dialect == "snowflake":
                 _type = SqlObjectType.STAGE
             else:
                 _type = SqlObjectType.TABLE

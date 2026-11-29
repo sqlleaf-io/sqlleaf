@@ -9,7 +9,7 @@ class ValuesQuery(Query):
 
     def __init__(self, expr: exp.Values, dialect: str, object_mapping, statement_index: int):
         source_info = SourceInfo(expression=expr, type=SqlObjectType.VALUES)
-        target_info = TargetInfo(expression=None, type=SqlObjectType.NONE)
+        target_info = None
         super().__init__(
             dialect=dialect,
             statement=expr,

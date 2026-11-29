@@ -11,7 +11,11 @@ from sqlleaf import exception, mappings, typing, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
-from sqlleaf.processors.collector.classify import _classify_command, _determine_query_kind, is_ctas_expression
+from sqlleaf.processors.collector.classify import (
+    _classify_command,
+    _determine_query_kind,
+    is_ctas_expression,
+)
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import transformer
 from sqlleaf.processors.transformer.expressions import simplify_row_in_values
@@ -827,6 +831,14 @@ def _process_database(
     return query
 
 
+def _process_select_into(
+    statement: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+) -> Q:
+    return SelectIntoQuery(
+        expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+    )
+
+
 _QUERY_PROCESSORS: dict[str, t.Callable] = {
     "table": _process_tables,
     "ctas": _process_views_and_ctas,
@@ -835,6 +847,7 @@ _QUERY_PROCESSORS: dict[str, t.Callable] = {
     "procedure": _process_stored_procedures,
     "function": _process_functions,
     "database": _process_database,
+    "select_into": _process_select_into,
     "trigger": _process_triggers,
     "schema": _process_schema,
     "unload": _process_unload,
