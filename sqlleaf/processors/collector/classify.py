@@ -1,23 +1,12 @@
 import logging
-import typing as t
 
 import sqlglot
-from sqlglot import exp, TokenType
+from sqlglot import TokenType, exp
 
 from sqlleaf import exception
 from sqlleaf.util import restore_temporary_prefix
 
-
 logger = logging.getLogger("sqlleaf")
-
-
-def is_ctas_expression(expression: exp.Expr | None) -> bool:
-    """
-    Check if the expression of a 'CREATE TABLE' is a query, either 'AS SELECT ...' or 'AS (SELECT ...)'.
-    """
-    if isinstance(expression, exp.Subquery):
-        expression = expression.unnest()
-    return isinstance(expression, (exp.Select, exp.Values))
 
 
 def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, str]:
@@ -39,7 +28,7 @@ def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, 
     elif statement.key == "select" and "into" in statement.args:
         # 'SELECT ... INTO ...'
         if dialect in ["postgres", "mysql"]:
-            kind = "select"
+            kind = "select_into" if is_select_into(statement) else "select"
         elif dialect in ["redshift", "tsql"]:
             # Convert the statement into a CTAS for simplicity TODO: should be done in transformer
             if dialect == "tsql":
@@ -49,9 +38,7 @@ def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, 
             temporary = "TEMPORARY " if into.args.get("temporary") else ""
             target = into.this.copy()
             select.set("into", None)
-            statement = sqlglot.parse_one(
-                f"CREATE {temporary}TABLE {target.sql()} AS {select.sql()}", dialect=dialect
-            )
+            statement = sqlglot.parse_one(f"CREATE {temporary}TABLE {target.sql()} AS {select.sql()}", dialect=dialect)
             # TODO: rely on the temporary property rather than the hashes
             # if dialect == "tsql" and (temporary_property := statement.find(exp.TemporaryProperty)):
             #     # The '#' prefix already marks the table as temporary; keeping the property doubles it to '##'
@@ -92,6 +79,23 @@ def _classify_command(stmt: exp.Command, dialect: str) -> tuple[str, bool]:
     if stmt.this.upper() == "DO" or stmt.name.upper() == "DO":
         return "do", True
     return "", False
+
+
+def is_ctas_expression(expression: exp.Expr | None) -> bool:
+    """
+    Check if the expression of a 'CREATE TABLE' is a query, either 'AS SELECT ...' or 'AS (SELECT ...)'.
+    """
+    if isinstance(expression, exp.Subquery):
+        expression = expression.unnest()
+    return isinstance(expression, (exp.Select, exp.Values))
+
+
+def is_select_into(expr: exp.Select) -> bool:
+    """
+    Return the table of a 'SELECT .. INTO <table>'. A MySQL 'INTO @var' assigns a variable, not a table.
+    """
+    into = expr.args.get("into")
+    return into and isinstance(into.this, exp.Table) and not isinstance(into.this.this, exp.Parameter)
 
 
 def _is_search_path_command(stmt: exp.Command) -> bool:
@@ -203,5 +207,3 @@ def _is_replace_supported(stmt: exp.Command, dialect: str) -> bool:
     except Exception as e:
         logger.warning(f"Invalid REPLACE statement syntax: {e}")
         return False
-
-

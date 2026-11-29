@@ -29,7 +29,7 @@ from sqlleaf.models.query import (
     PutQuery,
     Q,
     QueryHolder,
-    SelectQuery,
+    SelectIntoQuery,
     TableQuery,
     UnloadQuery,
     UpdateQuery,
@@ -584,6 +584,7 @@ QUERIES_WITH_LINEAGE = (
     CopyQuery,
     InsertQuery,
     PutQuery,
+    SelectIntoQuery,
     TableQuery,
     UnloadQuery,
     UpdateQuery,
@@ -601,10 +602,7 @@ def query_has_lineage(query: Q) -> bool:
     calling statement, such as `SELECT UDF()` or `CALL()`, respectively.
     """
     has_lineage = True
-    if type(query) is SelectQuery:
-        # SELECT .. INTO <table> has lineage; a plain SELECT or SELECT INTO @var does not
-        has_lineage = query.target_info.type == SqlObjectType.TABLE
-    elif not isinstance(query, QUERIES_WITH_LINEAGE):
+    if not isinstance(query, QUERIES_WITH_LINEAGE):
         has_lineage = False
     elif isinstance(query, CopyQuery) and query.source_info.type == SqlObjectType.VALUES:
         # COPY TO STDOUT VALUES (..) # TODO: this should have lineage

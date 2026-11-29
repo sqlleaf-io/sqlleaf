@@ -29,6 +29,7 @@ from sqlleaf.models.query.replace import ReplaceQuery as ReplaceQuery
 from sqlleaf.models.query.reset import ResetQuery as ResetQuery
 from sqlleaf.models.query.schema import SchemaQuery as SchemaQuery
 from sqlleaf.models.query.select import SelectQuery as SelectQuery
+from sqlleaf.models.query.select_into import SelectIntoQuery as SelectIntoQuery
 from sqlleaf.models.query.perform import PerformQuery as PerformQuery
 from sqlleaf.models.query.sequence import SequenceQuery as SequenceQuery
 from sqlleaf.models.query.set import SetQuery as SetQuery
@@ -79,6 +80,7 @@ __all__ = [
     "ReplaceQuery",
     "ResetQuery",
     "SchemaQuery",
+    "SelectIntoQuery",
     "SelectQuery",
     "SequenceQuery",
     "SetQuery",

@@ -171,7 +171,7 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
         from_ancestor.set("this", converted)
 
 
-def _resolve_values_column_names(values: exp.Values, parent: exp.Expr, query: Q) -> list[str]:
+def _resolve_values_column_names(parent: exp.Expr) -> list[str]:
     """
     Resolve column names for the expressions inside VALUES() based on its surrounding expressions.
     """
@@ -180,15 +180,6 @@ def _resolve_values_column_names(values: exp.Values, parent: exp.Expr, query: Q)
         columns = parent.alias_column_names
     elif not isinstance(parent, exp.Values):
         columns = [e.name for e in parent.this.expressions]
-
-    if not columns:
-        # Fall back to the mapping
-        # TODO: remove after downstream bug found
-        child_table = query.target_info.expression
-        if isinstance(child_table, exp.Table):
-            cols = query.object_mapping.find_columns_for_table(child_table)
-            values_lists: list[exp.Tuple] = values.expressions
-            columns = list(cols)[: len(values_lists[0].expressions)]
 
     # Returning empty will populate dialect defaults
     return list(columns)
@@ -297,7 +288,7 @@ def rewrite_values_statement(query: Q, expression: exp.Values, statement: E) -> 
     if not isinstance(expression, exp.Values):
         return statement
 
-    columns = _resolve_values_column_names(expression, statement, query)
+    columns = _resolve_values_column_names(statement)
     columns = _rewrite_empty_values_or_values_with_column_names(query, expression, statement, columns)
 
     # Build the 'SELECT ... UNION ALL SELECT ...'

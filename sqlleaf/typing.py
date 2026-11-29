@@ -28,6 +28,7 @@ class SqlObjectType(StrEnum):
     STAGE = auto()
     STREAM = auto()
     TABLE = auto()
+    VARIABLE = auto()
     # Sources
     DML = auto()
     SELECT = auto()
@@ -49,6 +50,7 @@ class SqlObjectType(StrEnum):
             cls.STREAM,
             cls.PROCEDURE,
             cls.PREPARED_STATEMENT,
+            cls.VARIABLE,
         })
 
 
