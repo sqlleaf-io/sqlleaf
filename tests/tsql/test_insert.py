@@ -236,8 +236,8 @@ def test__insert_into_cte_select_from_table(holder):
         ["column[master.dbo.t3.val]", "column[c.val]", "column[master.dbo.t2.val]"],
     ]
     assert h.nodes_full == [
-        "column[name=id type=INT properties=[kind=cte table=c statement=2]]",
-        "column[name=val type=INT properties=[kind=cte table=c statement=2]]",
+        "column[name=id type=INT properties=[kind=cte table=c] position=[statement=2]]",
+        "column[name=val type=INT properties=[kind=cte table=c] position=[statement=2]]",
         "column[name=id type=INT properties=[kind=table table=t2 schema=dbo catalog=master]]",
         "column[name=val type=INT properties=[kind=table table=t2 schema=dbo catalog=master]]",
         "column[name=id type=INT properties=[kind=table table=t3 schema=dbo catalog=master]]",

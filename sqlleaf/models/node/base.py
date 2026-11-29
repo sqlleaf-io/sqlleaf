@@ -63,7 +63,13 @@ class NodeAttributes:
     def get_name(self) -> str:
         return self.name
 
-    def _build_name(self, fields_dict: dict[str, str], with_positions: bool = False, name: str | None = None) -> str:
+    def _build_name(
+        self,
+        fields_dict: dict[str, str],
+        with_positions: bool = False,
+        name: str | None = None,
+        position: str | None = None,
+    ) -> str:
         """Build a formatted name with fields."""
         fields_dict = fields_dict.copy()
         main_parts = [f"name={name or self.get_name()}"]
@@ -79,6 +85,8 @@ class NodeAttributes:
         content = " ".join(main_parts)
         if with_positions:
             content = f"{content} position=[{self.ctx.as_str()}]"
+        elif position:
+            content = f"{content} position=[{position}]"
 
         return self.wrap(content)
 

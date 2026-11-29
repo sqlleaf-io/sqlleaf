@@ -57,7 +57,7 @@ def test__cte_struct_one_column(holder):
         'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=0]]',
         "function[name=CAST type=STRUCT<first VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "function[name=ROW type=STRUCT<VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
-        "column[name=users type=STRUCT<first VARCHAR> properties=[kind=cte table=dataset statement=1]]",
+        "column[name=users type=STRUCT<first VARCHAR> properties=[kind=cte table=dataset] position=[statement=1]]",
         "column[name=name type=STRUCT<first VARCHAR> properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
     ]
     assert len(h.edges) == 4
@@ -101,7 +101,7 @@ def test__cte_struct_two_columns(holder):
         'literal[name="Smith" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=1]]',
         "function[name=CAST type=STRUCT<first VARCHAR, last VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "function[name=ROW type=STRUCT<VARCHAR, VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
-        "column[name=users type=STRUCT<first VARCHAR, last VARCHAR> properties=[kind=cte table=dataset statement=1]]",
+        "column[name=users type=STRUCT<first VARCHAR, last VARCHAR> properties=[kind=cte table=dataset] position=[statement=1]]",
         "column[name=name type=STRUCT<first VARCHAR, last VARCHAR> properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
     ]
     assert len(h.edges) == 5
@@ -166,7 +166,7 @@ def test__cte_with_row_complex(holder):
         "function[name=CAST type=STRUCT<first_name VARCHAR, other STRUCT<last_name VARCHAR>> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "function[name=ROW type=STRUCT<VARCHAR, STRUCT<VARCHAR>> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
         "function[name=ROW type=STRUCT<VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=1]]",
-        "column[name=people type=STRUCT<first_name VARCHAR, other STRUCT<last_name VARCHAR>> properties=[kind=cte table=dataset statement=1]]",
+        "column[name=people type=STRUCT<first_name VARCHAR, other STRUCT<last_name VARCHAR>> properties=[kind=cte table=dataset] position=[statement=1]]",
         "column[name=first type=VARCHAR properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
         "column[name=last type=VARCHAR properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
     ]

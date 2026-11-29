@@ -72,7 +72,7 @@ def test__select_values(holder):
         ['literal["one"]', "column[t.letter]", "column[fruit.processed.kind]"],
         ['literal["two"]', "column[t.letter]", "column[fruit.processed.kind]"],
     ]
-    assert "column[name=letter type=VARCHAR properties=[kind=derived_table table=t statement=0]]" in h.nodes_full
+    assert "column[name=letter type=VARCHAR properties=[kind=derived_table table=t] position=[statement=0]]" in h.nodes_full
     assert len(h.nodes) == 8
     assert len(h.edges) == 6
 
@@ -130,7 +130,7 @@ def test__select_dpipe_cte(holder):
     assert h.nodes_full == [
         'literal[name="hello" type=VARCHAR position=[query_depth=1 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]',
         "function[name=DPIPE type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
-        "column[name=other type=VARCHAR properties=[kind=cte table=cte statement=0]]",
+        "column[name=other type=VARCHAR properties=[kind=cte table=cte] position=[statement=0]]",
         "column[name=kind type=VARCHAR properties=[kind=table table=processed schema=fruit]]",
     ]
     assert h.paths == [
@@ -426,14 +426,14 @@ def test__select_rows_from(holder):
         "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=0 select=3 func_depth=1 func_arg=0]]",
         "literal[name=3 type=INT position=[query_depth=0 query_width=0 statement=0 select=3 func_depth=1 func_arg=1]]",
         "function[name=UNNEST type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
-        "column[name=a type=INT properties=[kind=derived_table statement=0]]",
-        "column[name=b type=TEXT properties=[kind=derived_table statement=0]]",
+        "column[name=a type=INT properties=[kind=derived_table] position=[statement=0]]",
+        "column[name=b type=TEXT properties=[kind=derived_table] position=[statement=0]]",
         "function[name=JSON_TO_RECORDSET type=UNKNOWN position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
         "literal[name={'x','y'} type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=1 func_arg=0]]",
-        "column[name=age type=UNKNOWN properties=[kind=derived_table table=x statement=0]]",
-        "column[name=amount type=UNKNOWN properties=[kind=derived_table table=x statement=0]]",
-        "column[name=kind type=UNKNOWN properties=[kind=derived_table table=x statement=0]]",
-        "column[name=name type=UNKNOWN properties=[kind=derived_table table=x statement=0]]",
+        "column[name=age type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
+        "column[name=amount type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
+        "column[name=kind type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
+        "column[name=name type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
         "column[name=age type=INT properties=[kind=table table=processed schema=fruit]]",
         "column[name=amount type=INT properties=[kind=table table=processed schema=fruit]]",
         "column[name=kind type=VARCHAR properties=[kind=table table=processed schema=fruit]]",

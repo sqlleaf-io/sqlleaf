@@ -121,8 +121,8 @@ def test__positions_cte_swapped(holder):
         'literal[name="a" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
         'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]',
         'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
-        "column[name=a type=VARCHAR properties=[kind=cte table=cte statement=1]]",
-        "column[name=b type=VARCHAR properties=[kind=cte table=cte statement=1]]",
+        "column[name=a type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
+        "column[name=b type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
         "column[name=a type=INT properties=[kind=table table=num schema=public]]",
         "column[name=b type=INT properties=[kind=table table=num schema=public]]",
         "column[name=c type=INT properties=[kind=table table=num schema=public]]",
@@ -134,12 +134,12 @@ def test__positions_cte_swapped(holder):
         ],
         [
             'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]',
-            "column[name=b type=VARCHAR properties=[kind=cte table=cte statement=1]]",
+            "column[name=b type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
             "column[name=b type=INT properties=[kind=table table=num schema=public]]",
         ],
         [
             'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
-            "column[name=a type=VARCHAR properties=[kind=cte table=cte statement=1]]",
+            "column[name=a type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
             "column[name=c type=INT properties=[kind=table table=num schema=public]]",
         ],
     ]
