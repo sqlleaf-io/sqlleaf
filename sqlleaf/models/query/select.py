@@ -35,5 +35,5 @@ class SelectQuery(Query):
             return into.this
         return None
 
-    def get_ctes(self):
+    def get_ctes(self) -> list[exp.CTE]:
         return getattr(self.statement, "ctes", [])

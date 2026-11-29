@@ -72,6 +72,8 @@ class GeneratorContext[Q, N]:
     child_node: N
     scope_positions: ScopePositions = ScopePositions()
     data_type: exp.DataType | None = None
+    # Write edges child -> parent, e.g. when walking a CTE body from the CTE's columns down to its sources
+    reverse_edges: bool = False
     # Override the data_type if needed
     new_data_type: InitVar[exp.DataType | None] = None
 

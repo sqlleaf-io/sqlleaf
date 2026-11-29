@@ -813,6 +813,24 @@ class BaseQueryTransformer:
             "source": source,
         }
 
+    def resolve_cte_target(self, target: exp.Table | exp.Schema) -> exp.Table | exp.Schema:
+        """
+        Resolve an INSERT target that names a CTE in the statement's WITH clause to the table the CTE selects from.
+        The CTE itself stays in the statement; any other target is returned unchanged.
+        """
+        table = target.this if isinstance(target, exp.Schema) else target
+        if not isinstance(table, exp.Table):
+            return target
+
+        cte = next((c for c in self.query.get_ctes() if c.alias_or_name == table.name), None)
+        if cte is None or not isinstance(cte.this, exp.Select):
+            return target
+
+        from_ = cte.this.args.get("from_")
+        if from_ and isinstance(from_.this, exp.Table):
+            return self.resolve_cte_target(from_.this)
+        return target
+
     def _add_column_names_to_insert(self, statement: exp.Expr) -> None:
         """
         Add aliases to SELECTs that are missing them by looking at the corresponding INSERT column.
@@ -830,16 +848,9 @@ class BaseQueryTransformer:
         if not isinstance(statement, exp.Insert) or not statement.selects:
             return
 
-        # sqlglot throws a parse error on named columns for Snowflake: INSERT INTO @"my_eXt_sTaGe" (NAME, AGE) SELECT ...
-        SKIP_COLUMN_RENAME_TYPES = SqlObjectType.type_has_no_column_defs(query.source_info.type, query.target_info.type)
-        if SKIP_COLUMN_RENAME_TYPES:
-            # The aliases and column names already exist from a previous transformation,
-            # or the target is not a table (e.g. S3 file, stage, stream)
-            return
-
         # Use the INSERT's own target, as it has been qualified by qualify(); target_info holds the original table
         child_table = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
-        table_query = query.object_mapping.get_table_or_stage(child_table)
+        table_query = query.object_mapping.get_table_or_stage(self.resolve_cte_target(child_table))
         if not table_query:
             raise exception.SqlLeafException(message=f"Unknown target table: {str(exp.table_name(child_table))}")
 
@@ -910,7 +921,7 @@ class BaseQueryTransformer:
             return columns
 
         # Fall back to the table's definition in the mapping
-        table_query = self.query.object_mapping.get_table_or_stage(target)
+        table_query = self.query.object_mapping.get_table_or_stage(self.resolve_cte_target(target))
         if not table_query:
             return []
 

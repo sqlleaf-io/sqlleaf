@@ -40,6 +40,6 @@ class UpdateQuery(Query):
         )
         self.only = table.args.get("only", False) if table else False  # Not available inside a MERGE
 
-    def get_ctes(self):
+    def get_ctes(self) -> list:
         with_ = self.statement.args.get("with_", None)
         return with_.expressions if with_ else []

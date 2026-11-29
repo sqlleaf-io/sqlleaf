@@ -25,5 +25,5 @@ class MergeQuery(Query):
             target_info=TargetInfo(expression=target, type=target_type),
         )
 
-    def get_ctes(self):
+    def get_ctes(self) -> list[exp.CTE]:
         return getattr(self.statement, "ctes", [])
