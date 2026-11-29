@@ -364,17 +364,15 @@ def _collect_output_into_children(
         columns = []
 
     parent_target = query.get_target_as_table()
-    set_values = {}
-    if isinstance(statement, exp.Update):
-        set_values = {eq.left.name: eq.right for eq in statement.expressions if isinstance(eq.left, exp.Column)}
+    table_query = query.object_mapping.lookup_table_query(table=parent_target)
+    column_names = [col.name for col in table_query.get_column_defs()]
 
     values = []
-    for i, expr in enumerate(returning.expressions):
+    for i, expr in enumerate(util.expand_output_star(returning.expressions, column_names)):
         expr = expr.transform(
             _map_output_pseudocolumn,
             statement=statement,
             target_alias=parent_target.alias_or_name,
-            set_values=set_values,
         )
         if columns:
             expr = exp.alias_(expr, columns[i].name)
@@ -404,22 +402,16 @@ def _map_output_pseudocolumn(
     node: exp.Expr,
     statement: exp.Insert | exp.Update | exp.Delete,
     target_alias: str,
-    set_values: dict[str, exp.Expr],
 ) -> exp.Expr:
     """
     Map an 'inserted' or 'deleted' pseudocolumn in an OUTPUT clause to an expression on the target table.
-    'inserted' holds the new row values (the SET expression for an UPDATE) and 'deleted' holds the old row values.
-    Rows that do not exist for a statement type (e.g. 'deleted' for an INSERT) are mapped to NULL.
     """
     if not isinstance(node, exp.Column) or node.table.lower() not in ("inserted", "deleted"):
         return node
 
-    if node.table.lower() == "inserted":
-        if isinstance(statement, exp.Delete):
-            return exp.null()
-        if isinstance(statement, exp.Update) and node.name in set_values:
-            return set_values[node.name].copy()
-    elif isinstance(statement, exp.Insert):
+    if node.table.lower() == "inserted" and isinstance(statement, exp.Delete):
+        return exp.null()
+    if node.table.lower() == "deleted" and isinstance(statement, exp.Insert):
         return exp.null()
 
     return exp.column(node.name, table=target_alias)

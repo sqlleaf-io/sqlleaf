@@ -20,6 +20,7 @@ class UpdateTransformer(BaseQueryTransformer):
             statement = self._add_information_from_merge(statement)
         if isinstance(statement, exp.Update):
             self._convert_update_defaults_to_values(statement)
+            self._convert_write_to_assignment(statement)
             statement = self._convert_update_to_insert(statement)
         if isinstance(statement, (exp.Insert, exp.Merge, exp.Update, exp.Delete)):
             self._process_inner_ctes(statement)
@@ -140,6 +141,22 @@ class UpdateTransformer(BaseQueryTransformer):
                         table_columns=table_columns,
                     )
 
+    def _convert_write_to_assignment(self, statement: exp.Update) -> None:
+        """
+        Transform the T-SQL partial update:
+            UPDATE x SET a.WRITE('Hello', 0, 5)
+        into:
+            UPDATE x SET a = 'Hello'
+        """
+        for expr in list(statement.expressions):
+            if not (isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Anonymous)):
+                continue
+            if expr.expression.name.upper() != "WRITE":
+                continue
+
+            target = expr.this if isinstance(expr.this, exp.Column) else exp.column(expr.this)
+            value = expr.expression.expressions[0]
+            expr.replace(exp.EQ(this=target.copy(), expression=value.copy()))
 
     def _add_information_from_merge(self, statement: exp.Insert | exp.Update) -> exp.Insert | exp.Update:
         """

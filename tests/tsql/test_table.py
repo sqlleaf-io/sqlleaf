@@ -58,8 +58,8 @@ def test__update_output_into(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [
+        ["column[master.dbo.source.name]", "column[master.dbo.target.name]", "column[master.dbo.audit_log.new_name]"],
         ["column[master.dbo.source.name]", "column[master.dbo.target.name]", "column[master.dbo.audit_log.old_name]"],
-        ["column[master.dbo.source.name]", "column[master.dbo.audit_log.new_name]"],
     ]
     assert len(h.edges) == 3
 
