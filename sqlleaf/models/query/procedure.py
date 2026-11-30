@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlleaf import mappings, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
-from sqlleaf.models.query.user_defined_function import _extract_function_info, FunctionParam
+from sqlleaf.models.query.user_defined_function import FunctionParam, _extract_function_info
 from sqlleaf.typing import TargetInfo
 
 

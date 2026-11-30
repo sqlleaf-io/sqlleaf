@@ -9,6 +9,7 @@ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from sqlleaf import exception, mappings, typing, util
 from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.loader import get_object_ddl, get_schema_ddl
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
 from sqlleaf.processors.collector.classify import (
@@ -19,7 +20,6 @@ from sqlleaf.processors.collector.classify import (
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import transformer
 from sqlleaf.processors.transformer.expressions import simplify_row_in_values
-from sqlleaf.dialects.loader import get_object_ddl, get_schema_ddl
 
 logger = logging.getLogger("sqlleaf")
 
@@ -68,7 +68,7 @@ def process_statement(
     processor = _get_query_processor(kind)
     if processor is _process_unnamed:
         try:
-            query: Q | None = _process_unnamed(
+            query: Query | None = _process_unnamed(
                 statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
             )
         except exception.UnsupportedFeatureError:
@@ -100,7 +100,7 @@ def process_statement(
 
 
 def _resolve_call_sites(
-    query: Q,
+    query: Query,
     holder: QueryHolder,
     dialect: str,
     object_mapping: mappings.ObjectMapping,
@@ -141,7 +141,7 @@ def _resolve_call_sites(
 
 
 def _collect_sequential_children(
-    query: Q, holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
+    query: Query, holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Collect queries inside a dynamic SQL block.
@@ -211,7 +211,7 @@ def _collect_sequential_children(
 
 
 def _collect_structural_children(
-    query: Q, holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
+    query: Query, holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Collect 'structural' children of a query. These are purely structural decompositions of an
@@ -278,7 +278,7 @@ def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapp
 
 
 def _collect_writable_cte_queries(
-    parent_query: Q, parent_holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
+    parent_query: Query, parent_holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Collect any writable (DML) CTEs and attach them as downstream holders to the parent query.
@@ -547,7 +547,7 @@ _UNNAMED_TYPE_MAP: dict[type, type] = {
 
 def _process_unnamed(
     statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int | str
-) -> Q:
+) -> Query:
     """
     Process an unnamed statement - one not inside a 'CREATE <name>' statement.
     """
@@ -623,7 +623,7 @@ def _process_tables(
 
 def _process_views_and_ctas(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int | str
-) -> Q:
+) -> Query:
     """
     Convert a series of `CREATE VIEW/TABLE AS ...` SQL DDL statements into sqlglot's MappingSchema
     to extract the table and column details.
@@ -731,7 +731,7 @@ def _determine_column_defs(
 
 def _process_functions(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     """
     Process a "CREATE FUNCTION" statement.
     """
@@ -748,7 +748,7 @@ def _process_functions(
 
 def _process_triggers(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     """
     Process a "CREATE TRIGGER" statement.
     """
@@ -759,7 +759,7 @@ def _process_triggers(
 
 def _process_stored_procedures(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     """
     Process a "CREATE PROCEDURE" statement.
     """
@@ -772,7 +772,7 @@ def _process_stored_procedures(
 
 def _process_stage(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = StageQuery(statement, dialect, object_mapping=object_mapping, statement_index=statement_index)
     object_mapping.add_stage_query(query)
     return query
@@ -780,21 +780,21 @@ def _process_stage(
 
 def _process_unload(
     statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = UnloadQuery(statement, dialect, object_mapping, statement_index)
     return query
 
 
 def _process_replace(
     statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = ReplaceQuery(statement, dialect, object_mapping, statement_index)
     return query
 
 
 def _process_prepare(
     statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = PrepareQuery(statement, dialect, object_mapping, statement_index)
     object_mapping.add_prepare_query(query)
     return query
@@ -802,14 +802,14 @@ def _process_prepare(
 
 def _process_execute(
     statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = ExecuteQuery(statement, dialect, object_mapping, statement_index)
     return query
 
 
 def _process_type(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = TypeQuery(statement, dialect, object_mapping, statement_index)
     object_mapping.add_type_query(query)
     return query
@@ -817,7 +817,7 @@ def _process_type(
 
 def _process_schema(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = SchemaQuery(statement, dialect, object_mapping, statement_index)
     object_mapping.add_schema_query(query)
     return query
@@ -825,7 +825,7 @@ def _process_schema(
 
 def _process_database(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     query = DatabaseQuery(statement, dialect, object_mapping, statement_index)
     object_mapping.add_database_query(query)
     return query
@@ -833,7 +833,7 @@ def _process_database(
 
 def _process_select_into(
     statement: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Q:
+) -> Query:
     return SelectIntoQuery(
         expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
     )
@@ -873,7 +873,7 @@ def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:
     return sqlglot.parse(text, dialect=dialect)
 
 
-def _split_combined_statements(parsed: list[exp.Expr | None]) -> list[exp.Expr]:
+def _split_combined_statements(parsed: t.Sequence[exp.Expr | None]) -> t.Sequence[exp.Expr]:
     """
     Workaround for sqlglot incorrectly bundling statements following a block-based CREATE.
     For example, with the statement "CREATE PROCEDURE .. BEGIN .. END; CALL();" the CALL()

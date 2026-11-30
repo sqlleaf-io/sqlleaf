@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 import logging
-import typing as t
 
 from sqlglot import exp
 
 from sqlleaf import exception, util
-from sqlleaf.models.query import Q
+from sqlleaf.models.query import Query
 from sqlleaf.typing import E
 from sqlleaf.util import default_column_index_iterator
 
 logger = logging.getLogger("sqlleaf")
 
 
-def normalize_values(query: Q, expr: exp.Expr) -> exp.Expr:
+def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
     """
     Convert a VALUES() statement into a SELECT .. UNION statement.
     This handles two cases:
@@ -32,7 +31,7 @@ def normalize_values(query: Q, expr: exp.Expr) -> exp.Expr:
     return expr
 
 
-def _dispatch_values(query: Q, values: exp.Values, expr: exp.Expr) -> tuple[bool, exp.Expr]:
+def _dispatch_values(query: Query, values: exp.Values, expr: exp.Expr) -> tuple[bool, exp.Expr]:
     """
     Handle a single exp.Values node in its surrounding context.
     """
@@ -185,7 +184,7 @@ def _resolve_values_column_names(parent: exp.Expr) -> list[str]:
     return list(columns)
 
 
-def _substitute_default_column_references(query: Q, values: exp.Values, target_table: exp.Table | None) -> None:
+def _substitute_default_column_references(query: Query, values: exp.Values, target_table: exp.Table | None) -> None:
     """
     Replace the column names used inside `INSERT ... VALUES (...)` statements
     with the referenced column's DEFAULT expression (or NULL), per MySQL's semantics for
@@ -225,7 +224,7 @@ def _substitute_default_column_references(query: Q, values: exp.Values, target_t
 
 
 def _rewrite_empty_values_or_values_with_column_names(
-    query: Q, expression: exp.Values, statement: E, columns: list[str]
+    query: Query, expression: exp.Values, statement: E, columns: list[str]
 ) -> list[str]:
     """
     MySQL-only handling for INSERT ... VALUES lists:
@@ -280,7 +279,7 @@ def _rebuild_insert_with_expression(statement: exp.Insert, new_statement: exp.Ex
     return insert_expr
 
 
-def rewrite_values_statement(query: Q, expression: exp.Values, statement: E) -> E:
+def rewrite_values_statement(query: Query, expression: exp.Values, statement: E) -> E:
     """
     Convert a `VALUES(...)` statement into a `SELECT ... UNION ALL SELECT ...` statement
     and rewrite the parent statement in-place.

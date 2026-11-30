@@ -1,10 +1,9 @@
 import logging
-import typing as t
 
 from sqlglot import exp
 
-from sqlleaf import util, exception
-from sqlleaf.models.query import Q, UserDefinedFunctionQuery
+from sqlleaf import exception, util
+from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 
 logger = logging.getLogger("sqlleaf")
 
@@ -37,7 +36,7 @@ def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
                     tuple_node.set("expressions", [e.copy() for e in inner.expressions])
 
 
-def simplify_row(statement: exp.Expr, query: Q) -> None:
+def simplify_row(statement: exp.Expr, query: Query) -> None:
     """
     Simplify occurrences of the ROW() function.
 
@@ -60,7 +59,7 @@ def _collect_row_functions(statement: exp.Expr) -> set[exp.Anonymous]:
     return {node for node in statement.find_all(exp.Anonymous) if node.name.upper() == "ROW"}
 
 
-def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr, query: Q) -> None:
+def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr, query: Query) -> None:
     """
     Expand ROWs with casts into lists of columns, as well as expressions of the form '(alias_name).field'.
 
@@ -97,7 +96,7 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         _expand_to_select_list(alias_node, row_exprs, fields)
 
 
-def _simplify_field_access(row_nodes: set[exp.Anonymous], statement: exp.Expr, query: Q) -> None:
+def _simplify_field_access(row_nodes: set[exp.Anonymous], statement: exp.Expr, query: Query) -> None:
     """
     Simplify field access patterns on ROW casts.
 
@@ -158,7 +157,7 @@ def _simplify_column_field_access(dot: exp.Dot, column: exp.Column, field: exp.I
     dot.replace(new_col)
 
 
-def _resolve_field_index(cast_node: exp.Cast, field_name: str, query: Q) -> tuple[list[str], int] | None:
+def _resolve_field_index(cast_node: exp.Cast, field_name: str, query: Query) -> tuple[list[str], int] | None:
     """
     Look up the field index for `field_name` in the composite type of `cast_node`.
     Returns (fields, index) or None if the type or field is unknown.
@@ -177,7 +176,7 @@ def _resolve_field_index(cast_node: exp.Cast, field_name: str, query: Q) -> tupl
     return fields, fields.index(field_name)
 
 
-def _simplify_field_of_row(dot: exp.Dot, cast_node: exp.Cast, right: exp.Expr, query: Q) -> None:
+def _simplify_field_of_row(dot: exp.Dot, cast_node: exp.Cast, right: exp.Expr, query: Query) -> None:
     """
     Handle (ROW(...)::my_type).field or (ROW(...)::my_type).* patterns.
 
@@ -202,7 +201,7 @@ def _simplify_field_of_case_row(
     dot: exp.Dot,
     case_node: exp.Case,
     right: exp.Identifier,
-    query: Q,
+    query: Query,
     row_node_set: set[exp.Anonymous],
 ) -> None:
     """Simplify CASE statements when a field selector is used on its result.
@@ -321,7 +320,7 @@ def _is_row_cast(node: exp.Expr) -> bool:
     )
 
 
-def _get_row_cast(inner: exp.Expr, row_node_set: set[exp.Anonymous]) -> exp.Cast | None:
+def _get_row_cast(inner: exp.Cast, row_node_set: set[exp.Anonymous]) -> exp.Cast | None:
     """
     Return the Cast node if it wraps a ROW().
 
@@ -341,7 +340,7 @@ def _is_inside_unnest(node: exp.Expr) -> bool:
     return node.find_ancestor(exp.Unnest, exp.Array) is not None
 
 
-def _lookup_type_fields(type_name: str, query: Q) -> list[str]:
+def _lookup_type_fields(type_name: str, query: Query) -> list[str]:
     """
     Return ordered field names for a composite type.
 

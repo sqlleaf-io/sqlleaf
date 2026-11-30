@@ -1,7 +1,7 @@
 from enum import IntEnum
 
-from sqlglot.tokens import TokenType
 from sqlglot import tokenizer_core
+from sqlglot.tokens import TokenType
 
 # Monkey patch sqlglot's tokenizer with PL/pgSQL keywords
 tt = tokenizer_core.TokenType

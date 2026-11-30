@@ -1,4 +1,4 @@
-from sqlglot import TokenType
+from sqlglot import TokenType, exp
 from sqlglot.dialects.mysql import MySQL
 
 from sqlleaf.dialects.base import DialectConfig, with_parameter_modes
@@ -13,7 +13,7 @@ class MySQLConfig(DialectConfig):
 MySQL.Parser._parse_function_parameter = with_parameter_modes(MySQL.Parser._parse_function_parameter)
 
 
-def _parse_user_defined_function_expression(self):
+def _parse_user_defined_function_expression(self) -> exp.Block | exp.Expr | None:
     """
     Parse a MySQL function body that starts with BEGIN as a block, so that every statement is kept inside the function
     rather than only the first one.

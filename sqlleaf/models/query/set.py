@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlglot
-from sqlglot import exp, TokenType
+from sqlglot import TokenType, exp
 
 from sqlleaf import mappings
 from sqlleaf.dialects.base import DialectConfig

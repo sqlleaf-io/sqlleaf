@@ -3,8 +3,7 @@ from __future__ import annotations
 import typing as t
 
 if t.TYPE_CHECKING:
-    from sqlleaf.models.query import Q
-    from sqlleaf.models.query.base import Query
+    from sqlleaf.models.query import Query
 
 
 class QueryHolder:
@@ -44,6 +43,6 @@ class QueryHolder:
             holders = [h for h in holders if isinstance(h.original, types)]
         return holders
 
-    def set_transformed_query(self, query: Q) -> None:
+    def set_transformed_query(self, query: Query) -> None:
         self.transformed = query
         self.transformed.set_holder(self)

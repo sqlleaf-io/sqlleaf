@@ -7,7 +7,7 @@ from sqlglot import exp
 
 from sqlleaf import util
 from sqlleaf.models.context import GeneratorContext, PositionContext
-from sqlleaf.models.query import Q, QueryHolder
+from sqlleaf.models.query import Query, QueryHolder
 
 
 class NodeAttributes:
@@ -83,7 +83,7 @@ class NodeAttributes:
             main_parts.append(f"properties=[{props}]")
 
         content = " ".join(main_parts)
-        if with_positions:
+        if with_positions and self.ctx:
             content = f"{content} position=[{self.ctx.as_str()}]"
         elif position:
             content = f"{content} position=[{position}]"
@@ -133,7 +133,7 @@ class EdgeAttributes:
         self,
         parent: NodeAttributes,
         child: NodeAttributes,
-        query: Q,
+        query: Query,
         path_idx: int,
     ):
         self.parent = parent
@@ -165,7 +165,7 @@ class EdgeAttributes:
 
 
 class GraphAttributes:
-    def __init__(self):
+    def __init__(self) -> None:
         self.queries: list[QueryHolder] = []
 
     def add_query_to_graph(self, holder: QueryHolder):

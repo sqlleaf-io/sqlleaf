@@ -1,8 +1,7 @@
 import importlib
 import typing as t
 
-import sqlglot
-from sqlglot import Dialect, exp
+from sqlglot import exp
 
 from sqlleaf.dialects import DIALECT_MODULES
 
@@ -24,7 +23,7 @@ def with_parameter_modes(parse_function_parameter: t.Callable) -> t.Callable:
 
 class DialectConfig:
     # A registry to store subclasses
-    _dialects = {}
+    _dialects: dict[str, DialectConfig] = {}
     DIALECT: str = ""
     # All catalogs that the dialect provides out of the box or can't be configured via DDL statements
     DEFAULT_CATALOGS: list[str] = []

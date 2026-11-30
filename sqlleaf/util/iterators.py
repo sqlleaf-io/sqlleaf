@@ -37,7 +37,8 @@ def iter_inner_statements(stmt: exp.Expr, dialect: str, wrap: bool = False, lang
 
     if isinstance(stmt, (exp.Literal, exp.Heredoc)):
         body_text = stmt.this.strip()
-        return sqlglot.parse(body_text, dialect=dialect)
+        parsed = sqlglot.parse(body_text, dialect=dialect)
+        return [p for p in parsed if p is not None]
     if isinstance(stmt, exp.Block):
         return stmt.expressions
     if isinstance(stmt, exp.Return):

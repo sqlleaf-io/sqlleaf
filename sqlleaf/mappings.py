@@ -19,7 +19,7 @@ from sqlleaf.models.query import (
     FunctionParam,
     PrepareQuery,
     ProcedureQuery,
-    Q,
+    Query,
     SchemaQuery,
     SequenceQuery,
     StageQuery,
@@ -32,7 +32,6 @@ from sqlleaf.models.query import (
 from sqlleaf.path import NodeIndex
 
 ColumnMapping = dict | str | list
-FunctionCallable = ProcedureQuery | UserDefinedFunctionQuery
 
 logger = logging.getLogger("sqlleaf")
 
@@ -74,7 +73,7 @@ class Variables:
     Tracks the state of every variable currently available to SQL statements.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         # An initial scope exists for the top-level statements
         self.scopes: list[VariableScope] = [VariableScope()]
 
@@ -194,8 +193,8 @@ class ObjectMapping(MappingSchema):
         super().__init__(
             dialect=dialect, normalize=False
         )  # Set `normalize=False` to prevent an unnecessary second parse.
-        self.kind_mapping = {}
-        self.kind_mapping_trie = {}
+        self.kind_mapping: dict[str, dict] = {}
+        self.kind_mapping_trie: dict = {}
         self.dialect_config = DialectConfig(dialect)
         # The catalog that user objects belong to, the schema that unqualified user objects are created in, and the schema holding system objects
         self.current_catalog: str = self.dialect_config.DEFAULT_CATALOG
@@ -209,7 +208,7 @@ class ObjectMapping(MappingSchema):
         # Nodes that have been added to the graph, indexed by class
         self.node_index = NodeIndex()
 
-    def get_current_schema(self, statement: exp.Create) -> str:
+    def get_current_schema(self, statement: exp.Expr) -> str:
         """
         Get the schema an unqualified object is created in. Temporary objects live in the temporary schema, if there is one.
         """
@@ -248,7 +247,7 @@ class ObjectMapping(MappingSchema):
     ) -> None:
         if isinstance(query, TableQuery):
             table = query.get_target_as_table()
-            if self._lookup_query(kind="table", object=table, raise_on_missing=False) is not None:
+            if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
                 # A repeated 'CREATE TABLE' keeps the original definition; 'IF NOT EXISTS' prevents an error
                 if not query.statement.args.get("exists"):
                     exception.raise_error(
@@ -258,7 +257,7 @@ class ObjectMapping(MappingSchema):
                 return
         elif isinstance(query, ViewQuery) and not query.statement.args.get("replace"):
             table = query.get_target_as_table()
-            if self._lookup_query(kind="table", object=table, raise_on_missing=False) is not None:
+            if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
                 # A repeated 'CREATE VIEW' keeps the original definition; 'CREATE OR REPLACE VIEW' overwrites it
                 exception.raise_error(
                     exception.MappingError,
@@ -279,7 +278,7 @@ class ObjectMapping(MappingSchema):
 
     def _add_query(
         self,
-        query: Q,
+        query: Query,
         column_mapping: ColumnMapping | None = None,
         dialect: DialectType = None,
         normalize: bool | None = None,
@@ -310,18 +309,19 @@ class ObjectMapping(MappingSchema):
         table = query.get_target_as_table()
         parts = list(self._normalize_table_parts(table, dialect=dialect, normalize=normalize))
 
-        if kind == "udf":
+        to_store: Query | t.Sequence[Query] = query
+        if kind == "udf" and isinstance(query, UserDefinedFunctionQuery):
             # Store the UDF with other UDFs of the same name
             udfs_with_same_name = self.lookup_udf_query(table, raise_on_missing=False) or []
-            query = [query] + udfs_with_same_name
-        elif kind == "procedure":
+            to_store = [query] + udfs_with_same_name
+        elif kind == "procedure" and isinstance(query, ProcedureQuery):
             # Store the procedure with other overloads of the same name, replacing an identical signature
             procedures_with_same_name = self.lookup_procedure_query(table, raise_on_missing=False) or []
             other_overloads = [p for p in procedures_with_same_name if not _has_same_parameter_types(p, query)]
-            query = [query] + other_overloads
+            to_store = [query] + other_overloads
 
         # Store the object
-        nested_set(self.kind_mapping[kind], tuple(reversed(parts)), query)
+        nested_set(self.kind_mapping[kind], tuple(reversed(parts)), to_store)
         new_trie([parts], self.kind_mapping_trie[kind])
 
         if kind in ["table", "udf"] and column_mapping is not None:
@@ -356,9 +356,9 @@ class ObjectMapping(MappingSchema):
             match_depth=match_depth,
         )
 
-    def handle_missing_object(self, object: exp.Table, kind: str = "table") -> None:
+    def handle_missing_object(self, obj: exp.Table, kind: str = "table") -> None:
         if self.system_object_loader is not None:
-            self.system_object_loader(self, object, kind)
+            self.system_object_loader(self, obj, kind)  # SystemObjectLoader
 
     def column_names(
         self,
@@ -367,7 +367,8 @@ class ObjectMapping(MappingSchema):
         dialect: DialectType = None,
         normalize: bool | None = None,
     ) -> list[str]:
-        self.handle_missing_object(table)
+        if isinstance(table, exp.Table):
+            self.handle_missing_object(table)
         return super().column_names(table, only_visible=only_visible, dialect=dialect, normalize=normalize)
 
     def find_columns_for_table(
@@ -375,7 +376,7 @@ class ObjectMapping(MappingSchema):
         table: exp.Table,
         raise_on_missing: bool = True,
         ensure_data_types: bool = False,
-    ) -> None:
+    ) -> t.Any | None:
         """
         A nicer name for the parent's function.
         """
@@ -386,42 +387,42 @@ class ObjectMapping(MappingSchema):
         )
 
     def lookup_prepare_query(self, table: exp.Table, raise_on_missing: bool = True) -> PrepareQuery | None:
-        return self._lookup_query(kind="prepare", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="prepare", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_procedure_query(self, table: exp.Table, raise_on_missing: bool = True) -> list[ProcedureQuery] | None:
         # A procedure can be overloaded with different parameters, thus we return a list
-        return self._lookup_query(kind="procedure", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="procedure", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_schema_query(self, schema: exp.Table, raise_on_missing: bool = True) -> SchemaQuery | None:
-        return self._lookup_query(kind="schema", object=schema, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="schema", obj=schema, raise_on_missing=raise_on_missing)
 
     def lookup_sequence_query(self, table: exp.Table, raise_on_missing: bool = True) -> SequenceQuery | None:
-        return self._lookup_query(kind="sequence", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="sequence", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_stage_query(self, table: exp.Table, raise_on_missing: bool = True) -> StageQuery | None:
-        return self._lookup_query(kind="stage", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="stage", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_table_query(self, table: exp.Table, raise_on_missing: bool = True) -> TableQuery | None:
-        return self._lookup_query(kind="table", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="table", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_trigger_query(self, table: exp.Table, raise_on_missing: bool = True) -> TriggerQuery | None:
-        return self._lookup_query(kind="trigger", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="trigger", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_type_query(self, table: exp.Table, raise_on_missing: bool = True) -> TypeQuery | None:
-        return self._lookup_query(kind="type", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="type", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_udf_query(
         self, table: exp.Table, raise_on_missing: bool = True
     ) -> list[UserDefinedFunctionQuery] | None:
         # A UDF can have multiple names but different types, thus we return a list
-        return self._lookup_query(kind="udf", object=table, raise_on_missing=raise_on_missing)
+        return self._lookup_query(kind="udf", obj=table, raise_on_missing=raise_on_missing)
 
     def _lookup_query(
         self,
         kind: str,
-        object: exp.Table,
+        obj: exp.Table,
         raise_on_missing: bool,
-    ) -> Q | None:
+    ) -> t.Any | None:
         """
         Returns the Query for a given object kind and exp.Table.
 
@@ -430,14 +431,14 @@ class ObjectMapping(MappingSchema):
 
         Args:
             kind: the expression's kind
-            object: the target object.
+            obj: the target object.
             raise_on_missing: whether to raise in case the schema is not found.
 
         Returns:
             The schema of the target object.
         """
         if kind in ("table", "schema"):
-            self.handle_missing_object(object, kind=kind)
+            self.handle_missing_object(obj, kind=kind)
 
         if kind not in self.kind_mapping:
             if raise_on_missing:
@@ -448,11 +449,11 @@ class ObjectMapping(MappingSchema):
 
                 raise exception.raise_error(
                     exception.MappingError,
-                    f"Could not find {kind} '{object.this}'. Did you forget to define a '{knd}' statement?",
+                    f"Could not find {kind} '{obj.this}'. Did you forget to define a '{knd}' statement?",
                 )
             return None
 
-        parts = self.table_parts(object)[0 : len(self.supported_table_args)]
+        parts = self.table_parts(obj)[0 : len(self.supported_table_args)]
         resolved_parts = self._find_in_trie(parts, self.kind_mapping_trie[kind], raise_on_missing)
 
         if resolved_parts is None:
@@ -463,8 +464,8 @@ class ObjectMapping(MappingSchema):
             return None
         elif isinstance(result, dict):
             # The mapping object has varying depth if some objects use a catalog and others don't
-            if object.name in result:
-                return result[object.name]
+            if obj.name in result:
+                return result[obj.name]
             else:
                 return None
         else:
@@ -580,12 +581,12 @@ def _has_same_parameter_types(left: ProcedureQuery, right: ProcedureQuery) -> bo
     return [str(p.type) for p in left.parameters] == [str(p.type) for p in right.parameters]
 
 
-def match_overloads(
+def match_overloads[Q: ProcedureQuery | UserDefinedFunctionQuery](
     args: list[exp.Expr],
-    candidates: list[FunctionCallable],
-    matcher: t.Callable[[list[exp.Expr], FunctionCallable], bool],
+    candidates: list[Q],
+    matcher: t.Callable[[list[exp.Expr], Q], bool],
     kind: str,
-) -> list[FunctionCallable]:
+) -> list[Q]:
     """
     Returns the candidates whose signature matches the arguments.
     Raises if no candidate matches.

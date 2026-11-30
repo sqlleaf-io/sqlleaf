@@ -15,8 +15,6 @@ class SqlObjectType(StrEnum):
     The types of models that represent a 'source' or 'target' in an SQL statement.
     """
 
-    NONE = auto()
-
     # Targets and sources
     DATABASE = auto()
     DYNAMODB = auto()

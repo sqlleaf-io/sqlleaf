@@ -7,7 +7,7 @@ from collections import defaultdict
 from networkx import MultiDiGraph, descendants_at_distance
 
 from sqlleaf import exception, util
-from sqlleaf.models.node import EdgeAttributes, N, NodeAttributes
+from sqlleaf.models.node import EdgeAttributes, NodeAttributes
 
 logger = logging.getLogger("sqlleaf")
 
@@ -21,7 +21,7 @@ class LineagePath:
     def id(self) -> str:
         return "path:" + util.short_sha256_hash(":".join(self.get_edge_ids()))
 
-    def node_hops(self) -> list[N]:
+    def node_hops(self) -> list[NodeAttributes]:
         """
         Return the list of nodes on this path.
         """
@@ -225,7 +225,7 @@ class NodeIndex:
     The index is updated as each Node is added to the graph.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._index: dict[type, list[NodeAttributes]] = defaultdict(list)
 
     def add(self, node: NodeAttributes) -> None:

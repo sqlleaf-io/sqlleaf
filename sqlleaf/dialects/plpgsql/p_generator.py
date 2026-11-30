@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sqlglot.generators.postgres import PostgresGenerator
+
 from sqlleaf.dialects.plpgsql.p_classes import *
 
 

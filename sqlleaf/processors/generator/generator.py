@@ -5,7 +5,6 @@ import typing as t
 from dataclasses import dataclass
 
 from networkx import MultiDiGraph
-
 from sqlglot import exp
 from sqlglot.optimizer import Scope, build_scope
 
@@ -18,16 +17,15 @@ from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import (
     ColumnNode,
     EdgeAttributes,
-    N,
+    NodeAttributes,
     TargetNodeType,
 )
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
     InsertQuery,
-    PerformQuery,
     PutQuery,
-    Q,
+    Query,
     QueryHolder,
     SelectIntoQuery,
     TableQuery,
@@ -306,7 +304,7 @@ def walk_expressions_and_build_graph(
     generator: BaseGenerator,
     gen_ctx: GeneratorContext,
     pos_ctx: PositionContext,
-) -> list[N]:
+) -> list[NodeAttributes]:
     """
     Collect the leaves of an expression so that we can get the full set of data sources and function arguments
     for a particular column.
@@ -346,7 +344,7 @@ def walk_expressions_and_build_graph(
 
 
 def find_inherited_columns_for_parent(
-    column_node: N, generator: BaseGenerator, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    column_node: NodeAttributes, generator: BaseGenerator, gen_ctx: GeneratorContext, pos_ctx: PositionContext
 ) -> list[ColumnNode]:
     """
     Find the inherited columns for a particular column, but only for the form 'SELECT FROM ONLY <table>'
@@ -375,7 +373,7 @@ def find_inherited_columns_for_parent(
 
 
 def find_inherited_columns_for_child(
-    column_node: N | None, generator: BaseGenerator, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    column_node: NodeAttributes | None, generator: BaseGenerator, gen_ctx: GeneratorContext, pos_ctx: PositionContext
 ) -> list[ColumnNode]:
     """
     Find the inherited columns for a particular column, but only for the form 'MERGE|UPDATE ONLY <table>'
@@ -422,10 +420,10 @@ def find_inherited_columns(
 
 
 def add_nodes_with_edge_to_graph(
-    parent_node: N | None,
-    child_node: N | None,
+    parent_node: NodeAttributes | None,
+    child_node: NodeAttributes | None,
     graph: MultiDiGraph,
-    query: Q,
+    query: Query,
 )-> None:
     """
     Add two node and an edge between them to the graph.
@@ -450,7 +448,7 @@ def add_nodes_with_edge_to_graph(
         logger.debug(f"Added edge between {p_full_name} [{id(p_attrs)}] -> {c_full_name} [{id(c_attrs)}]")
 
 
-def add_node_if_not_exists(node_attrs: N | None, graph: MultiDiGraph) -> tuple[N | None, bool]:
+def add_node_if_not_exists(node_attrs: NodeAttributes | None, graph: MultiDiGraph) -> tuple[NodeAttributes | None, bool]:
     """
     Add a node to the graph if it doesn't already exist.
 
@@ -466,7 +464,7 @@ def add_node_if_not_exists(node_attrs: N | None, graph: MultiDiGraph) -> tuple[N
 
     if graph.has_node(node_name):
         logger.debug(f"Re-using Node: {node_attrs.__class__.__name__}, Name: {node_attrs.full_name}")
-        return t.cast(N, graph.nodes[node_name]["attrs"]), created
+        return graph.nodes[node_name]["attrs"], created
 
     graph.add_node(node_name, attrs=node_attrs)
     logger.debug(f"Created Node: {node_attrs.__class__.__name__}, Name: {node_attrs.full_name}")
@@ -592,7 +590,7 @@ QUERIES_WITH_LINEAGE = (
 )
 
 
-def query_has_lineage(query: Q) -> bool:
+def query_has_lineage(query: Query) -> bool:
     """
     Check if a query has lineage within its expressions.
 

@@ -1,5 +1,4 @@
 import hashlib
-import typing as t
 
 
 def unique(sequence: list):

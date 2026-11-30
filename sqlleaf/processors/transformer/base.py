@@ -1,4 +1,3 @@
-import functools
 import logging
 
 import sqlglot
@@ -8,7 +7,9 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf import exception, util
-from sqlleaf.models.query import Q, ViewQuery
+from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query import Query, ViewQuery
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
     normalize_values,
@@ -17,9 +18,7 @@ from sqlleaf.processors.transformer.expressions import (
     simplify_operators,
     simplify_row,
 )
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.typing import E, SqlObjectType
-from sqlleaf.dialects.plpgsql import pgexp
 
 logger = logging.getLogger("sqlleaf")
 
@@ -43,7 +42,7 @@ class BaseQueryTransformer:
     _TRANSFORMERS = {}
     QUERY = ""
 
-    def __init__(self, query: Q):
+    def __init__(self, query: Query):
         self.query = query
 
     def __init_subclass__(cls, **kwargs) -> None:
@@ -52,14 +51,14 @@ class BaseQueryTransformer:
         BaseQueryTransformer._TRANSFORMERS[cls.QUERY] = cls
 
     @classmethod
-    def from_query(cls, query: Q) -> BaseQueryTransformer:
+    def from_query(cls, query: Query) -> BaseQueryTransformer:
         """Instantiates a class from the registry by name."""
         target_class = cls._TRANSFORMERS.get(query.__class__)
         if not target_class:
             return BaseQueryTransformer(query)
         return target_class(query)
 
-    def transform(self, statement: E) -> exp.Expr:
+    def transform(self, statement: exp.Expr) -> exp.Expr:
         """
         Default transformation function that subclasses override to add query-type-specific logic.
         """
@@ -123,14 +122,14 @@ class BaseQueryTransformer:
             )
         return statement
 
-    def replace_variables_in_expression(self, statement: E) -> None:
+    def replace_variables_in_expression(self, statement: exp.Expr) -> None:
         """
         Replace columns that reference variables in the variable stack.
         Two cases:
           1. a single variable, e.g. `my_name` -> variable value
           2. a field access, e.g. `src.name` -> (variable-query).name
         """
-        def _as_subquery(expression: exp.Expr) -> exp.Subquery:
+        def _as_subquery(expression: exp.Query) -> exp.Subquery:
             if isinstance(expression, exp.Subquery):
                 return expression
             return expression.subquery(copy=False)
@@ -187,7 +186,7 @@ class BaseQueryTransformer:
                     logger.debug(f"Replacing column '{column.name}' with variable '{str(variable)}'")
                     column.replace(variable.copy())
 
-    def _expand_to_query(self, statement: E) -> None:
+    def _expand_to_query(self, statement: exp.Expr) -> None:
         """
         Expand Snowflake TABLE(TO_QUERY(SQL => '...')) into an inline subquery.
 
@@ -222,7 +221,7 @@ class BaseQueryTransformer:
                 subquery = inner_query.subquery()
                 table_from_rows.replace(subquery)
 
-    def _convert_table_to_select(self, statement: E) -> None:
+    def _convert_table_to_select(self, statement: exp.Expr) -> None:
         """
         Convert the statement "TABLE x" to "SELECT * FROM x"
         """
@@ -232,7 +231,7 @@ class BaseQueryTransformer:
                 table = source.pop()
                 statement.set("expression", exp.select("*").from_(table))
 
-    def _convert_identity_type_argument(self, statement: E) -> None:
+    def _convert_identity_type_argument(self, statement: exp.Expr) -> None:
         """
         Convert the data type argument of the T-SQL IDENTITY(type, seed, increment) function from a column into a
         data type, so that qualify() does not try to resolve it as a column.
@@ -246,7 +245,7 @@ class BaseQueryTransformer:
             if isinstance(type_arg, exp.Column):
                 type_arg.replace(exp.DataType.build(type_arg.name))
 
-    def _rewrite_exclude_columns(self, statement: E) -> None:
+    def _rewrite_exclude_columns(self, statement: exp.Expr) -> None:
         """
         Rewrite the Athena exclude_columns table function into a star with an EXCEPT list, so that it is processed
         like a regular SELECT.
@@ -281,7 +280,7 @@ class BaseQueryTransformer:
             source = exp.to_table(input_table.expressions[0].sql(dialect=self.query.dialect), dialect=self.query.dialect)
             table.replace(source)
 
-    def _unwrap_union_operands(self, statement: E) -> None:
+    def _unwrap_union_operands(self, statement: exp.Expr) -> None:
         """
         Flatten parenthesised operands of a UNION, e.g. "(SELECT 1) UNION (SELECT 2)" -> "SELECT 1 UNION SELECT 2"
         """
@@ -298,7 +297,7 @@ class BaseQueryTransformer:
         inner = operand.unnest()
         return any(node.args.get(key) for node in (operand, inner) for key in ("order", "limit"))
 
-    def _qualify_sequence_names(self, statement: E) -> None:
+    def _qualify_sequence_names(self, statement: exp.Expr) -> None:
         """
         Qualify the sequence name passed to a sequence function (e.g. nextval('my_seq')) with its schema, so that it
         can be looked up by its full name. A temporary sequence takes precedence over a permanent one, as in Postgres.
@@ -326,7 +325,7 @@ class BaseQueryTransformer:
 
             args[0].replace(exp.Literal.string(f"{schema}.{seq_name}"))
 
-    def _qualify_next_value_for_sequences(self, statement: E) -> None:
+    def _qualify_next_value_for_sequences(self, statement: exp.Expr) -> None:
         """
         Convert the sequence in 'NEXT VALUE FOR seq' from a column into a table, so that qualify() does not
         try to resolve it as a column of a table.
@@ -340,7 +339,7 @@ class BaseQueryTransformer:
             db = column.table or object_mapping.current_user_schema
             node.set("this", exp.table_(column.name, db=db, catalog=column.db or None))
 
-    def _add_aliases_to_udfs(self, statement: E) -> None:
+    def _add_aliases_to_udfs(self, statement: exp.Expr) -> None:
         """
         Iterate over the query looking for UDFs and add an alias to them with the same name
         as the UDF if it doesn't already exist. This prevents sqlglot from adding its own
@@ -373,7 +372,7 @@ class BaseQueryTransformer:
                 # Wrap the expression in an Alias
                 to_alias.replace(exp.alias_(to_alias.copy(), name))
 
-    def _add_aliases_to_pseudocolumns(self, statement: E) -> None:
+    def _add_aliases_to_pseudocolumns(self, statement: exp.Expr) -> None:
         """
         Given a query:
             SELECT xmax FROM fruit.raw
@@ -391,7 +390,7 @@ class BaseQueryTransformer:
                 from_table_alias = pseudo.parent_select.args["from_"].alias_or_name
                 pseudo.set("table", exp.to_identifier(from_table_alias))
 
-    def _process_inner_ctes(self, statement: E) -> None:
+    def _process_inner_ctes(self, statement: exp.Expr) -> None:
         """
         Transform any inner CTE statements.
         """
@@ -498,7 +497,7 @@ class BaseQueryTransformer:
         """
         return [r for r in RULES if getattr(r, "__name__", None) not in exclude_rules]
 
-    def _qualify_function_columns(self, statement: E) -> None:
+    def _qualify_function_columns(self, statement: exp.Expr) -> None:
         """
         Look for table functions used in FROM whose names are known
         and ensure they have a TableAlias with the correct default column list.
@@ -659,7 +658,7 @@ class BaseQueryTransformer:
             if schema_table is not None:
                 table.set("db", exp.to_identifier(schema))
 
-    def _add_missing_table_alias_columns(self, statement: E) -> None:
+    def _add_missing_table_alias_columns(self, statement: exp.Expr) -> None:
         """
         Populate any missing column lists on exp.TableAlias nodes by copying the
         output column names from the aliased expression (typically a Subquery).
@@ -728,7 +727,7 @@ class BaseQueryTransformer:
             new_cols = existing_cols + [exp.to_identifier(n) for n in missing]
             tbl_alias.set("columns", new_cols)
 
-    def _expand_output_star(self, statement: E) -> None:
+    def _expand_output_star(self, statement: exp.Expr) -> None:
         """
         Expand the 'inserted.*' or 'deleted.*' star in a T-SQL 'OUTPUT .. INTO' clause into one column per
         column of the target table, so that the OUTPUT expressions are fully qualified.

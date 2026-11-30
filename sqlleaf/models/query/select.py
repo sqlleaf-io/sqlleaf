@@ -4,7 +4,7 @@ from sqlglot import exp
 
 from sqlleaf import mappings
 from sqlleaf.models.query.base import Query
-from sqlleaf.typing import SourceInfo, TargetInfo, SqlObjectType
+from sqlleaf.typing import SourceInfo
 
 
 class SelectQuery(Query):
