@@ -120,15 +120,7 @@ def generate_lineage_for_columns(
         # A column may have both lineage and a default expression; process both.
         # TODO: make this a CLI flag for whether to include these exprs in lineage
         if default_node:
-            constraint_expr = util.get_column_constraint_expression(default_node.expr)
-            if constraint_expr and constraint_expr.this:
-                constraint_ctx = gen_ctx.replace(
-                    expr=constraint_expr.this,
-                    new_data_type=child_node.data_type,
-                    child_node=child_node,
-                )
-                # Walk only the expression
-                walk_expressions_and_build_graph(generator=generator, gen_ctx=constraint_ctx, pos_ctx=pos_ctx)
+            walk_column_constraints(generator, gen_ctx, pos_ctx, column_node=default_node, include_identity=True)
 
         if selected_node:
             child_pos_ctx = child_node.ctx
@@ -170,14 +162,9 @@ def generate_lineage_for_copy_without_select(
         )
 
         if target_type == SqlObjectType.TABLE:
-            constraint_expr = util.get_column_constraint_expression(target_column)
-            if constraint_expr and constraint_expr.this:
-                constraint_ctx = gen_ctx.replace(
-                    expr=constraint_expr.this,
-                    new_data_type=target_node.data_type,
-                    child_node=target_node,
-                )
-                walk_expressions_and_build_graph(generator=generator, gen_ctx=constraint_ctx, pos_ctx=pos_ctx)
+            walk_column_constraints(
+                generator, gen_ctx, pos_ctx, column_node=target_node, include_identity=not is_selected
+            )
 
         if not is_selected:
             continue
@@ -198,6 +185,34 @@ def generate_lineage_for_copy_without_select(
         )
         add_nodes_with_edge_to_graph(source_node, target_node, gen_ctx.graph, query)
         select_idx += 1
+
+
+def walk_column_constraints(
+    generator: BaseGenerator,
+    gen_ctx: GeneratorContext,
+    pos_ctx: PositionContext,
+    column_node: ColumnNode,
+    include_identity: bool,
+) -> None:
+    """
+    Walk the DEFAULT or GENERATED expression of a table column. An IDENTITY constraint is walked too, when the column
+    is not selected, so that it can be given a source.
+    """
+    constraint_expr = util.get_column_constraint_expression(column_node.expr)
+    if constraint_expr and constraint_expr.this:
+        expr = constraint_expr.this
+    elif include_identity:
+        expr = util.get_identity_constraint(column_node.expr)
+    else:
+        return
+
+    if expr:
+        constraint_ctx = gen_ctx.replace(
+            expr=expr,
+            new_data_type=column_node.data_type,
+            child_node=column_node,
+        )
+        walk_expressions_and_build_graph(generator=generator, gen_ctx=constraint_ctx, pos_ctx=pos_ctx)
 
 
 def walk_query_and_build_graph(

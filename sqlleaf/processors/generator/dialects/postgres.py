@@ -10,6 +10,7 @@ from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import (
     ColumnNode,
     SequenceNode,
+    SeriesNode,
 )
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
 from sqlleaf.typing import SourceInfo, SqlObjectType
@@ -127,6 +128,16 @@ class PostgresGenerator(BaseGenerator):
         subkind = seq_query.property
         gen_ctx = gen_ctx.replace(new_data_type=exp.DataType.build("INT"))
         parent = self.create_node(SequenceNode(name=seq_name, subkind=subkind).with_context(gen_ctx).with_positions(pos_ctx))
+        yield EdgeToCreate(parent, gen_ctx.child_node)
+
+    @process.register
+    def process_identity(
+        self, expr: exp.GeneratedAsIdentityColumnConstraint, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        A 'GENERATED ... AS IDENTITY' column that isn't given a value is generated as a series.
+        """
+        parent = self.create_node(SeriesNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register

@@ -388,6 +388,18 @@ def get_column_constraint_expression(expr: exp.ColumnDef) -> exp.ColumnConstrain
     return t.cast(exp.ColumnConstraintKind, constraints[0]) if constraints else None
 
 
+def get_identity_constraint(expr: exp.ColumnDef) -> exp.GeneratedAsIdentityColumnConstraint | None:
+    """
+    Get the GENERATED ... AS IDENTITY constraint for this column, if it exists.
+    """
+    constraints = [
+        c.kind
+        for c in expr.constraints
+        if isinstance(c, exp.ColumnConstraint) and isinstance(c.kind, exp.GeneratedAsIdentityColumnConstraint)
+    ]
+    return constraints[0] if constraints else None
+
+
 def count_block_depth(expr: exp.Expr) -> int:
     """
     Determine how many blocks deep we are, i.e. the number of `BEGIN .. END` statements.

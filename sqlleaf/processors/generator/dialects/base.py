@@ -770,7 +770,10 @@ class BaseGenerator:
             if (
                 process_defaults
                 and isinstance(child_node, ColumnNode)
-                and util.get_column_constraint_expression(child_node.expr)
+                and (
+                    util.get_column_constraint_expression(child_node.expr)
+                    or util.get_identity_constraint(child_node.expr)
+                )
                 and not selected_node  # Don't double-process the default node
             ):
                 default_node = child_node

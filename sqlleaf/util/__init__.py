@@ -7,6 +7,7 @@ from sqlleaf.util.expression import (
     find_property as find_property,
     get_column_constraint_expression as get_column_constraint_expression,
     get_function_args as get_function_args,
+    get_identity_constraint as get_identity_constraint,
     get_language_property as get_language_property,
     is_ctas_query as is_ctas_query,
     get_location_property as get_location_property,
