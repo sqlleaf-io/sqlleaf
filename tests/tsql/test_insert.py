@@ -27,6 +27,7 @@ def test__insert_basic(holder):
     assert len(h.edges) == 2
 
 
+# TODO: this should be a series
 def test__insert_default_values(holder):
     sql = """
     CREATE TABLE target (id INT IDENTITY(1,1), created_at DATETIME DEFAULT GETDATE());
