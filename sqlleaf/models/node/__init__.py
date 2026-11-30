@@ -1,5 +1,3 @@
-import typing as t
-
 from enum import StrEnum, auto
 
 class NodeKind(StrEnum):
@@ -48,5 +46,4 @@ from sqlleaf.models.node.var import VarNode as VarNode
 from sqlleaf.models.node.variable import VariableNode as VariableNode
 from sqlleaf.models.node.window import WindowNode as WindowNode
 
-N = t.TypeVar("N", bound=NodeAttributes)
 TargetNodeType = ColumnNode | DynamoDbNode | FileColumnNode | StageColumnNode | StreamNode | ProgramNode

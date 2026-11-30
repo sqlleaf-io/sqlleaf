@@ -30,19 +30,14 @@ def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, 
         if dialect in ["postgres", "mysql"]:
             kind = "select_into" if is_select_into(statement) else "select"
         elif dialect in ["redshift", "tsql"]:
-            # Convert the statement into a CTAS for simplicity TODO: should be done in transformer
+            # Convert the statement into a CTAS for simplicity TODO: find a way to do in transformer?
             if dialect == "tsql":
                 statement = restore_temporary_prefix(statement.copy())
             select = statement.copy()
             into = select.args["into"]
-            temporary = "TEMPORARY " if into.args.get("temporary") else ""
-            target = into.this.copy()
             select.set("into", None)
-            statement = sqlglot.parse_one(f"CREATE {temporary}TABLE {target.sql()} AS {select.sql()}", dialect=dialect)
-            # TODO: rely on the temporary property rather than the hashes
-            # if dialect == "tsql" and (temporary_property := statement.find(exp.TemporaryProperty)):
-            #     # The '#' prefix already marks the table as temporary; keeping the property doubles it to '##'
-            #     temporary_property.pop()
+            properties = exp.Properties(expressions=[exp.TemporaryProperty()]) if into.args.get("temporary") else None
+            statement = exp.Create(this=into.this.copy(), kind="TABLE", expression=select, properties=properties)
             kind = "ctas"
         else:
             message = f"Expression 'SELECT INTO' has not been implemented yet for dialect: {dialect}"

@@ -3,7 +3,8 @@ import sys
 
 import pytest
 
-from sqlleaf.models.query import Q, Query, QueryHolder
+from sqlleaf.models.node import EdgeAttributes
+from sqlleaf.models.query import Query, QueryHolder
 from sqlleaf.models.query.table import TableQuery
 from sqlleaf.processors.collector.collector import CollectQueryResult
 
@@ -23,7 +24,7 @@ logger.setLevel(logging.DEBUG)
 
 
 class LineageHolderDummy:
-    def __init__(self):
+    def __init__(self) -> None:
         self.lineage = sqlleaf.Lineage()
 
     def generate(self, sql: str, dialect: str, on_error: str):
@@ -35,19 +36,19 @@ class LineageHolderDummy:
         self._collected_queries = self.lineage.collected_queries
 
     @property
-    def nodes(self):
+    def nodes(self) -> list[str]:
         return [n.friendly_name for n in self._all_nodes]
 
     @property
-    def nodes_full(self):
+    def nodes_full(self)-> list[str]:
         return [n.full_name for n in self._all_nodes]
 
     @property
-    def edges(self):
+    def edges(self)-> list[EdgeAttributes]:
         return self._all_edges
 
     @property
-    def queries_original(self) -> list[Q]:
+    def queries_original(self) -> list[Query]:
         return [h.original for h in self.holders]
 
     @property
@@ -68,14 +69,14 @@ class LineageHolderDummy:
         return new_holders
 
     @property
-    def paths(self) -> list[str]:
+    def paths(self) -> list[list[str]]:
         paths = []
         for path in self._all_paths:
             paths.append([hop.friendly_name for hop in path.node_hops()])
         return paths
 
     @property
-    def paths_full(self) -> list[str]:
+    def paths_full(self) -> list[list[str]]:
         paths = []
         for path in self._all_paths:
             paths.append([hop.full_name for hop in path.node_hops()])
@@ -86,7 +87,7 @@ class LineageHolderDummy:
         return self._collected_queries
 
     @property
-    def query_types(self) -> list:
+    def query_types(self) -> list[type[Query]]:
         types = [type(h.original) for h in self.holders]
         return types
 

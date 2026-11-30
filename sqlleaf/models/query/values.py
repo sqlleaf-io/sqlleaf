@@ -1,7 +1,7 @@
 from sqlglot import exp
 
 from sqlleaf.models.query.base import Query
-from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
+from sqlleaf.typing import SourceInfo, SqlObjectType
 
 
 class ValuesQuery(Query):

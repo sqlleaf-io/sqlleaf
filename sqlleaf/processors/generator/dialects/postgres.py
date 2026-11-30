@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import typing as t
+
 from sqlglot import exp
 
 from sqlleaf import exception, util

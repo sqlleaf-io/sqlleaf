@@ -12,13 +12,12 @@ from sqlleaf.models.query import (
     ForInQuery,
     InsertQuery,
     OpenQuery,
-    Q,
+    Query,
     QueryHolder,
     SelectQuery,
     ViewQuery,
 )
 from sqlleaf.processors.transformer import BaseQueryTransformer
-from sqlleaf.typing import E
 
 logger = logging.getLogger("sqlleaf")
 
@@ -38,7 +37,7 @@ def transform_query(query_holder: QueryHolder) -> None:
     set_variables_in_scope(query=transformed_query)
 
 
-def set_variables_in_scope(query: Q) -> None:
+def set_variables_in_scope(query: Query) -> None:
     """
     Set variables for this scope in the variable stack (VS).
     """
@@ -111,7 +110,7 @@ def set_variables_in_scope(query: Q) -> None:
         query.object_mapping.variables.set_variable(name=query.target().name, value=query.source())
 
 
-def _transform_query_instance(query: Q) -> Q:
+def _transform_query_instance(query: Query) -> Query:
     """
     Helper to transform a Query instance.
     """
@@ -131,7 +130,7 @@ def _transform_query_instance(query: Q) -> Q:
     )
 
 
-def _build_transformed_query(
+def _build_transformed_query[Q: Query](
     original_query: Q,
     transformed_statement: exp.Expr,
 ) -> Q:
@@ -166,7 +165,7 @@ def _build_transformed_query(
     return new_query
 
 
-def _transform_statement(statement: E, query: Q) -> exp.Expr:
+def _transform_statement[Q: Query](statement: exp.Expr, query: Q) -> exp.Expr:
     """
     Perform a series of transformations against an SQL statement.
     Dispatches to the appropriate transformer class based on the query type.

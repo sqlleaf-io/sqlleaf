@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util, exception
+from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo

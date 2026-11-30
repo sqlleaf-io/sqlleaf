@@ -10,7 +10,7 @@ from sqlleaf import exception, mappings, util
 from sqlleaf.typing import E
 
 
-def unwrap_expression(expr: E) -> exp.Expr:
+def unwrap_expression(expr: exp.Expr) -> exp.Expr:
     """
     Extract the expression from underneath an Alias or a Paren.
     """
@@ -35,7 +35,7 @@ def copy_expression(expr: E) -> E:
             # Get the equivalent statement in the copy
             for j, new_ex in enumerate(copy_expr.walk()):
                 if j == i:
-                    return t.cast(E, new_ex)
+                    return new_ex
     return expr
 
 

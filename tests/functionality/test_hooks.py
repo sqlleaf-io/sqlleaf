@@ -3,7 +3,7 @@ import sys
 
 from sqlglot import exp
 
-from sqlleaf.models.node import FunctionNode, N
+from sqlleaf.models.node import FunctionNode, NodeAttributes
 from sqlleaf.lineage import Hook
 from tests.new_fixtures import holder as holder
 
@@ -46,7 +46,7 @@ def test__hooks_functions_created_if_integer_arg(holder):
     SELECT LOWER('hello') AS name, MAX(3) FROM fruit.raw;
     """
 
-    def only_integer_arg(node: N):
+    def only_integer_arg(node: NodeAttributes):
         func_args = list[exp.Expr](node.expr.iter_expressions())
 
         if len(func_args) > 0 and isinstance(func_args[0], exp.Literal) and func_args[0].is_number:

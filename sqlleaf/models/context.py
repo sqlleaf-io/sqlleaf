@@ -12,14 +12,18 @@ from sqlglot.optimizer import Scope, traverse_scope
 from sqlleaf import util
 from sqlleaf.typing import TableOrScopeType
 
+if t.TYPE_CHECKING:
+    pass
+
 logger = logging.getLogger("sqlleaf")
 
+Positions = dict[int, tuple[int, int]]
 
 class ScopePositions:
-    def __init__(self):
-        self.positions: dict[int, dict[int, int]] = {}
+    def __init__(self) -> None:
+        self.positions: Positions = {}
 
-    def get_position_for_expr(self, expr: exp.Expr) -> dict[int, int]:
+    def get_position_for_expr(self, expr: exp.Expr) -> tuple[int, int]:
         return self.positions[id(expr)]
 
     def calculate(self, scope: Scope) -> None:
@@ -32,7 +36,7 @@ class ScopePositions:
 
         # For each height, map to the current width
         heights_to_widths = {}
-        expr_ids_to_positions = {}
+        expr_ids_to_positions: Positions = {}
         stack = [(root_expr, 1)]
 
         while stack:
@@ -64,12 +68,12 @@ class ScopePositions:
 Holds all the information required to generate lineage for an expression.
 """
 @dataclass(frozen=True)
-class GeneratorContext[Q, N]:
+class GeneratorContext[Q, NodeAttributes]:
     graph: MultiDiGraph
     query: Q
     expr: exp.Expr
     scope: TableOrScopeType
-    child_node: N
+    child_node: NodeAttributes
     scope_positions: ScopePositions = ScopePositions()
     data_type: exp.DataType | None = None
     # Write edges child -> parent, e.g. when walking a CTE body from the CTE's columns down to its sources
@@ -87,7 +91,7 @@ class GeneratorContext[Q, N]:
         object.__setattr__(self, "data_type", expr_type)
         object.__setattr__(self, "expr", unwrapped_expr)
 
-    def get_child_node(self) -> N:
+    def get_child_node(self) -> NodeAttributes:
         assert self.child_node is not None
         return self.child_node
 
@@ -113,7 +117,7 @@ class GeneratorContext[Q, N]:
             return t.cast(exp.DataType, expr.parent.type)
         return expr.type or exp.DType.UNKNOWN.into_expr()
 
-    def replace(self, **args) -> GeneratorContext[Q, N]:
+    def replace(self, **args) -> GeneratorContext[Q, NodeAttributes]:
         """
         Convenience method to take us to this class definition.
         """

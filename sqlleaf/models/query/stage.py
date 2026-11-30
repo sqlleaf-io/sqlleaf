@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import typing as t
 from dataclasses import dataclass
 
 from sqlglot import exp
@@ -62,7 +61,7 @@ class StageQuery(Query):
         target.this.set("quoted", False)
 
         self.properties = StageQueryProperties.from_expression(
-            self.statement, self.source_info, self.target_info, dialect
+            expr, self.source_info, self.target_info, dialect
         )
 
     @property

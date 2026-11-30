@@ -52,7 +52,7 @@ class UserDefinedFunctionParameters:
         )
 
 
-def _convert_return_statements(statements: list[exp.Expr]) -> list[exp.Expr]:
+def _convert_return_statements(statements: t.Sequence[exp.Expr]) -> t.Sequence[exp.Expr]:
     """
     MySQL parses `RETURN x` inside a function body as an alias on a column named RETURN, followed by an end marker.
     Convert the return into a SELECT of the returned value and drop the end marker.

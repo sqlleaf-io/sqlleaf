@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from sqlleaf import mappings
-from sqlleaf.models.query.base import Query
 from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query.base import Query
 
 
 class FetchQuery(Query):

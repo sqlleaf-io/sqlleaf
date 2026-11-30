@@ -6,8 +6,8 @@ from networkx import MultiDiGraph
 
 from sqlleaf import exception, mappings, path
 from sqlleaf.models.hook import Hook
-from sqlleaf.models.node import EdgeAttributes, GraphAttributes, N, NodeAttributes
-from sqlleaf.models.query import Q
+from sqlleaf.models.node import EdgeAttributes, GraphAttributes, NodeAttributes
+from sqlleaf.models.query import Query
 from sqlleaf.processors.collector import collector
 from sqlleaf.processors.generator import generator
 
@@ -20,7 +20,7 @@ class Lineage:
     Holds the lineage as a networkx graph.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.graph = new_graph()  # The graph that contains all lineage
         self.subgraphs: list[MultiDiGraph] = []  # The subgraphs that make up the main graph
         self.collected_queries = collector.CollectQueryResult()
@@ -86,7 +86,7 @@ class Lineage:
             logger.debug(f"Found edge: {edge.parent.friendly_name} -> {edge.child.friendly_name}")
         return edges
 
-    def get_nodes(self) -> list[N]:
+    def get_nodes(self) -> list[NodeAttributes]:
         nodes = [data["attrs"] for n, data in self.graph.nodes(data=True)]
         # TODO: sort on selected index?
         nodes = sorted(
@@ -196,13 +196,13 @@ class Lineage:
             if p.hops[-1].child.full_name in dst_names:
                 yield p
 
-    def get_original_queries(self) -> list[Q]:
+    def get_original_queries(self) -> list[Query]:
         """
         Get the original queries from the graph.
         """
         return [q.original for q in self.graph.graph["attrs"].queries]
 
-    def get_transformed_queries(self) -> list[Q]:
+    def get_transformed_queries(self) -> list[Query]:
         """
         Get the transformed queries from the graph.
         """

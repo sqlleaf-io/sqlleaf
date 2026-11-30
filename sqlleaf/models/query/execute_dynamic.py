@@ -1,6 +1,6 @@
 from __future__ import annotations
-import typing as t
 
+import typing as t
 from dataclasses import dataclass
 
 from sqlglot import exp

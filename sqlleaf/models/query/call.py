@@ -6,7 +6,6 @@ from dataclasses import dataclass
 import sqlglot
 from sqlglot import exp
 
-from sqlleaf import util
 from sqlleaf.models.query.base import Query
 from sqlleaf.typing import SqlObjectType, TargetInfo
 

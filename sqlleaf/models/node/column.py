@@ -42,7 +42,7 @@ class ColumnNode(NodeAttributes):
         self.parent_kind: str = kind
         self.parent_subkind: str = subkind
         self.metadata_field: str | None = None
-        self.source_scope: TableOrScopeType | None = None
+        self.source_scope: TableOrScopeType | exp.Selectable | None = None
         self._source = source
 
     def with_context(self, gen_ctx: GeneratorContext) -> t.Self:
@@ -217,7 +217,7 @@ class ColumnNode(NodeAttributes):
             # Try the regular sources; may occur when column nested inside subquery references a CTE outside itself
             # In this case, skip it.
             selected_source = scope.sources.get(table)
-            if selected_source and selected_source.scope_type == ScopeType.CTE:
+            if isinstance(selected_source, Scope) and selected_source.scope_type == ScopeType.CTE:
                 return
             else:
                 message = f"Table '{table}' is referenced but there is no FROM containing it."
@@ -292,7 +292,7 @@ class ColumnNode(NodeAttributes):
     @property
     def full_name(self) -> str:
         position = None
-        if self._has_statement_position:
+        if self._has_statement_position and self.ctx:
             position = f"statement={self.ctx.statement_index}"
         return self._build_name(self.fields(), name=_quote_if_spaced(self.name), position=position)
 

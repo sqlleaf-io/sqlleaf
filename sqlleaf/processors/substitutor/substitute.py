@@ -7,15 +7,7 @@ from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
-from sqlleaf.models.query import (
-    CallQuery,
-    CTASQuery,
-    ExecuteDynamicQuery,
-    ExecuteQuery,
-    FunctionParam,
-    Q,
-    UserDefinedFunctionQuery,
-)
+from sqlleaf.models.query import (CTASQuery, CallQuery, ExecuteDynamicQuery, ExecuteQuery, FunctionParam, Query, UserDefinedFunctionQuery)
 from sqlleaf.processors.transformer.base import BaseQueryTransformer
 from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
 from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
@@ -393,7 +385,7 @@ def substitute_call(query: CallQuery) -> tuple[list[exp.Expr], dict[str, mapping
 
 def substitute_execute_with_plan(
     execute_name: str, execute_arguments: list[exp.Literal], object_mapping: mappings.ObjectMapping
-) -> list[exp.Expr]:
+) -> t.Sequence[exp.Expr]:
     """
     Example:
         PREPARE stmt AS SELECT 1;
@@ -427,7 +419,7 @@ def substitute_execute_with_plan(
 
 
 def _substitute_placeholders(
-    statement: exp.Expr, arguments: list[exp.Expr], object_mapping: mappings.ObjectMapping
+    statement: exp.Expr, arguments: t.Sequence[exp.Expr], object_mapping: mappings.ObjectMapping
 ) -> exp.Expr:
     """
     Replaces MySQL '?' placeholders, in order, with the values of the EXECUTE ... USING variables.
@@ -621,7 +613,7 @@ def _substitute_udf(node: exp.Anonymous, query: UserDefinedFunctionQuery) -> lis
     return replacement_exprs
 
 
-def substitute_udf(query: Q) -> t.Generator[tuple[exp.Expr, str]]:
+def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, str]]:
     """
     Substitute UDFs in-place for an expression.
 

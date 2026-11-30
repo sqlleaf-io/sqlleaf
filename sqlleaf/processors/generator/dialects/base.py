@@ -20,7 +20,6 @@ from sqlleaf.models.node import (
     IntervalNode,
     JsonPathNode,
     LiteralNode,
-    N,
     NullNode,
     ProgramNode,
     SeriesNode,
@@ -66,9 +65,9 @@ singledispatchmethodlogger = SingleDispatchMethodLogger
 
 
 @dataclass(frozen=True)
-class EdgeToCreate[N]:
-    parent: N | None
-    child: N | None
+class EdgeToCreate[NodeAttributes]:
+    parent: NodeAttributes | None
+    child: NodeAttributes | None
 
 
 class BaseGenerator:
@@ -76,7 +75,7 @@ class BaseGenerator:
     _dialects = {}
     dialect = ""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.hooks = {}
 
     @singledispatchmethodlogger

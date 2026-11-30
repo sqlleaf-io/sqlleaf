@@ -1,5 +1,3 @@
-import typing as t
-
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
+
 import typing as t
 
 from sqlglot.parsers.postgres import PostgresParser
-from sqlglot import exp
 
 from sqlleaf.dialects.plpgsql.p_classes import *
 from sqlleaf.dialects.plpgsql.p_tokenizer import TokenType
