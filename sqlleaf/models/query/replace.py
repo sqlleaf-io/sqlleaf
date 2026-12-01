@@ -16,7 +16,7 @@ class ReplaceQuery(InsertQuery):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         # Transform to Insert temporarily to initialize source/target info
         expression = expr.args.get("expression")
         new_sql = f"INSERT {expression.this}" if expression else "INSERT"

@@ -15,7 +15,8 @@ class IntervalNode(NodeAttributes):
     def with_context(self, gen_ctx: GeneratorContext) -> t.Self:
         expr = t.cast(exp.Interval, gen_ctx.expr)
         self.name = f'"{str(expr.this.name)} {str(expr.unit)}"'
-        return super().with_context(gen_ctx)
+        super().with_context(gen_ctx)
+        return self
 
     def fields(self) -> dict[str, str]:
         return {"type": self.data_type}

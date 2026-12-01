@@ -77,7 +77,7 @@ class UserDefinedFunctionQuery(Query):
         dialect,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         source = None
         target = expr.this.this
 
@@ -124,7 +124,7 @@ class UserDefinedFunctionQuery(Query):
         return self.properties.inner_statements
 
     @property
-    def name(self):
+    def name(self) -> str:
         return ".".join([var for var in [self.schema_name, self.function_name] if var])
 
     def get_params(self) -> UserDefinedFunctionParameters:

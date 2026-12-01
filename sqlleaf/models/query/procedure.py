@@ -73,7 +73,7 @@ class ProcedureQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         table = util.get_table(expr)
         target_type = self._determine_expression_type(table, dialect)
 
@@ -121,5 +121,5 @@ class ProcedureQuery(Query):
         }
 
     @property
-    def name(self):
+    def name(self) -> str:
         return ".".join([var for var in [self.schema, self.procedure] if var])

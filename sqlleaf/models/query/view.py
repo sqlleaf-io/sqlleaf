@@ -18,7 +18,7 @@ class ViewQuery(Query):
         object_mapping: mappings.ObjectMapping,
         columns: list[exp.ColumnDef],
         statement_index: int,
-    ):
+    ) -> None:
         source = expr.expression
         target = util.get_table(expr)
 

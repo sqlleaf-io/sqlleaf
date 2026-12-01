@@ -10,7 +10,7 @@ from sqlleaf.typing import SqlObjectType, TargetInfo
 class DeleteQuery(Query):
     KIND = "delete"
 
-    def __init__(self, expr: exp.Delete, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int):
+    def __init__(self, expr: exp.Delete, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         super().__init__(
             dialect=dialect,
             statement=expr,

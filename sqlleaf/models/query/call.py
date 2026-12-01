@@ -63,7 +63,7 @@ class CallQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         self.properties = CallQueryProperties.from_expression(expr, dialect)
 
         # We can represent the procedure being called as the target
@@ -97,10 +97,10 @@ class CallQuery(Query):
         return self.properties.args
 
     @property
-    def name(self):
+    def name(self) -> str:
         return ".".join([var for var in [self.schema, self.procedure] if var])
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
         return {
             "id": self.id,
             "name": self.name,

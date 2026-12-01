@@ -28,7 +28,7 @@ class SchemaQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         source = None
         target = expr.this
 

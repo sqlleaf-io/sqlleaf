@@ -80,14 +80,14 @@ class Lineage:
         self.graph.add_edges_from(subgraph.edges(data=True))
 
     def get_edges(self) -> list[EdgeAttributes]:
-        edges = [data["attrs"] for par, chi, data in self.graph.edges(data=True)]
+        edges: list[EdgeAttributes] = [data["attrs"] for par, chi, data in self.graph.edges(data=True)]
         edges = sorted(edges, key=lambda e: (e.parent.full_name, e.child.full_name))
         for edge in edges:
             logger.debug(f"Found edge: {edge.parent.friendly_name} -> {edge.child.friendly_name}")
         return edges
 
     def get_nodes(self) -> list[NodeAttributes]:
-        nodes = [data["attrs"] for n, data in self.graph.nodes(data=True)]
+        nodes: list[NodeAttributes] = [data["attrs"] for n, data in self.graph.nodes(data=True)]
         # TODO: sort on selected index?
         nodes = sorted(
             nodes, key=lambda e: (getattr(e, "catalog", ""), getattr(e, "schema", ""), getattr(e, "table", ""), e.name)

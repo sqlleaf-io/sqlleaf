@@ -16,7 +16,7 @@ logger = logging.getLogger("sqlleaf")
 class PrepareQuery(Query):
     KIND = "prepare"
 
-    def __init__(self, expr: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int):
+    def __init__(self, expr: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source, target = self.get_source_and_target_expressions(expr, dialect)
         self._ensure_no_local_variables(source, target, object_mapping)
 

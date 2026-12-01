@@ -20,7 +20,7 @@ class CTASQuery(Query):
         columns: list[exp.ColumnDef],
         system_columns: list[exp.ColumnDef],
         statement_index: int,
-    ):
+    ) -> None:
         validate_athena_table_options(expr, dialect, is_ctas=True)
 
         source = expr.expression

@@ -18,7 +18,7 @@ class NodeAttributes:
         self,
         name: str = "",
         data_type: str = "",
-    ):
+    ) -> None:
         self.expr: exp.Expr | None = None
         self._data_type: exp.DataType | None = None
         self.data_type: str = data_type
@@ -34,7 +34,7 @@ class NodeAttributes:
             self.data_type = str(gen_ctx.data_type)
         return self
 
-    def with_positions(self, pos_ctx: PositionContext) -> t.Self:
+    def with_positions(self, pos_ctx: PositionContext) -> NodeAttributes:
         self.ctx = pos_ctx
         return self
 
@@ -135,7 +135,7 @@ class EdgeAttributes:
         child: NodeAttributes,
         query: Query,
         path_idx: int,
-    ):
+    ) -> None:
         self.parent = parent
         self.child = child
         self.query = query
@@ -168,5 +168,5 @@ class GraphAttributes:
     def __init__(self) -> None:
         self.queries: list[QueryHolder] = []
 
-    def add_query_to_graph(self, holder: QueryHolder):
+    def add_query_to_graph(self, holder: QueryHolder) -> None:
         self.queries.append(holder)

@@ -27,7 +27,7 @@ class LineageHolderDummy:
     def __init__(self) -> None:
         self.lineage = sqlleaf.Lineage()
 
-    def generate(self, sql: str, dialect: str, on_error: str):
+    def generate(self, sql: str, dialect: str, on_error: str) -> None:
         self.lineage.generate(sql=sql, dialect=dialect, on_error=on_error)
 
         self._all_nodes = self.lineage.get_nodes()

@@ -25,14 +25,16 @@ class JsonPathNode(NodeAttributes):
             # The row path of a JSON_TABLE, e.g. '$[*]' in JSON_TABLE(data, '$[*]' COLUMNS (...))
             self.name = self.selector = gen_ctx.expr.args["path"].name
             self.selector_depth = len(self.json_selectors(gen_ctx.expr))
-            return super().with_context(gen_ctx)
+            super().with_context(gen_ctx)
+            return self
 
         if isinstance(gen_ctx.expr, exp.JSONColumnDef):
             # A JSON_TABLE column, e.g. user_id INT PATH '$.id'. Without a PATH, Postgres defaults to the column name
             path = gen_ctx.expr.args.get("path")
             self.name = self.selector = path.name if path else f'$."{gen_ctx.expr.name}"'
             self.selector_depth = len(self.json_selectors(gen_ctx.expr))
-            return super().with_context(gen_ctx)
+            super().with_context(gen_ctx)
+            return self
 
         expr = t.cast(exp.JSONExtract, gen_ctx.expr)
 
@@ -40,7 +42,8 @@ class JsonPathNode(NodeAttributes):
         self.name = self.selector = "".join([str(s) for s in selectors])
         self.selector_depth = len(selectors)
 
-        return super().with_context(gen_ctx)
+        super().with_context(gen_ctx)
+        return self
 
     @staticmethod
     def json_selectors(expr: exp.JSONExtract | exp.JSONValue | exp.JSONColumnDef | exp.JSONTable) -> list[exp.Expr]:

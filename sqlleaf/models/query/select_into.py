@@ -10,7 +10,7 @@ from sqlleaf.typing import SourceInfo, TargetInfo
 class SelectIntoQuery(Query):
     KIND = "select_into"
 
-    def __init__(self, expr: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int):
+    def __init__(self, expr: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source = expr
         source_type = self._determine_expression_type(source, dialect)
         target = expr.args.get("into").this

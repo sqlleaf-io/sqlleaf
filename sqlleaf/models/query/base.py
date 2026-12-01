@@ -27,7 +27,7 @@ class Query:
         object_mapping: mappings.ObjectMapping,
         source_info: SourceInfo | None,
         target_info: TargetInfo | None,
-    ):
+    )-> None:
         self.kind = self.KIND
         self.dialect = dialect
         self.object_mapping = object_mapping
@@ -224,7 +224,7 @@ class Query:
             table = table.this
         if not isinstance(table, exp.Table) or table.db:
             return None
-        return next((cte for cte in self.get_ctes() if cte.alias_or_name == table.name), None)
+        return next((cte for cte in self.get_ctes() if cte.alias_or_name == table.name and isinstance(cte, exp.CTE)), None)
 
     def get_sources(self) -> list[exp.Expr]:
         """
@@ -294,7 +294,7 @@ class Query:
 
         return queries
 
-    def to_dict(self) -> dict[str, str | int]:
+    def to_dict(self) -> dict:
         result = {
             "id": self.id,
             "kind": self.kind,

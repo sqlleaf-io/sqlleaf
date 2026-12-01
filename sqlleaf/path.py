@@ -13,7 +13,7 @@ logger = logging.getLogger("sqlleaf")
 
 
 class LineagePath:
-    def __init__(self, hops: list[EdgeAttributes]):
+    def __init__(self, hops: list[EdgeAttributes]) -> None:
         self.hops = hops
         self.length = len(hops)
 
