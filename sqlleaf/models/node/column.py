@@ -57,7 +57,7 @@ class ColumnNode(NodeAttributes):
         #     self.member = gen_ctx.node.recursive_cte_member_kind
         return self
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
         d = super().to_dict()
         d.update({
             "catalog": self.catalog,
@@ -335,12 +335,12 @@ class FileColumnNode(NodeAttributes):
         path: str,
         file_format: str = "",
         data_type: str = "",
-    ):
+    ) -> None:
         super().__init__(name=column, data_type=data_type)
         self.file_format = file_format
         self.file_path = path
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
         d = super().to_dict()
         d.update({
             "format": self.file_format,
@@ -369,12 +369,12 @@ class StageColumnNode(NodeAttributes):
         stage: str,
         path: str = "",
         data_type: str = "",
-    ):
+    ) -> None:
         super().__init__(name=column, data_type=data_type)
         self.stage = stage
         self.path = path
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
         d = super().to_dict()
         d.update({
             "stage": self.stage,

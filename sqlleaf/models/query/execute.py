@@ -48,7 +48,7 @@ class ExecuteQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         self.parameters = ExecuteQueryProperties.from_expression(expr, dialect)
 
         super().__init__(

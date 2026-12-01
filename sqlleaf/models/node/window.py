@@ -18,7 +18,8 @@ class WindowNode(NodeAttributes):
             expr = expr.this
         self.name = util.calculate_function_name(expr, gen_ctx.query.dialect)
 
-        return super().with_context(gen_ctx)
+        super().with_context(gen_ctx)
+        return self
 
     def fields(self) -> dict[str, str]:
         return {"type": self.data_type}

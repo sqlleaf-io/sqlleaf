@@ -82,7 +82,7 @@ class CopyQueryProperties:
 class CopyQuery(Query):
     KIND = "copy"
 
-    def __init__(self, expr: exp.Copy, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int):
+    def __init__(self, expr: exp.Copy, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source, target = self.get_source_and_target_expressions(expr, dialect)
 
         if dialect == "snowflake":

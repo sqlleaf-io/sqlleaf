@@ -16,10 +16,11 @@ class UserDefinedFunctionNode(NodeAttributes):
         self.schema = schema
 
     def with_context(self, gen_ctx: GeneratorContext) -> t.Self:
-        schema, function = util.get_udf_name(gen_ctx.expr.this)
+        schema, function = util.get_udf_name(gen_ctx.expr)
         self.schema = schema
         self.name = function
-        return super().with_context(gen_ctx)
+        super().with_context(gen_ctx)
+        return self
 
     def get_name(self) -> str:
         return str(self.name).upper()

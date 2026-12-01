@@ -12,7 +12,7 @@ class UseQuery(Query):
     """
     KIND = "use"
 
-    def __init__(self, expr: exp.Use, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int):
+    def __init__(self, expr: exp.Use, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         super().__init__(
             dialect=dialect,
             statement=expr,

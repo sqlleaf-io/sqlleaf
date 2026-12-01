@@ -19,7 +19,7 @@ class QueryHolder:
                           Populated entirely during the Collector phase.
     """
 
-    def __init__(self, original: Query):
+    def __init__(self, original: Query) -> None:
         self.original: Query = original
         self.transformed: Query | None = None
         self.downstream_holders: list[QueryHolder] = []

@@ -42,7 +42,7 @@ class BaseQueryTransformer:
     _TRANSFORMERS = {}
     QUERY = ""
 
-    def __init__(self, query: Query):
+    def __init__(self, query: Query) -> None:
         self.query = query
 
     def __init_subclass__(cls, **kwargs) -> None:

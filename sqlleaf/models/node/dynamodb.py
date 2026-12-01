@@ -18,7 +18,7 @@ class DynamoDbNode(NodeAttributes):
         table_name: str = "",
         path: str = "",
         data_type: str = "",
-    ):
+    ) -> None:
         super().__init__(name=column, data_type=data_type)
         self.table_name = table_name
         self.path = path
@@ -26,9 +26,10 @@ class DynamoDbNode(NodeAttributes):
     def with_context(self, gen_ctx: GeneratorContext) -> t.Self:
         self.path = gen_ctx.expr.name
         self.table_name = self.path.removeprefix("dynamodb://")
-        return super().with_context(gen_ctx)
+        super().with_context(gen_ctx)
+        return self
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
         d = super().to_dict()
         d.update({"table": self.table_name})
         return d

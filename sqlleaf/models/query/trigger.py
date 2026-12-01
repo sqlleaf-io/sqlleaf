@@ -16,7 +16,7 @@ class TriggerQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         """
         Example:
             CREATE TRIGGER before_fruit_insert

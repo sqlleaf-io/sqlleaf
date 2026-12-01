@@ -41,7 +41,7 @@ def process_statement(
     statement: exp.Expr,
     dialect: str,
     object_mapping: mappings.ObjectMapping,
-    statement_index: int | str,
+    statement_index: int,
     kind: str = "",
     parent_holder: QueryHolder = None,
 ) -> QueryHolder | None:
@@ -907,7 +907,7 @@ class SystemObjectLoader:
     This is performed lazily per object to avoid parsing overhead at startup.
     """
 
-    def __init__(self, dialect: str):
+    def __init__(self, dialect: str) -> None:
         self.dialect = dialect
         # Track visited objects to prevent recursion
         self.attempted_tables: set[tuple[str, str]] = set()

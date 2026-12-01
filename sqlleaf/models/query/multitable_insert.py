@@ -16,7 +16,7 @@ class MultitableInsertQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         source = expr.args["source"]
         source_type = SqlObjectType.SELECT
 

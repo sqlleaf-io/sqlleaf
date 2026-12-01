@@ -16,7 +16,7 @@ class AssignmentQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         super().__init__(
             dialect=dialect,
             statement=expr,

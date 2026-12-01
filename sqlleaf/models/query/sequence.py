@@ -16,7 +16,7 @@ class SequenceQuery(Query):
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
-    ):
+    ) -> None:
         source = None
         target = expr.this
         if not target.db and object_mapping.current_user_schema:

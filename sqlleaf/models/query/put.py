@@ -17,7 +17,7 @@ class PutQueryProperties:
 class PutQuery(Query):
     KIND = "put"
 
-    def __init__(self, expr: exp.Put, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int):
+    def __init__(self, expr: exp.Put, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source = expr.this
         target = expr.args["target"]
 

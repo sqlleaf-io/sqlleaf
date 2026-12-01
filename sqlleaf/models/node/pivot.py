@@ -9,7 +9,7 @@ class _PivotNode(NodeAttributes):
         self.source: str = ""
         self.target: str = ""
 
-    def set(self, source: str, target: str):
+    def set(self, source: str, target: str) -> None:
         self.source = source
         self.target = target
 
