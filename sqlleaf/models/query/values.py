@@ -1,5 +1,6 @@
 from sqlglot import exp
 
+from sqlleaf import mappings
 from sqlleaf.models.query.base import Query
 from sqlleaf.typing import SourceInfo, SqlObjectType
 
@@ -7,7 +8,7 @@ from sqlleaf.typing import SourceInfo, SqlObjectType
 class ValuesQuery(Query):
     KIND = "values"
 
-    def __init__(self, expr: exp.Values, dialect: str, object_mapping, statement_index: int) -> None:
+    def __init__(self, expr: exp.Values, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source_info = SourceInfo(expression=expr, type=SqlObjectType.VALUES)
         target_info = None
         super().__init__(

@@ -261,7 +261,7 @@ class ColumnNode(NodeAttributes):
         # Get the table type from the mapping
         query = gen_ctx.query.object_mapping.get_table_or_stage(table=tab, raise_on_missing=True)
 
-        if not query or query.kind == "ctas":
+        if not query or query.kind in ("ctas", "select_into"):
             self.parent_kind = TableType.TABLE
         else:
             self.parent_kind = TableType(query.kind)

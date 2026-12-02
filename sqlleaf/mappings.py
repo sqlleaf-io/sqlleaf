@@ -21,6 +21,7 @@ from sqlleaf.models.query import (
     ProcedureQuery,
     Query,
     SchemaQuery,
+    SelectIntoQuery,
     SequenceQuery,
     StageQuery,
     TableQuery,
@@ -224,25 +225,15 @@ class ObjectMapping(MappingSchema):
             return self.temporary_catalog
         return self.current_catalog
 
-    def add_database_query(self, query: DatabaseQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
+    def add_query(self, query: Query, column_mapping: ColumnMapping | None = None) -> None:
+        if isinstance(query, SelectIntoQuery):
+            self._add_table_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
+        elif isinstance(query, (TableQuery, ViewQuery, CTASQuery)):
+            self._add_table_query(query=query, column_mapping=column_mapping)
+        else:
+            self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect)
 
-    def add_prepare_query(self, query: PrepareQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_procedure_query(self, query: ProcedureQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_schema_query(self, query: SchemaQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_sequence_query(self, query: SequenceQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_stage_query(self, query: StageQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_table_query(
+    def _add_table_query(
         self, query: TableQuery | ViewQuery | CTASQuery, column_mapping: ColumnMapping | None = None
     ) -> None:
         if isinstance(query, TableQuery):
@@ -255,6 +246,11 @@ class ObjectMapping(MappingSchema):
                         f"Table '{table.sql()}' already exists.",
                     )
                 return
+        elif isinstance(query, SelectIntoQuery):
+            table = query.get_target_as_table()
+            if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
+                # 'SELECT INTO' loads an existing table, so the table's original definition is kept
+                return
         elif isinstance(query, ViewQuery) and not query.statement.args.get("replace"):
             table = query.get_target_as_table()
             if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
@@ -266,15 +262,6 @@ class ObjectMapping(MappingSchema):
                 return
 
         self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect, kind="table")
-
-    def add_trigger_query(self, query: TriggerQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_type_query(self, query: TypeQuery) -> None:
-        self._add_query(query=query, dialect=query.dialect)
-
-    def add_udf_query(self, query: UserDefinedFunctionQuery, column_mapping: ColumnMapping | None = None) -> None:
-        self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect)
 
     def _add_query(
         self,
@@ -385,6 +372,9 @@ class ObjectMapping(MappingSchema):
             raise_on_missing=raise_on_missing,
             ensure_data_types=ensure_data_types,
         )
+
+    def lookup_database_query(self, database: exp.Table, raise_on_missing: bool = True) -> DatabaseQuery | None:
+        return self._lookup_query(kind="database", obj=database, raise_on_missing=raise_on_missing)
 
     def lookup_prepare_query(self, table: exp.Table, raise_on_missing: bool = True) -> PrepareQuery | None:
         return self._lookup_query(kind="prepare", obj=table, raise_on_missing=raise_on_missing)

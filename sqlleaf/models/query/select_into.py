@@ -24,6 +24,7 @@ class SelectIntoQuery(Query):
             source_info=SourceInfo(expression=source, type=source_type),
             target_info=TargetInfo(expression=target, type=target_type)
         )
+        self.column_defs = [col for col in self.target_info.expressions if isinstance(col, exp.ColumnDef)]
 
     def get_ctes(self) -> list[exp.CTE]:
         return getattr(self.statement, "ctes", [])
