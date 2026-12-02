@@ -65,8 +65,27 @@ def process_statement(
     if kind != "set" and object_mapping.variables.get_variables():
         stmt = substitute.substitute_session_variables(stmt, object_mapping.variables.get_variables())
 
-    processor = _get_query_processor(kind)
-    if processor is _process_unnamed:
+    if kind in _QUERY_PROCESSORS:
+        query = _QUERY_PROCESSORS[kind](
+            statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+        )
+    elif kind in _NAMED_QUERY_CLASSES:
+        query = _process_object(
+            statement=stmt,
+            dialect=dialect,
+            object_mapping=object_mapping,
+            statement_index=statement_index,
+            query_class=_NAMED_QUERY_CLASSES[kind],
+        )
+    elif kind in _UNREGISTERED_QUERY_CLASSES:
+        query = _process_unregistered(
+            statement=stmt,
+            dialect=dialect,
+            object_mapping=object_mapping,
+            statement_index=statement_index,
+            query_class=_UNREGISTERED_QUERY_CLASSES[kind],
+        )
+    else:
         try:
             query: Query | None = _process_unnamed(
                 statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
@@ -74,13 +93,10 @@ def process_statement(
         except exception.UnsupportedFeatureError:
             # No handler for this statement; collect_queries counts it as unknown
             return None
-    else:
-        query = processor(
-            statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
     if query is None:
         return None
 
+    # Store the original query
     holder = QueryHolder(original=query)
     if parent_holder:
         parent_holder.add_downstream_holder(holder)
@@ -271,7 +287,7 @@ def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapp
         holder = process_statement(stmt, dialect, object_mapping, statement_index=index, kind=kind)
         if holder is not None:
             queries.append(holder)
-        elif _get_query_processor(kind) is _process_unnamed:
+        elif _is_unnamed_kind(kind):
             unknown[kind] = unknown[kind] + 1 if kind in unknown else 1
 
     return CollectQueryResult(queries=queries, unknown=unknown, unsupported=unsupported)
@@ -607,7 +623,7 @@ def _process_tables(
             expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
         query.set_column_defs()
-        object_mapping.add_table_query(
+        object_mapping.add_query(
             query=query,
             column_mapping=query.get_column_names_with_types(include_system=True),
         )
@@ -616,7 +632,7 @@ def _process_tables(
         query = SequenceQuery(
             expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
-        object_mapping.add_sequence_query(query=query)
+        object_mapping.add_query(query=query)
 
     return query
 
@@ -657,7 +673,7 @@ def _process_views_and_ctas(
     else:
         raise exception.UnsupportedFeatureError(message=f"Unhandled statement kind: {statement.kind}")
 
-    object_mapping.add_table_query(
+    object_mapping.add_query(
         query=query,
         column_mapping=query.get_column_names_with_types(include_system=True),
     )
@@ -741,102 +757,37 @@ def _process_functions(
         object_mapping=object_mapping,
         statement_index=statement_index,
     )
-    object_mapping.add_udf_query(query, column_mapping=query.get_column_names_with_types(include_system=True))
+    object_mapping.add_query(query, column_mapping=query.get_column_names_with_types(include_system=True))
 
     return query
 
 
-def _process_triggers(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+def _process_object(
+    statement: exp.Create | exp.Command | exp.Select,
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+    statement_index: int,
+    query_class: type[Query],
 ) -> Query:
     """
-    Process a "CREATE TRIGGER" statement.
+    Process a statement that creates a named object (e.g. trigger, procedure, schema) and store it in the mapping.
     """
-    query = TriggerQuery(statement, dialect, object_mapping, statement_index)
-    object_mapping.add_trigger_query(query)
+    query = query_class(expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
+    object_mapping.add_query(query)
     return query
 
 
-def _process_stored_procedures(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+def _process_unregistered(
+    statement: exp.Command,
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+    statement_index: int,
+    query_class: type[Query],
 ) -> Query:
     """
-    Process a "CREATE PROCEDURE" statement.
+    Process a statement without a named target. It is not stored in the mapping, as it cannot be looked up by name.
     """
-    query = ProcedureQuery(
-        expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-    )
-    object_mapping.add_procedure_query(query)
-    return query
-
-
-def _process_stage(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = StageQuery(statement, dialect, object_mapping=object_mapping, statement_index=statement_index)
-    object_mapping.add_stage_query(query)
-    return query
-
-
-def _process_unload(
-    statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = UnloadQuery(statement, dialect, object_mapping, statement_index)
-    return query
-
-
-def _process_replace(
-    statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = ReplaceQuery(statement, dialect, object_mapping, statement_index)
-    return query
-
-
-def _process_prepare(
-    statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = PrepareQuery(statement, dialect, object_mapping, statement_index)
-    object_mapping.add_prepare_query(query)
-    return query
-
-
-def _process_execute(
-    statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = ExecuteQuery(statement, dialect, object_mapping, statement_index)
-    return query
-
-
-def _process_type(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = TypeQuery(statement, dialect, object_mapping, statement_index)
-    object_mapping.add_type_query(query)
-    return query
-
-
-def _process_schema(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = SchemaQuery(statement, dialect, object_mapping, statement_index)
-    object_mapping.add_schema_query(query)
-    return query
-
-
-def _process_database(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    query = DatabaseQuery(statement, dialect, object_mapping, statement_index)
-    object_mapping.add_database_query(query)
-    return query
-
-
-def _process_select_into(
-    statement: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    return SelectIntoQuery(
-        expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-    )
+    return query_class(expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
 
 
 _QUERY_PROCESSORS: dict[str, t.Callable] = {
@@ -844,23 +795,29 @@ _QUERY_PROCESSORS: dict[str, t.Callable] = {
     "ctas": _process_views_and_ctas,
     "view": _process_views_and_ctas,
     "sequence": _process_tables,
-    "procedure": _process_stored_procedures,
     "function": _process_functions,
-    "database": _process_database,
-    "select_into": _process_select_into,
-    "trigger": _process_triggers,
-    "schema": _process_schema,
-    "unload": _process_unload,
-    "replace": _process_replace,
-    "prepare": _process_prepare,
-    "execute": _process_execute,
-    "stage": _process_stage,
-    "type": _process_type,
+}
+
+_NAMED_QUERY_CLASSES: dict[str, type[Query]] = {
+    "database": DatabaseQuery,
+    "prepare": PrepareQuery,
+    "procedure": ProcedureQuery,
+    "schema": SchemaQuery,
+    "select_into": SelectIntoQuery,
+    "stage": StageQuery,
+    "trigger": TriggerQuery,
+    "type": TypeQuery,
+}
+
+_UNREGISTERED_QUERY_CLASSES: dict[str, type[Query]] = {
+    "execute": ExecuteQuery,
+    "replace": ReplaceQuery,
+    "unload": UnloadQuery,
 }
 
 
-def _get_query_processor(kind: str) -> t.Callable:
-    return _QUERY_PROCESSORS.get(kind, _process_unnamed)
+def _is_unnamed_kind(kind: str) -> bool:
+    return kind not in _QUERY_PROCESSORS and kind not in _NAMED_QUERY_CLASSES and kind not in _UNREGISTERED_QUERY_CLASSES
 
 
 def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:
@@ -956,7 +913,7 @@ class SystemObjectLoader:
             expr=create, dialect=self.dialect, object_mapping=object_mapping, statement_index=0, metadata_field=field
         )
         query.set_column_defs()
-        object_mapping.add_table_query(
+        object_mapping.add_query(
             query=query,
             column_mapping=query.get_column_names_with_types(include_system=True),
         )

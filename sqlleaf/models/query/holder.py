@@ -36,7 +36,7 @@ class QueryHolder:
         Recursively collect all holders (self + children).
         Optionally filter by the type of their `original` query.
         """
-        holders = [self]
+        holders: t.List[QueryHolder] = [self]
         for child in self.downstream_holders:
             holders.extend(child.get_all_holders(types))
         if types:
