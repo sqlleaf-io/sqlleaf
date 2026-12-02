@@ -1079,6 +1079,13 @@ class BaseQueryTransformer:
             return
 
         view = self.query.object_mapping.lookup_table_query(table=view_table, raise_on_missing=False)
+        if view is None:
+            return
+        if self.query.object_mapping.is_system_view(view.get_target_as_table()):
+            exception.raise_error(
+                exception.InvalidQueryError,
+                f"System view '{view_table.sql()}' is not updatable",
+            )
         if not isinstance(view, ViewQuery):
             return
         if not view.is_automatically_updatable_view():

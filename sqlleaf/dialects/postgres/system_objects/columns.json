@@ -1,0 +1,3193 @@
+{
+  "schemas": [
+    "information_schema",
+    "pg_catalog",
+    "public"
+  ],
+  "objects": {
+    "information_schema._pg_foreign_data_wrappers": {
+      "kind": "VIEW",
+      "columns": {
+        "oid": "oid",
+        "fdwowner": "oid",
+        "fdwoptions": "text[]",
+        "foreign_data_wrapper_catalog": "name",
+        "foreign_data_wrapper_name": "name",
+        "authorization_identifier": "name",
+        "foreign_data_wrapper_language": "character varying"
+      }
+    },
+    "information_schema._pg_foreign_servers": {
+      "kind": "VIEW",
+      "columns": {
+        "oid": "oid",
+        "srvoptions": "text[]",
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name",
+        "foreign_data_wrapper_catalog": "name",
+        "foreign_data_wrapper_name": "name",
+        "foreign_server_type": "character varying",
+        "foreign_server_version": "character varying",
+        "authorization_identifier": "name"
+      }
+    },
+    "information_schema._pg_foreign_table_columns": {
+      "kind": "VIEW",
+      "columns": {
+        "nspname": "name",
+        "relname": "name",
+        "attname": "name",
+        "attfdwoptions": "text[]"
+      }
+    },
+    "information_schema._pg_foreign_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_table_catalog": "name",
+        "foreign_table_schema": "name",
+        "foreign_table_name": "name",
+        "ftoptions": "text[]",
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name",
+        "authorization_identifier": "name"
+      }
+    },
+    "information_schema._pg_user_mappings": {
+      "kind": "VIEW",
+      "columns": {
+        "oid": "oid",
+        "umoptions": "text[]",
+        "umuser": "oid",
+        "authorization_identifier": "name",
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name",
+        "srvowner": "name"
+      }
+    },
+    "information_schema.administrable_role_authorizations": {
+      "kind": "VIEW",
+      "columns": {
+        "grantee": "name",
+        "role_name": "name",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.applicable_roles": {
+      "kind": "VIEW",
+      "columns": {
+        "grantee": "name",
+        "role_name": "name",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.attributes": {
+      "kind": "VIEW",
+      "columns": {
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "attribute_name": "name",
+        "ordinal_position": "integer",
+        "attribute_default": "character varying",
+        "is_nullable": "character varying(3)",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "attribute_udt_catalog": "name",
+        "attribute_udt_schema": "name",
+        "attribute_udt_name": "name",
+        "scope_catalog": "name",
+        "scope_schema": "name",
+        "scope_name": "name",
+        "maximum_cardinality": "integer",
+        "dtd_identifier": "name",
+        "is_derived_reference_attribute": "character varying(3)"
+      }
+    },
+    "information_schema.character_sets": {
+      "kind": "VIEW",
+      "columns": {
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "character_repertoire": "name",
+        "form_of_use": "name",
+        "default_collate_catalog": "name",
+        "default_collate_schema": "name",
+        "default_collate_name": "name"
+      }
+    },
+    "information_schema.check_constraint_routine_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name",
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name"
+      }
+    },
+    "information_schema.check_constraints": {
+      "kind": "VIEW",
+      "columns": {
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name",
+        "check_clause": "character varying"
+      }
+    },
+    "information_schema.collation_character_set_applicability": {
+      "kind": "VIEW",
+      "columns": {
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name"
+      }
+    },
+    "information_schema.collations": {
+      "kind": "VIEW",
+      "columns": {
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "pad_attribute": "character varying"
+      }
+    },
+    "information_schema.column_column_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "dependent_column": "name"
+      }
+    },
+    "information_schema.column_domain_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "domain_catalog": "name",
+        "domain_schema": "name",
+        "domain_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name"
+      }
+    },
+    "information_schema.column_options": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "option_name": "name",
+        "option_value": "character varying"
+      }
+    },
+    "information_schema.column_privileges": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.column_udt_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name"
+      }
+    },
+    "information_schema.columns": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "ordinal_position": "integer",
+        "column_default": "character varying",
+        "is_nullable": "character varying(3)",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "domain_catalog": "name",
+        "domain_schema": "name",
+        "domain_name": "name",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "scope_catalog": "name",
+        "scope_schema": "name",
+        "scope_name": "name",
+        "maximum_cardinality": "integer",
+        "dtd_identifier": "name",
+        "is_self_referencing": "character varying(3)",
+        "is_identity": "character varying(3)",
+        "identity_generation": "character varying",
+        "identity_start": "character varying",
+        "identity_increment": "character varying",
+        "identity_maximum": "character varying",
+        "identity_minimum": "character varying",
+        "identity_cycle": "character varying(3)",
+        "is_generated": "character varying",
+        "generation_expression": "character varying",
+        "is_updatable": "character varying(3)"
+      }
+    },
+    "information_schema.constraint_column_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name"
+      }
+    },
+    "information_schema.constraint_table_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name"
+      }
+    },
+    "information_schema.data_type_privileges": {
+      "kind": "VIEW",
+      "columns": {
+        "object_catalog": "name",
+        "object_schema": "name",
+        "object_name": "name",
+        "object_type": "character varying",
+        "dtd_identifier": "name"
+      }
+    },
+    "information_schema.domain_constraints": {
+      "kind": "VIEW",
+      "columns": {
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name",
+        "domain_catalog": "name",
+        "domain_schema": "name",
+        "domain_name": "name",
+        "is_deferrable": "character varying(3)",
+        "initially_deferred": "character varying(3)"
+      }
+    },
+    "information_schema.domain_udt_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "domain_catalog": "name",
+        "domain_schema": "name",
+        "domain_name": "name"
+      }
+    },
+    "information_schema.domains": {
+      "kind": "VIEW",
+      "columns": {
+        "domain_catalog": "name",
+        "domain_schema": "name",
+        "domain_name": "name",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "domain_default": "character varying",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "scope_catalog": "name",
+        "scope_schema": "name",
+        "scope_name": "name",
+        "maximum_cardinality": "integer",
+        "dtd_identifier": "name"
+      }
+    },
+    "information_schema.element_types": {
+      "kind": "VIEW",
+      "columns": {
+        "object_catalog": "name",
+        "object_schema": "name",
+        "object_name": "name",
+        "object_type": "character varying",
+        "collection_type_identifier": "name",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "scope_catalog": "name",
+        "scope_schema": "name",
+        "scope_name": "name",
+        "maximum_cardinality": "integer",
+        "dtd_identifier": "name"
+      }
+    },
+    "information_schema.enabled_roles": {
+      "kind": "VIEW",
+      "columns": {
+        "role_name": "name"
+      }
+    },
+    "information_schema.foreign_data_wrapper_options": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_data_wrapper_catalog": "name",
+        "foreign_data_wrapper_name": "name",
+        "option_name": "name",
+        "option_value": "character varying"
+      }
+    },
+    "information_schema.foreign_data_wrappers": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_data_wrapper_catalog": "name",
+        "foreign_data_wrapper_name": "name",
+        "authorization_identifier": "name",
+        "library_name": "character varying",
+        "foreign_data_wrapper_language": "character varying"
+      }
+    },
+    "information_schema.foreign_server_options": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name",
+        "option_name": "name",
+        "option_value": "character varying"
+      }
+    },
+    "information_schema.foreign_servers": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name",
+        "foreign_data_wrapper_catalog": "name",
+        "foreign_data_wrapper_name": "name",
+        "foreign_server_type": "character varying",
+        "foreign_server_version": "character varying",
+        "authorization_identifier": "name"
+      }
+    },
+    "information_schema.foreign_table_options": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_table_catalog": "name",
+        "foreign_table_schema": "name",
+        "foreign_table_name": "name",
+        "option_name": "name",
+        "option_value": "character varying"
+      }
+    },
+    "information_schema.foreign_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "foreign_table_catalog": "name",
+        "foreign_table_schema": "name",
+        "foreign_table_name": "name",
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name"
+      }
+    },
+    "information_schema.information_schema_catalog_name": {
+      "kind": "VIEW",
+      "columns": {
+        "catalog_name": "name"
+      }
+    },
+    "information_schema.key_column_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "ordinal_position": "integer",
+        "position_in_unique_constraint": "integer"
+      }
+    },
+    "information_schema.parameters": {
+      "kind": "VIEW",
+      "columns": {
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "ordinal_position": "integer",
+        "parameter_mode": "character varying",
+        "is_result": "character varying(3)",
+        "as_locator": "character varying(3)",
+        "parameter_name": "name",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "scope_catalog": "name",
+        "scope_schema": "name",
+        "scope_name": "name",
+        "maximum_cardinality": "integer",
+        "dtd_identifier": "name",
+        "parameter_default": "character varying"
+      }
+    },
+    "information_schema.referential_constraints": {
+      "kind": "VIEW",
+      "columns": {
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name",
+        "unique_constraint_catalog": "name",
+        "unique_constraint_schema": "name",
+        "unique_constraint_name": "name",
+        "match_option": "character varying",
+        "update_rule": "character varying",
+        "delete_rule": "character varying"
+      }
+    },
+    "information_schema.role_column_grants": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.role_routine_grants": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.role_table_grants": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)",
+        "with_hierarchy": "character varying(3)"
+      }
+    },
+    "information_schema.role_udt_grants": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.role_usage_grants": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "object_catalog": "name",
+        "object_schema": "name",
+        "object_name": "name",
+        "object_type": "character varying",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.routine_column_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name"
+      }
+    },
+    "information_schema.routine_privileges": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.routine_routine_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name"
+      }
+    },
+    "information_schema.routine_sequence_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name",
+        "sequence_catalog": "name",
+        "sequence_schema": "name",
+        "sequence_name": "name"
+      }
+    },
+    "information_schema.routine_table_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name"
+      }
+    },
+    "information_schema.routines": {
+      "kind": "VIEW",
+      "columns": {
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "routine_catalog": "name",
+        "routine_schema": "name",
+        "routine_name": "name",
+        "routine_type": "character varying",
+        "module_catalog": "name",
+        "module_schema": "name",
+        "module_name": "name",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "type_udt_catalog": "name",
+        "type_udt_schema": "name",
+        "type_udt_name": "name",
+        "scope_catalog": "name",
+        "scope_schema": "name",
+        "scope_name": "name",
+        "maximum_cardinality": "integer",
+        "dtd_identifier": "name",
+        "routine_body": "character varying",
+        "routine_definition": "character varying",
+        "external_name": "character varying",
+        "external_language": "character varying",
+        "parameter_style": "character varying",
+        "is_deterministic": "character varying(3)",
+        "sql_data_access": "character varying",
+        "is_null_call": "character varying(3)",
+        "sql_path": "character varying",
+        "schema_level_routine": "character varying(3)",
+        "max_dynamic_result_sets": "integer",
+        "is_user_defined_cast": "character varying(3)",
+        "is_implicitly_invocable": "character varying(3)",
+        "security_type": "character varying",
+        "to_sql_specific_catalog": "name",
+        "to_sql_specific_schema": "name",
+        "to_sql_specific_name": "name",
+        "as_locator": "character varying(3)",
+        "created": "timestamp(2) with time zone",
+        "last_altered": "timestamp(2) with time zone",
+        "new_savepoint_level": "character varying(3)",
+        "is_udt_dependent": "character varying(3)",
+        "result_cast_from_data_type": "character varying",
+        "result_cast_as_locator": "character varying(3)",
+        "result_cast_char_max_length": "integer",
+        "result_cast_char_octet_length": "integer",
+        "result_cast_char_set_catalog": "name",
+        "result_cast_char_set_schema": "name",
+        "result_cast_char_set_name": "name",
+        "result_cast_collation_catalog": "name",
+        "result_cast_collation_schema": "name",
+        "result_cast_collation_name": "name",
+        "result_cast_numeric_precision": "integer",
+        "result_cast_numeric_precision_radix": "integer",
+        "result_cast_numeric_scale": "integer",
+        "result_cast_datetime_precision": "integer",
+        "result_cast_interval_type": "character varying",
+        "result_cast_interval_precision": "integer",
+        "result_cast_type_udt_catalog": "name",
+        "result_cast_type_udt_schema": "name",
+        "result_cast_type_udt_name": "name",
+        "result_cast_scope_catalog": "name",
+        "result_cast_scope_schema": "name",
+        "result_cast_scope_name": "name",
+        "result_cast_maximum_cardinality": "integer",
+        "result_cast_dtd_identifier": "name"
+      }
+    },
+    "information_schema.schemata": {
+      "kind": "VIEW",
+      "columns": {
+        "catalog_name": "name",
+        "schema_name": "name",
+        "schema_owner": "name",
+        "default_character_set_catalog": "name",
+        "default_character_set_schema": "name",
+        "default_character_set_name": "name",
+        "sql_path": "character varying"
+      }
+    },
+    "information_schema.sequences": {
+      "kind": "VIEW",
+      "columns": {
+        "sequence_catalog": "name",
+        "sequence_schema": "name",
+        "sequence_name": "name",
+        "data_type": "character varying",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "start_value": "character varying",
+        "minimum_value": "character varying",
+        "maximum_value": "character varying",
+        "increment": "character varying",
+        "cycle_option": "character varying(3)"
+      }
+    },
+    "information_schema.sql_features": {
+      "kind": "TABLE",
+      "columns": {
+        "feature_id": "character varying",
+        "feature_name": "character varying",
+        "sub_feature_id": "character varying",
+        "sub_feature_name": "character varying",
+        "is_supported": "character varying(3)",
+        "is_verified_by": "character varying",
+        "comments": "character varying"
+      }
+    },
+    "information_schema.sql_implementation_info": {
+      "kind": "TABLE",
+      "columns": {
+        "implementation_info_id": "character varying",
+        "implementation_info_name": "character varying",
+        "integer_value": "integer",
+        "character_value": "character varying",
+        "comments": "character varying"
+      }
+    },
+    "information_schema.sql_parts": {
+      "kind": "TABLE",
+      "columns": {
+        "feature_id": "character varying",
+        "feature_name": "character varying",
+        "is_supported": "character varying(3)",
+        "is_verified_by": "character varying",
+        "comments": "character varying"
+      }
+    },
+    "information_schema.sql_sizing": {
+      "kind": "TABLE",
+      "columns": {
+        "sizing_id": "integer",
+        "sizing_name": "character varying",
+        "supported_value": "integer",
+        "comments": "character varying"
+      }
+    },
+    "information_schema.table_constraints": {
+      "kind": "VIEW",
+      "columns": {
+        "constraint_catalog": "name",
+        "constraint_schema": "name",
+        "constraint_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "constraint_type": "character varying",
+        "is_deferrable": "character varying(3)",
+        "initially_deferred": "character varying(3)",
+        "enforced": "character varying(3)",
+        "nulls_distinct": "character varying(3)"
+      }
+    },
+    "information_schema.table_privileges": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)",
+        "with_hierarchy": "character varying(3)"
+      }
+    },
+    "information_schema.tables": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "table_type": "character varying",
+        "self_referencing_column_name": "name",
+        "reference_generation": "character varying",
+        "user_defined_type_catalog": "name",
+        "user_defined_type_schema": "name",
+        "user_defined_type_name": "name",
+        "is_insertable_into": "character varying(3)",
+        "is_typed": "character varying(3)",
+        "commit_action": "character varying"
+      }
+    },
+    "information_schema.transforms": {
+      "kind": "VIEW",
+      "columns": {
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name",
+        "group_name": "name",
+        "transform_type": "character varying"
+      }
+    },
+    "information_schema.triggered_update_columns": {
+      "kind": "VIEW",
+      "columns": {
+        "trigger_catalog": "name",
+        "trigger_schema": "name",
+        "trigger_name": "name",
+        "event_object_catalog": "name",
+        "event_object_schema": "name",
+        "event_object_table": "name",
+        "event_object_column": "name"
+      }
+    },
+    "information_schema.triggers": {
+      "kind": "VIEW",
+      "columns": {
+        "trigger_catalog": "name",
+        "trigger_schema": "name",
+        "trigger_name": "name",
+        "event_manipulation": "character varying",
+        "event_object_catalog": "name",
+        "event_object_schema": "name",
+        "event_object_table": "name",
+        "action_order": "integer",
+        "action_condition": "character varying",
+        "action_statement": "character varying",
+        "action_orientation": "character varying",
+        "action_timing": "character varying",
+        "action_reference_old_table": "name",
+        "action_reference_new_table": "name",
+        "action_reference_old_row": "name",
+        "action_reference_new_row": "name",
+        "created": "timestamp(2) with time zone"
+      }
+    },
+    "information_schema.udt_privileges": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "udt_catalog": "name",
+        "udt_schema": "name",
+        "udt_name": "name",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.usage_privileges": {
+      "kind": "VIEW",
+      "columns": {
+        "grantor": "name",
+        "grantee": "name",
+        "object_catalog": "name",
+        "object_schema": "name",
+        "object_name": "name",
+        "object_type": "character varying",
+        "privilege_type": "character varying",
+        "is_grantable": "character varying(3)"
+      }
+    },
+    "information_schema.user_defined_types": {
+      "kind": "VIEW",
+      "columns": {
+        "user_defined_type_catalog": "name",
+        "user_defined_type_schema": "name",
+        "user_defined_type_name": "name",
+        "user_defined_type_category": "character varying",
+        "is_instantiable": "character varying(3)",
+        "is_final": "character varying(3)",
+        "ordering_form": "character varying",
+        "ordering_category": "character varying",
+        "ordering_routine_catalog": "name",
+        "ordering_routine_schema": "name",
+        "ordering_routine_name": "name",
+        "reference_type": "character varying",
+        "data_type": "character varying",
+        "character_maximum_length": "integer",
+        "character_octet_length": "integer",
+        "character_set_catalog": "name",
+        "character_set_schema": "name",
+        "character_set_name": "name",
+        "collation_catalog": "name",
+        "collation_schema": "name",
+        "collation_name": "name",
+        "numeric_precision": "integer",
+        "numeric_precision_radix": "integer",
+        "numeric_scale": "integer",
+        "datetime_precision": "integer",
+        "interval_type": "character varying",
+        "interval_precision": "integer",
+        "source_dtd_identifier": "name",
+        "ref_dtd_identifier": "name"
+      }
+    },
+    "information_schema.user_mapping_options": {
+      "kind": "VIEW",
+      "columns": {
+        "authorization_identifier": "name",
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name",
+        "option_name": "name",
+        "option_value": "character varying"
+      }
+    },
+    "information_schema.user_mappings": {
+      "kind": "VIEW",
+      "columns": {
+        "authorization_identifier": "name",
+        "foreign_server_catalog": "name",
+        "foreign_server_name": "name"
+      }
+    },
+    "information_schema.view_column_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "view_catalog": "name",
+        "view_schema": "name",
+        "view_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "column_name": "name"
+      }
+    },
+    "information_schema.view_routine_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "specific_catalog": "name",
+        "specific_schema": "name",
+        "specific_name": "name"
+      }
+    },
+    "information_schema.view_table_usage": {
+      "kind": "VIEW",
+      "columns": {
+        "view_catalog": "name",
+        "view_schema": "name",
+        "view_name": "name",
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name"
+      }
+    },
+    "information_schema.views": {
+      "kind": "VIEW",
+      "columns": {
+        "table_catalog": "name",
+        "table_schema": "name",
+        "table_name": "name",
+        "view_definition": "character varying",
+        "check_option": "character varying",
+        "is_updatable": "character varying(3)",
+        "is_insertable_into": "character varying(3)",
+        "is_trigger_updatable": "character varying(3)",
+        "is_trigger_deletable": "character varying(3)",
+        "is_trigger_insertable_into": "character varying(3)"
+      }
+    },
+    "pg_catalog.pg_aggregate": {
+      "kind": "TABLE",
+      "columns": {
+        "aggfnoid": "regproc",
+        "aggkind": "\"char\"",
+        "aggnumdirectargs": "smallint",
+        "aggtransfn": "regproc",
+        "aggfinalfn": "regproc",
+        "aggcombinefn": "regproc",
+        "aggserialfn": "regproc",
+        "aggdeserialfn": "regproc",
+        "aggmtransfn": "regproc",
+        "aggminvtransfn": "regproc",
+        "aggmfinalfn": "regproc",
+        "aggfinalextra": "boolean",
+        "aggmfinalextra": "boolean",
+        "aggfinalmodify": "\"char\"",
+        "aggmfinalmodify": "\"char\"",
+        "aggsortop": "oid",
+        "aggtranstype": "oid",
+        "aggtransspace": "integer",
+        "aggmtranstype": "oid",
+        "aggmtransspace": "integer",
+        "agginitval": "text",
+        "aggminitval": "text"
+      }
+    },
+    "pg_catalog.pg_aios": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "io_id": "integer",
+        "io_generation": "bigint",
+        "state": "text",
+        "operation": "text",
+        "off": "bigint",
+        "length": "bigint",
+        "target": "text",
+        "handle_data_len": "smallint",
+        "raw_result": "integer",
+        "result": "text",
+        "target_desc": "text",
+        "f_sync": "boolean",
+        "f_localmem": "boolean",
+        "f_buffered": "boolean"
+      }
+    },
+    "pg_catalog.pg_am": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "amname": "name",
+        "amhandler": "regproc",
+        "amtype": "\"char\""
+      }
+    },
+    "pg_catalog.pg_amop": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "amopfamily": "oid",
+        "amoplefttype": "oid",
+        "amoprighttype": "oid",
+        "amopstrategy": "smallint",
+        "amoppurpose": "\"char\"",
+        "amopopr": "oid",
+        "amopmethod": "oid",
+        "amopsortfamily": "oid"
+      }
+    },
+    "pg_catalog.pg_amproc": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "amprocfamily": "oid",
+        "amproclefttype": "oid",
+        "amprocrighttype": "oid",
+        "amprocnum": "smallint",
+        "amproc": "regproc"
+      }
+    },
+    "pg_catalog.pg_attrdef": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "adrelid": "oid",
+        "adnum": "smallint",
+        "adbin": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_attribute": {
+      "kind": "TABLE",
+      "columns": {
+        "attrelid": "oid",
+        "attname": "name",
+        "atttypid": "oid",
+        "attlen": "smallint",
+        "attnum": "smallint",
+        "atttypmod": "integer",
+        "attndims": "smallint",
+        "attbyval": "boolean",
+        "attalign": "\"char\"",
+        "attstorage": "\"char\"",
+        "attcompression": "\"char\"",
+        "attnotnull": "boolean",
+        "atthasdef": "boolean",
+        "atthasmissing": "boolean",
+        "attidentity": "\"char\"",
+        "attgenerated": "\"char\"",
+        "attisdropped": "boolean",
+        "attislocal": "boolean",
+        "attinhcount": "smallint",
+        "attcollation": "oid",
+        "attstattarget": "smallint",
+        "attacl": "aclitem[]",
+        "attoptions": "text[]",
+        "attfdwoptions": "text[]",
+        "attmissingval": "anyarray"
+      }
+    },
+    "pg_catalog.pg_auth_members": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "roleid": "oid",
+        "member": "oid",
+        "grantor": "oid",
+        "admin_option": "boolean",
+        "inherit_option": "boolean",
+        "set_option": "boolean"
+      }
+    },
+    "pg_catalog.pg_authid": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "rolname": "name",
+        "rolsuper": "boolean",
+        "rolinherit": "boolean",
+        "rolcreaterole": "boolean",
+        "rolcreatedb": "boolean",
+        "rolcanlogin": "boolean",
+        "rolreplication": "boolean",
+        "rolbypassrls": "boolean",
+        "rolconnlimit": "integer",
+        "rolpassword": "text",
+        "rolvaliduntil": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_available_extension_versions": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "name",
+        "version": "text",
+        "installed": "boolean",
+        "superuser": "boolean",
+        "trusted": "boolean",
+        "relocatable": "boolean",
+        "schema": "name",
+        "requires": "name[]",
+        "comment": "text"
+      }
+    },
+    "pg_catalog.pg_available_extensions": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "name",
+        "default_version": "text",
+        "installed_version": "text",
+        "comment": "text"
+      }
+    },
+    "pg_catalog.pg_backend_memory_contexts": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "ident": "text",
+        "type": "text",
+        "level": "integer",
+        "path": "integer[]",
+        "total_bytes": "bigint",
+        "total_nblocks": "bigint",
+        "free_bytes": "bigint",
+        "free_chunks": "bigint",
+        "used_bytes": "bigint"
+      }
+    },
+    "pg_catalog.pg_cast": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "castsource": "oid",
+        "casttarget": "oid",
+        "castfunc": "oid",
+        "castcontext": "\"char\"",
+        "castmethod": "\"char\""
+      }
+    },
+    "pg_catalog.pg_class": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "relname": "name",
+        "relnamespace": "oid",
+        "reltype": "oid",
+        "reloftype": "oid",
+        "relowner": "oid",
+        "relam": "oid",
+        "relfilenode": "oid",
+        "reltablespace": "oid",
+        "relpages": "integer",
+        "reltuples": "real",
+        "relallvisible": "integer",
+        "relallfrozen": "integer",
+        "reltoastrelid": "oid",
+        "relhasindex": "boolean",
+        "relisshared": "boolean",
+        "relpersistence": "\"char\"",
+        "relkind": "\"char\"",
+        "relnatts": "smallint",
+        "relchecks": "smallint",
+        "relhasrules": "boolean",
+        "relhastriggers": "boolean",
+        "relhassubclass": "boolean",
+        "relrowsecurity": "boolean",
+        "relforcerowsecurity": "boolean",
+        "relispopulated": "boolean",
+        "relreplident": "\"char\"",
+        "relispartition": "boolean",
+        "relrewrite": "oid",
+        "relfrozenxid": "xid",
+        "relminmxid": "xid",
+        "relacl": "aclitem[]",
+        "reloptions": "text[]",
+        "relpartbound": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_collation": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "collname": "name",
+        "collnamespace": "oid",
+        "collowner": "oid",
+        "collprovider": "\"char\"",
+        "collisdeterministic": "boolean",
+        "collencoding": "integer",
+        "collcollate": "text",
+        "collctype": "text",
+        "colllocale": "text",
+        "collicurules": "text",
+        "collversion": "text"
+      }
+    },
+    "pg_catalog.pg_config": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "setting": "text"
+      }
+    },
+    "pg_catalog.pg_constraint": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "conname": "name",
+        "connamespace": "oid",
+        "contype": "\"char\"",
+        "condeferrable": "boolean",
+        "condeferred": "boolean",
+        "conenforced": "boolean",
+        "convalidated": "boolean",
+        "conrelid": "oid",
+        "contypid": "oid",
+        "conindid": "oid",
+        "conparentid": "oid",
+        "confrelid": "oid",
+        "confupdtype": "\"char\"",
+        "confdeltype": "\"char\"",
+        "confmatchtype": "\"char\"",
+        "conislocal": "boolean",
+        "coninhcount": "smallint",
+        "connoinherit": "boolean",
+        "conperiod": "boolean",
+        "conkey": "smallint[]",
+        "confkey": "smallint[]",
+        "conpfeqop": "oid[]",
+        "conppeqop": "oid[]",
+        "conffeqop": "oid[]",
+        "confdelsetcols": "smallint[]",
+        "conexclop": "oid[]",
+        "conbin": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_conversion": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "conname": "name",
+        "connamespace": "oid",
+        "conowner": "oid",
+        "conforencoding": "integer",
+        "contoencoding": "integer",
+        "conproc": "regproc",
+        "condefault": "boolean"
+      }
+    },
+    "pg_catalog.pg_cursors": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "statement": "text",
+        "is_holdable": "boolean",
+        "is_binary": "boolean",
+        "is_scrollable": "boolean",
+        "creation_time": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_database": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "datname": "name",
+        "datdba": "oid",
+        "encoding": "integer",
+        "datlocprovider": "\"char\"",
+        "datistemplate": "boolean",
+        "datallowconn": "boolean",
+        "dathasloginevt": "boolean",
+        "datconnlimit": "integer",
+        "datfrozenxid": "xid",
+        "datminmxid": "xid",
+        "dattablespace": "oid",
+        "datcollate": "text",
+        "datctype": "text",
+        "datlocale": "text",
+        "daticurules": "text",
+        "datcollversion": "text",
+        "datacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_db_role_setting": {
+      "kind": "TABLE",
+      "columns": {
+        "setdatabase": "oid",
+        "setrole": "oid",
+        "setconfig": "text[]"
+      }
+    },
+    "pg_catalog.pg_default_acl": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "defaclrole": "oid",
+        "defaclnamespace": "oid",
+        "defaclobjtype": "\"char\"",
+        "defaclacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_depend": {
+      "kind": "TABLE",
+      "columns": {
+        "classid": "oid",
+        "objid": "oid",
+        "objsubid": "integer",
+        "refclassid": "oid",
+        "refobjid": "oid",
+        "refobjsubid": "integer",
+        "deptype": "\"char\""
+      }
+    },
+    "pg_catalog.pg_description": {
+      "kind": "TABLE",
+      "columns": {
+        "objoid": "oid",
+        "classoid": "oid",
+        "objsubid": "integer",
+        "description": "text"
+      }
+    },
+    "pg_catalog.pg_enum": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "enumtypid": "oid",
+        "enumsortorder": "real",
+        "enumlabel": "name"
+      }
+    },
+    "pg_catalog.pg_event_trigger": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "evtname": "name",
+        "evtevent": "name",
+        "evtowner": "oid",
+        "evtfoid": "oid",
+        "evtenabled": "\"char\"",
+        "evttags": "text[]"
+      }
+    },
+    "pg_catalog.pg_extension": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "extname": "name",
+        "extowner": "oid",
+        "extnamespace": "oid",
+        "extrelocatable": "boolean",
+        "extversion": "text",
+        "extconfig": "oid[]",
+        "extcondition": "text[]"
+      }
+    },
+    "pg_catalog.pg_file_settings": {
+      "kind": "VIEW",
+      "columns": {
+        "sourcefile": "text",
+        "sourceline": "integer",
+        "seqno": "integer",
+        "name": "text",
+        "setting": "text",
+        "applied": "boolean",
+        "error": "text"
+      }
+    },
+    "pg_catalog.pg_foreign_data_wrapper": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "fdwname": "name",
+        "fdwowner": "oid",
+        "fdwhandler": "oid",
+        "fdwvalidator": "oid",
+        "fdwacl": "aclitem[]",
+        "fdwoptions": "text[]"
+      }
+    },
+    "pg_catalog.pg_foreign_server": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "srvname": "name",
+        "srvowner": "oid",
+        "srvfdw": "oid",
+        "srvtype": "text",
+        "srvversion": "text",
+        "srvacl": "aclitem[]",
+        "srvoptions": "text[]"
+      }
+    },
+    "pg_catalog.pg_foreign_table": {
+      "kind": "TABLE",
+      "columns": {
+        "ftrelid": "oid",
+        "ftserver": "oid",
+        "ftoptions": "text[]"
+      }
+    },
+    "pg_catalog.pg_group": {
+      "kind": "VIEW",
+      "columns": {
+        "groname": "name",
+        "grosysid": "oid",
+        "grolist": "oid[]"
+      }
+    },
+    "pg_catalog.pg_hba_file_rules": {
+      "kind": "VIEW",
+      "columns": {
+        "rule_number": "integer",
+        "file_name": "text",
+        "line_number": "integer",
+        "type": "text",
+        "database": "text[]",
+        "user_name": "text[]",
+        "address": "text",
+        "netmask": "text",
+        "auth_method": "text",
+        "options": "text[]",
+        "error": "text"
+      }
+    },
+    "pg_catalog.pg_ident_file_mappings": {
+      "kind": "VIEW",
+      "columns": {
+        "map_number": "integer",
+        "file_name": "text",
+        "line_number": "integer",
+        "map_name": "text",
+        "sys_name": "text",
+        "pg_username": "text",
+        "error": "text"
+      }
+    },
+    "pg_catalog.pg_index": {
+      "kind": "TABLE",
+      "columns": {
+        "indexrelid": "oid",
+        "indrelid": "oid",
+        "indnatts": "smallint",
+        "indnkeyatts": "smallint",
+        "indisunique": "boolean",
+        "indnullsnotdistinct": "boolean",
+        "indisprimary": "boolean",
+        "indisexclusion": "boolean",
+        "indimmediate": "boolean",
+        "indisclustered": "boolean",
+        "indisvalid": "boolean",
+        "indcheckxmin": "boolean",
+        "indisready": "boolean",
+        "indislive": "boolean",
+        "indisreplident": "boolean",
+        "indkey": "int2vector",
+        "indcollation": "oidvector",
+        "indclass": "oidvector",
+        "indoption": "int2vector",
+        "indexprs": "pg_node_tree",
+        "indpred": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "indexname": "name",
+        "tablespace": "name",
+        "indexdef": "text"
+      }
+    },
+    "pg_catalog.pg_inherits": {
+      "kind": "TABLE",
+      "columns": {
+        "inhrelid": "oid",
+        "inhparent": "oid",
+        "inhseqno": "integer",
+        "inhdetachpending": "boolean"
+      }
+    },
+    "pg_catalog.pg_init_privs": {
+      "kind": "TABLE",
+      "columns": {
+        "objoid": "oid",
+        "classoid": "oid",
+        "objsubid": "integer",
+        "privtype": "\"char\"",
+        "initprivs": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_language": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "lanname": "name",
+        "lanowner": "oid",
+        "lanispl": "boolean",
+        "lanpltrusted": "boolean",
+        "lanplcallfoid": "oid",
+        "laninline": "oid",
+        "lanvalidator": "oid",
+        "lanacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_largeobject": {
+      "kind": "TABLE",
+      "columns": {
+        "loid": "oid",
+        "pageno": "integer",
+        "data": "bytea"
+      }
+    },
+    "pg_catalog.pg_largeobject_metadata": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "lomowner": "oid",
+        "lomacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_locks": {
+      "kind": "VIEW",
+      "columns": {
+        "locktype": "text",
+        "database": "oid",
+        "relation": "oid",
+        "page": "integer",
+        "tuple": "smallint",
+        "virtualxid": "text",
+        "transactionid": "xid",
+        "classid": "oid",
+        "objid": "oid",
+        "objsubid": "smallint",
+        "virtualtransaction": "text",
+        "pid": "integer",
+        "mode": "text",
+        "granted": "boolean",
+        "fastpath": "boolean",
+        "waitstart": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_matviews": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "matviewname": "name",
+        "matviewowner": "name",
+        "tablespace": "name",
+        "hasindexes": "boolean",
+        "ispopulated": "boolean",
+        "definition": "text"
+      }
+    },
+    "pg_catalog.pg_namespace": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "nspname": "name",
+        "nspowner": "oid",
+        "nspacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_opclass": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "opcmethod": "oid",
+        "opcname": "name",
+        "opcnamespace": "oid",
+        "opcowner": "oid",
+        "opcfamily": "oid",
+        "opcintype": "oid",
+        "opcdefault": "boolean",
+        "opckeytype": "oid"
+      }
+    },
+    "pg_catalog.pg_operator": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "oprname": "name",
+        "oprnamespace": "oid",
+        "oprowner": "oid",
+        "oprkind": "\"char\"",
+        "oprcanmerge": "boolean",
+        "oprcanhash": "boolean",
+        "oprleft": "oid",
+        "oprright": "oid",
+        "oprresult": "oid",
+        "oprcom": "oid",
+        "oprnegate": "oid",
+        "oprcode": "regproc",
+        "oprrest": "regproc",
+        "oprjoin": "regproc"
+      }
+    },
+    "pg_catalog.pg_opfamily": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "opfmethod": "oid",
+        "opfname": "name",
+        "opfnamespace": "oid",
+        "opfowner": "oid"
+      }
+    },
+    "pg_catalog.pg_parameter_acl": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "parname": "text",
+        "paracl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_partitioned_table": {
+      "kind": "TABLE",
+      "columns": {
+        "partrelid": "oid",
+        "partstrat": "\"char\"",
+        "partnatts": "smallint",
+        "partdefid": "oid",
+        "partattrs": "int2vector",
+        "partclass": "oidvector",
+        "partcollation": "oidvector",
+        "partexprs": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_policies": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "policyname": "name",
+        "permissive": "text",
+        "roles": "name[]",
+        "cmd": "text",
+        "qual": "text",
+        "with_check": "text"
+      }
+    },
+    "pg_catalog.pg_policy": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "polname": "name",
+        "polrelid": "oid",
+        "polcmd": "\"char\"",
+        "polpermissive": "boolean",
+        "polroles": "oid[]",
+        "polqual": "pg_node_tree",
+        "polwithcheck": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_prepared_statements": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "statement": "text",
+        "prepare_time": "timestamp with time zone",
+        "parameter_types": "regtype[]",
+        "result_types": "regtype[]",
+        "from_sql": "boolean",
+        "generic_plans": "bigint",
+        "custom_plans": "bigint"
+      }
+    },
+    "pg_catalog.pg_prepared_xacts": {
+      "kind": "VIEW",
+      "columns": {
+        "transaction": "xid",
+        "gid": "text",
+        "prepared": "timestamp with time zone",
+        "owner": "name",
+        "database": "name"
+      }
+    },
+    "pg_catalog.pg_proc": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "proname": "name",
+        "pronamespace": "oid",
+        "proowner": "oid",
+        "prolang": "oid",
+        "procost": "real",
+        "prorows": "real",
+        "provariadic": "oid",
+        "prosupport": "regproc",
+        "prokind": "\"char\"",
+        "prosecdef": "boolean",
+        "proleakproof": "boolean",
+        "proisstrict": "boolean",
+        "proretset": "boolean",
+        "provolatile": "\"char\"",
+        "proparallel": "\"char\"",
+        "pronargs": "smallint",
+        "pronargdefaults": "smallint",
+        "prorettype": "oid",
+        "proargtypes": "oidvector",
+        "proallargtypes": "oid[]",
+        "proargmodes": "\"char\"[]",
+        "proargnames": "text[]",
+        "proargdefaults": "pg_node_tree",
+        "protrftypes": "oid[]",
+        "prosrc": "text",
+        "probin": "text",
+        "prosqlbody": "pg_node_tree",
+        "proconfig": "text[]",
+        "proacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_publication": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "pubname": "name",
+        "pubowner": "oid",
+        "puballtables": "boolean",
+        "pubinsert": "boolean",
+        "pubupdate": "boolean",
+        "pubdelete": "boolean",
+        "pubtruncate": "boolean",
+        "pubviaroot": "boolean",
+        "pubgencols": "\"char\""
+      }
+    },
+    "pg_catalog.pg_publication_namespace": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "pnpubid": "oid",
+        "pnnspid": "oid"
+      }
+    },
+    "pg_catalog.pg_publication_rel": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "prpubid": "oid",
+        "prrelid": "oid",
+        "prqual": "pg_node_tree",
+        "prattrs": "int2vector"
+      }
+    },
+    "pg_catalog.pg_publication_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "pubname": "name",
+        "schemaname": "name",
+        "tablename": "name",
+        "attnames": "name[]",
+        "rowfilter": "text"
+      }
+    },
+    "pg_catalog.pg_range": {
+      "kind": "TABLE",
+      "columns": {
+        "rngtypid": "oid",
+        "rngsubtype": "oid",
+        "rngmultitypid": "oid",
+        "rngcollation": "oid",
+        "rngsubopc": "oid",
+        "rngcanonical": "regproc",
+        "rngsubdiff": "regproc"
+      }
+    },
+    "pg_catalog.pg_replication_origin": {
+      "kind": "TABLE",
+      "columns": {
+        "roident": "oid",
+        "roname": "text"
+      }
+    },
+    "pg_catalog.pg_replication_origin_status": {
+      "kind": "VIEW",
+      "columns": {
+        "local_id": "oid",
+        "external_id": "text",
+        "remote_lsn": "pg_lsn",
+        "local_lsn": "pg_lsn"
+      }
+    },
+    "pg_catalog.pg_replication_slots": {
+      "kind": "VIEW",
+      "columns": {
+        "slot_name": "name",
+        "plugin": "name",
+        "slot_type": "text",
+        "datoid": "oid",
+        "database": "name",
+        "temporary": "boolean",
+        "active": "boolean",
+        "active_pid": "integer",
+        "xmin": "xid",
+        "catalog_xmin": "xid",
+        "restart_lsn": "pg_lsn",
+        "confirmed_flush_lsn": "pg_lsn",
+        "wal_status": "text",
+        "safe_wal_size": "bigint",
+        "two_phase": "boolean",
+        "two_phase_at": "pg_lsn",
+        "inactive_since": "timestamp with time zone",
+        "conflicting": "boolean",
+        "invalidation_reason": "text",
+        "failover": "boolean",
+        "synced": "boolean"
+      }
+    },
+    "pg_catalog.pg_rewrite": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "rulename": "name",
+        "ev_class": "oid",
+        "ev_type": "\"char\"",
+        "ev_enabled": "\"char\"",
+        "is_instead": "boolean",
+        "ev_qual": "pg_node_tree",
+        "ev_action": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_roles": {
+      "kind": "VIEW",
+      "columns": {
+        "rolname": "name",
+        "rolsuper": "boolean",
+        "rolinherit": "boolean",
+        "rolcreaterole": "boolean",
+        "rolcreatedb": "boolean",
+        "rolcanlogin": "boolean",
+        "rolreplication": "boolean",
+        "rolconnlimit": "integer",
+        "rolpassword": "text",
+        "rolvaliduntil": "timestamp with time zone",
+        "rolbypassrls": "boolean",
+        "rolconfig": "text[]",
+        "oid": "oid"
+      }
+    },
+    "pg_catalog.pg_rules": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "rulename": "name",
+        "definition": "text"
+      }
+    },
+    "pg_catalog.pg_seclabel": {
+      "kind": "TABLE",
+      "columns": {
+        "objoid": "oid",
+        "classoid": "oid",
+        "objsubid": "integer",
+        "provider": "text",
+        "label": "text"
+      }
+    },
+    "pg_catalog.pg_seclabels": {
+      "kind": "VIEW",
+      "columns": {
+        "objoid": "oid",
+        "classoid": "oid",
+        "objsubid": "integer",
+        "objtype": "text",
+        "objnamespace": "oid",
+        "objname": "text",
+        "provider": "text",
+        "label": "text"
+      }
+    },
+    "pg_catalog.pg_sequence": {
+      "kind": "TABLE",
+      "columns": {
+        "seqrelid": "oid",
+        "seqtypid": "oid",
+        "seqstart": "bigint",
+        "seqincrement": "bigint",
+        "seqmax": "bigint",
+        "seqmin": "bigint",
+        "seqcache": "bigint",
+        "seqcycle": "boolean"
+      }
+    },
+    "pg_catalog.pg_sequences": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "sequencename": "name",
+        "sequenceowner": "name",
+        "data_type": "regtype",
+        "start_value": "bigint",
+        "min_value": "bigint",
+        "max_value": "bigint",
+        "increment_by": "bigint",
+        "cycle": "boolean",
+        "cache_size": "bigint",
+        "last_value": "bigint"
+      }
+    },
+    "pg_catalog.pg_settings": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "setting": "text",
+        "unit": "text",
+        "category": "text",
+        "short_desc": "text",
+        "extra_desc": "text",
+        "context": "text",
+        "vartype": "text",
+        "source": "text",
+        "min_val": "text",
+        "max_val": "text",
+        "enumvals": "text[]",
+        "boot_val": "text",
+        "reset_val": "text",
+        "sourcefile": "text",
+        "sourceline": "integer",
+        "pending_restart": "boolean"
+      }
+    },
+    "pg_catalog.pg_shadow": {
+      "kind": "VIEW",
+      "columns": {
+        "usename": "name",
+        "usesysid": "oid",
+        "usecreatedb": "boolean",
+        "usesuper": "boolean",
+        "userepl": "boolean",
+        "usebypassrls": "boolean",
+        "passwd": "text",
+        "valuntil": "timestamp with time zone",
+        "useconfig": "text[]"
+      }
+    },
+    "pg_catalog.pg_shdepend": {
+      "kind": "TABLE",
+      "columns": {
+        "dbid": "oid",
+        "classid": "oid",
+        "objid": "oid",
+        "objsubid": "integer",
+        "refclassid": "oid",
+        "refobjid": "oid",
+        "deptype": "\"char\""
+      }
+    },
+    "pg_catalog.pg_shdescription": {
+      "kind": "TABLE",
+      "columns": {
+        "objoid": "oid",
+        "classoid": "oid",
+        "description": "text"
+      }
+    },
+    "pg_catalog.pg_shmem_allocations": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "off": "bigint",
+        "size": "bigint",
+        "allocated_size": "bigint"
+      }
+    },
+    "pg_catalog.pg_shmem_allocations_numa": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "numa_node": "integer",
+        "size": "bigint"
+      }
+    },
+    "pg_catalog.pg_shseclabel": {
+      "kind": "TABLE",
+      "columns": {
+        "objoid": "oid",
+        "classoid": "oid",
+        "provider": "text",
+        "label": "text"
+      }
+    },
+    "pg_catalog.pg_stat_activity": {
+      "kind": "VIEW",
+      "columns": {
+        "datid": "oid",
+        "datname": "name",
+        "pid": "integer",
+        "leader_pid": "integer",
+        "usesysid": "oid",
+        "usename": "name",
+        "application_name": "text",
+        "client_addr": "inet",
+        "client_hostname": "text",
+        "client_port": "integer",
+        "backend_start": "timestamp with time zone",
+        "xact_start": "timestamp with time zone",
+        "query_start": "timestamp with time zone",
+        "state_change": "timestamp with time zone",
+        "wait_event_type": "text",
+        "wait_event": "text",
+        "state": "text",
+        "backend_xid": "xid",
+        "backend_xmin": "xid",
+        "query_id": "bigint",
+        "query": "text",
+        "backend_type": "text"
+      }
+    },
+    "pg_catalog.pg_stat_all_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "indexrelid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "indexrelname": "name",
+        "idx_scan": "bigint",
+        "last_idx_scan": "timestamp with time zone",
+        "idx_tup_read": "bigint",
+        "idx_tup_fetch": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_all_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "seq_scan": "bigint",
+        "last_seq_scan": "timestamp with time zone",
+        "seq_tup_read": "bigint",
+        "idx_scan": "bigint",
+        "last_idx_scan": "timestamp with time zone",
+        "idx_tup_fetch": "bigint",
+        "n_tup_ins": "bigint",
+        "n_tup_upd": "bigint",
+        "n_tup_del": "bigint",
+        "n_tup_hot_upd": "bigint",
+        "n_tup_newpage_upd": "bigint",
+        "n_live_tup": "bigint",
+        "n_dead_tup": "bigint",
+        "n_mod_since_analyze": "bigint",
+        "n_ins_since_vacuum": "bigint",
+        "last_vacuum": "timestamp with time zone",
+        "last_autovacuum": "timestamp with time zone",
+        "last_analyze": "timestamp with time zone",
+        "last_autoanalyze": "timestamp with time zone",
+        "vacuum_count": "bigint",
+        "autovacuum_count": "bigint",
+        "analyze_count": "bigint",
+        "autoanalyze_count": "bigint",
+        "total_vacuum_time": "double precision",
+        "total_autovacuum_time": "double precision",
+        "total_analyze_time": "double precision",
+        "total_autoanalyze_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_archiver": {
+      "kind": "VIEW",
+      "columns": {
+        "archived_count": "bigint",
+        "last_archived_wal": "text",
+        "last_archived_time": "timestamp with time zone",
+        "failed_count": "bigint",
+        "last_failed_wal": "text",
+        "last_failed_time": "timestamp with time zone",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_bgwriter": {
+      "kind": "VIEW",
+      "columns": {
+        "buffers_clean": "bigint",
+        "maxwritten_clean": "bigint",
+        "buffers_alloc": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_checkpointer": {
+      "kind": "VIEW",
+      "columns": {
+        "num_timed": "bigint",
+        "num_requested": "bigint",
+        "num_done": "bigint",
+        "restartpoints_timed": "bigint",
+        "restartpoints_req": "bigint",
+        "restartpoints_done": "bigint",
+        "write_time": "double precision",
+        "sync_time": "double precision",
+        "buffers_written": "bigint",
+        "slru_written": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_database": {
+      "kind": "VIEW",
+      "columns": {
+        "datid": "oid",
+        "datname": "name",
+        "numbackends": "integer",
+        "xact_commit": "bigint",
+        "xact_rollback": "bigint",
+        "blks_read": "bigint",
+        "blks_hit": "bigint",
+        "tup_returned": "bigint",
+        "tup_fetched": "bigint",
+        "tup_inserted": "bigint",
+        "tup_updated": "bigint",
+        "tup_deleted": "bigint",
+        "conflicts": "bigint",
+        "temp_files": "bigint",
+        "temp_bytes": "bigint",
+        "deadlocks": "bigint",
+        "checksum_failures": "bigint",
+        "checksum_last_failure": "timestamp with time zone",
+        "blk_read_time": "double precision",
+        "blk_write_time": "double precision",
+        "session_time": "double precision",
+        "active_time": "double precision",
+        "idle_in_transaction_time": "double precision",
+        "sessions": "bigint",
+        "sessions_abandoned": "bigint",
+        "sessions_fatal": "bigint",
+        "sessions_killed": "bigint",
+        "parallel_workers_to_launch": "bigint",
+        "parallel_workers_launched": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_database_conflicts": {
+      "kind": "VIEW",
+      "columns": {
+        "datid": "oid",
+        "datname": "name",
+        "confl_tablespace": "bigint",
+        "confl_lock": "bigint",
+        "confl_snapshot": "bigint",
+        "confl_bufferpin": "bigint",
+        "confl_deadlock": "bigint",
+        "confl_active_logicalslot": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_gssapi": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "gss_authenticated": "boolean",
+        "principal": "text",
+        "encrypted": "boolean",
+        "credentials_delegated": "boolean"
+      }
+    },
+    "pg_catalog.pg_stat_io": {
+      "kind": "VIEW",
+      "columns": {
+        "backend_type": "text",
+        "object": "text",
+        "context": "text",
+        "reads": "bigint",
+        "read_bytes": "numeric",
+        "read_time": "double precision",
+        "writes": "bigint",
+        "write_bytes": "numeric",
+        "write_time": "double precision",
+        "writebacks": "bigint",
+        "writeback_time": "double precision",
+        "extends": "bigint",
+        "extend_bytes": "numeric",
+        "extend_time": "double precision",
+        "hits": "bigint",
+        "evictions": "bigint",
+        "reuses": "bigint",
+        "fsyncs": "bigint",
+        "fsync_time": "double precision",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_progress_analyze": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "datid": "oid",
+        "datname": "name",
+        "relid": "oid",
+        "phase": "text",
+        "sample_blks_total": "bigint",
+        "sample_blks_scanned": "bigint",
+        "ext_stats_total": "bigint",
+        "ext_stats_computed": "bigint",
+        "child_tables_total": "bigint",
+        "child_tables_done": "bigint",
+        "current_child_table_relid": "oid",
+        "delay_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_progress_basebackup": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "phase": "text",
+        "backup_total": "bigint",
+        "backup_streamed": "bigint",
+        "tablespaces_total": "bigint",
+        "tablespaces_streamed": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_progress_cluster": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "datid": "oid",
+        "datname": "name",
+        "relid": "oid",
+        "command": "text",
+        "phase": "text",
+        "cluster_index_relid": "oid",
+        "heap_tuples_scanned": "bigint",
+        "heap_tuples_written": "bigint",
+        "heap_blks_total": "bigint",
+        "heap_blks_scanned": "bigint",
+        "index_rebuild_count": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_progress_copy": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "datid": "oid",
+        "datname": "name",
+        "relid": "oid",
+        "command": "text",
+        "type": "text",
+        "bytes_processed": "bigint",
+        "bytes_total": "bigint",
+        "tuples_processed": "bigint",
+        "tuples_excluded": "bigint",
+        "tuples_skipped": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_progress_create_index": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "datid": "oid",
+        "datname": "name",
+        "relid": "oid",
+        "index_relid": "oid",
+        "command": "text",
+        "phase": "text",
+        "lockers_total": "bigint",
+        "lockers_done": "bigint",
+        "current_locker_pid": "bigint",
+        "blocks_total": "bigint",
+        "blocks_done": "bigint",
+        "tuples_total": "bigint",
+        "tuples_done": "bigint",
+        "partitions_total": "bigint",
+        "partitions_done": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_progress_vacuum": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "datid": "oid",
+        "datname": "name",
+        "relid": "oid",
+        "phase": "text",
+        "heap_blks_total": "bigint",
+        "heap_blks_scanned": "bigint",
+        "heap_blks_vacuumed": "bigint",
+        "index_vacuum_count": "bigint",
+        "max_dead_tuple_bytes": "bigint",
+        "dead_tuple_bytes": "bigint",
+        "num_dead_item_ids": "bigint",
+        "indexes_total": "bigint",
+        "indexes_processed": "bigint",
+        "delay_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_recovery_prefetch": {
+      "kind": "VIEW",
+      "columns": {
+        "stats_reset": "timestamp with time zone",
+        "prefetch": "bigint",
+        "hit": "bigint",
+        "skip_init": "bigint",
+        "skip_new": "bigint",
+        "skip_fpw": "bigint",
+        "skip_rep": "bigint",
+        "wal_distance": "integer",
+        "block_distance": "integer",
+        "io_depth": "integer"
+      }
+    },
+    "pg_catalog.pg_stat_replication": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "usesysid": "oid",
+        "usename": "name",
+        "application_name": "text",
+        "client_addr": "inet",
+        "client_hostname": "text",
+        "client_port": "integer",
+        "backend_start": "timestamp with time zone",
+        "backend_xmin": "xid",
+        "state": "text",
+        "sent_lsn": "pg_lsn",
+        "write_lsn": "pg_lsn",
+        "flush_lsn": "pg_lsn",
+        "replay_lsn": "pg_lsn",
+        "write_lag": "interval",
+        "flush_lag": "interval",
+        "replay_lag": "interval",
+        "sync_priority": "integer",
+        "sync_state": "text",
+        "reply_time": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_replication_slots": {
+      "kind": "VIEW",
+      "columns": {
+        "slot_name": "text",
+        "spill_txns": "bigint",
+        "spill_count": "bigint",
+        "spill_bytes": "bigint",
+        "stream_txns": "bigint",
+        "stream_count": "bigint",
+        "stream_bytes": "bigint",
+        "total_txns": "bigint",
+        "total_bytes": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_slru": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "blks_zeroed": "bigint",
+        "blks_hit": "bigint",
+        "blks_read": "bigint",
+        "blks_written": "bigint",
+        "blks_exists": "bigint",
+        "flushes": "bigint",
+        "truncates": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_ssl": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "ssl": "boolean",
+        "version": "text",
+        "cipher": "text",
+        "bits": "integer",
+        "client_dn": "text",
+        "client_serial": "numeric",
+        "issuer_dn": "text"
+      }
+    },
+    "pg_catalog.pg_stat_subscription": {
+      "kind": "VIEW",
+      "columns": {
+        "subid": "oid",
+        "subname": "name",
+        "worker_type": "text",
+        "pid": "integer",
+        "leader_pid": "integer",
+        "relid": "oid",
+        "received_lsn": "pg_lsn",
+        "last_msg_send_time": "timestamp with time zone",
+        "last_msg_receipt_time": "timestamp with time zone",
+        "latest_end_lsn": "pg_lsn",
+        "latest_end_time": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_subscription_stats": {
+      "kind": "VIEW",
+      "columns": {
+        "subid": "oid",
+        "subname": "name",
+        "apply_error_count": "bigint",
+        "sync_error_count": "bigint",
+        "confl_insert_exists": "bigint",
+        "confl_update_origin_differs": "bigint",
+        "confl_update_exists": "bigint",
+        "confl_update_missing": "bigint",
+        "confl_delete_origin_differs": "bigint",
+        "confl_delete_missing": "bigint",
+        "confl_multiple_unique_conflicts": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_sys_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "indexrelid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "indexrelname": "name",
+        "idx_scan": "bigint",
+        "last_idx_scan": "timestamp with time zone",
+        "idx_tup_read": "bigint",
+        "idx_tup_fetch": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_sys_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "seq_scan": "bigint",
+        "last_seq_scan": "timestamp with time zone",
+        "seq_tup_read": "bigint",
+        "idx_scan": "bigint",
+        "last_idx_scan": "timestamp with time zone",
+        "idx_tup_fetch": "bigint",
+        "n_tup_ins": "bigint",
+        "n_tup_upd": "bigint",
+        "n_tup_del": "bigint",
+        "n_tup_hot_upd": "bigint",
+        "n_tup_newpage_upd": "bigint",
+        "n_live_tup": "bigint",
+        "n_dead_tup": "bigint",
+        "n_mod_since_analyze": "bigint",
+        "n_ins_since_vacuum": "bigint",
+        "last_vacuum": "timestamp with time zone",
+        "last_autovacuum": "timestamp with time zone",
+        "last_analyze": "timestamp with time zone",
+        "last_autoanalyze": "timestamp with time zone",
+        "vacuum_count": "bigint",
+        "autovacuum_count": "bigint",
+        "analyze_count": "bigint",
+        "autoanalyze_count": "bigint",
+        "total_vacuum_time": "double precision",
+        "total_autovacuum_time": "double precision",
+        "total_analyze_time": "double precision",
+        "total_autoanalyze_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_user_functions": {
+      "kind": "VIEW",
+      "columns": {
+        "funcid": "oid",
+        "schemaname": "name",
+        "funcname": "name",
+        "calls": "bigint",
+        "total_time": "double precision",
+        "self_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_user_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "indexrelid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "indexrelname": "name",
+        "idx_scan": "bigint",
+        "last_idx_scan": "timestamp with time zone",
+        "idx_tup_read": "bigint",
+        "idx_tup_fetch": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_user_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "seq_scan": "bigint",
+        "last_seq_scan": "timestamp with time zone",
+        "seq_tup_read": "bigint",
+        "idx_scan": "bigint",
+        "last_idx_scan": "timestamp with time zone",
+        "idx_tup_fetch": "bigint",
+        "n_tup_ins": "bigint",
+        "n_tup_upd": "bigint",
+        "n_tup_del": "bigint",
+        "n_tup_hot_upd": "bigint",
+        "n_tup_newpage_upd": "bigint",
+        "n_live_tup": "bigint",
+        "n_dead_tup": "bigint",
+        "n_mod_since_analyze": "bigint",
+        "n_ins_since_vacuum": "bigint",
+        "last_vacuum": "timestamp with time zone",
+        "last_autovacuum": "timestamp with time zone",
+        "last_analyze": "timestamp with time zone",
+        "last_autoanalyze": "timestamp with time zone",
+        "vacuum_count": "bigint",
+        "autovacuum_count": "bigint",
+        "analyze_count": "bigint",
+        "autoanalyze_count": "bigint",
+        "total_vacuum_time": "double precision",
+        "total_autovacuum_time": "double precision",
+        "total_analyze_time": "double precision",
+        "total_autoanalyze_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_wal": {
+      "kind": "VIEW",
+      "columns": {
+        "wal_records": "bigint",
+        "wal_fpi": "bigint",
+        "wal_bytes": "numeric",
+        "wal_buffers_full": "bigint",
+        "stats_reset": "timestamp with time zone"
+      }
+    },
+    "pg_catalog.pg_stat_wal_receiver": {
+      "kind": "VIEW",
+      "columns": {
+        "pid": "integer",
+        "status": "text",
+        "receive_start_lsn": "pg_lsn",
+        "receive_start_tli": "integer",
+        "written_lsn": "pg_lsn",
+        "flushed_lsn": "pg_lsn",
+        "received_tli": "integer",
+        "last_msg_send_time": "timestamp with time zone",
+        "last_msg_receipt_time": "timestamp with time zone",
+        "latest_end_lsn": "pg_lsn",
+        "latest_end_time": "timestamp with time zone",
+        "slot_name": "text",
+        "sender_host": "text",
+        "sender_port": "integer",
+        "conninfo": "text"
+      }
+    },
+    "pg_catalog.pg_stat_xact_all_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "seq_scan": "bigint",
+        "seq_tup_read": "bigint",
+        "idx_scan": "bigint",
+        "idx_tup_fetch": "bigint",
+        "n_tup_ins": "bigint",
+        "n_tup_upd": "bigint",
+        "n_tup_del": "bigint",
+        "n_tup_hot_upd": "bigint",
+        "n_tup_newpage_upd": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_xact_sys_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "seq_scan": "bigint",
+        "seq_tup_read": "bigint",
+        "idx_scan": "bigint",
+        "idx_tup_fetch": "bigint",
+        "n_tup_ins": "bigint",
+        "n_tup_upd": "bigint",
+        "n_tup_del": "bigint",
+        "n_tup_hot_upd": "bigint",
+        "n_tup_newpage_upd": "bigint"
+      }
+    },
+    "pg_catalog.pg_stat_xact_user_functions": {
+      "kind": "VIEW",
+      "columns": {
+        "funcid": "oid",
+        "schemaname": "name",
+        "funcname": "name",
+        "calls": "bigint",
+        "total_time": "double precision",
+        "self_time": "double precision"
+      }
+    },
+    "pg_catalog.pg_stat_xact_user_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "seq_scan": "bigint",
+        "seq_tup_read": "bigint",
+        "idx_scan": "bigint",
+        "idx_tup_fetch": "bigint",
+        "n_tup_ins": "bigint",
+        "n_tup_upd": "bigint",
+        "n_tup_del": "bigint",
+        "n_tup_hot_upd": "bigint",
+        "n_tup_newpage_upd": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_all_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "indexrelid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "indexrelname": "name",
+        "idx_blks_read": "bigint",
+        "idx_blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_all_sequences": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "blks_read": "bigint",
+        "blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_all_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "heap_blks_read": "bigint",
+        "heap_blks_hit": "bigint",
+        "idx_blks_read": "bigint",
+        "idx_blks_hit": "bigint",
+        "toast_blks_read": "bigint",
+        "toast_blks_hit": "bigint",
+        "tidx_blks_read": "bigint",
+        "tidx_blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_sys_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "indexrelid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "indexrelname": "name",
+        "idx_blks_read": "bigint",
+        "idx_blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_sys_sequences": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "blks_read": "bigint",
+        "blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_sys_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "heap_blks_read": "bigint",
+        "heap_blks_hit": "bigint",
+        "idx_blks_read": "bigint",
+        "idx_blks_hit": "bigint",
+        "toast_blks_read": "bigint",
+        "toast_blks_hit": "bigint",
+        "tidx_blks_read": "bigint",
+        "tidx_blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_user_indexes": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "indexrelid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "indexrelname": "name",
+        "idx_blks_read": "bigint",
+        "idx_blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_user_sequences": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "blks_read": "bigint",
+        "blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statio_user_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "relid": "oid",
+        "schemaname": "name",
+        "relname": "name",
+        "heap_blks_read": "bigint",
+        "heap_blks_hit": "bigint",
+        "idx_blks_read": "bigint",
+        "idx_blks_hit": "bigint",
+        "toast_blks_read": "bigint",
+        "toast_blks_hit": "bigint",
+        "tidx_blks_read": "bigint",
+        "tidx_blks_hit": "bigint"
+      }
+    },
+    "pg_catalog.pg_statistic": {
+      "kind": "TABLE",
+      "columns": {
+        "starelid": "oid",
+        "staattnum": "smallint",
+        "stainherit": "boolean",
+        "stanullfrac": "real",
+        "stawidth": "integer",
+        "stadistinct": "real",
+        "stakind1": "smallint",
+        "stakind2": "smallint",
+        "stakind3": "smallint",
+        "stakind4": "smallint",
+        "stakind5": "smallint",
+        "staop1": "oid",
+        "staop2": "oid",
+        "staop3": "oid",
+        "staop4": "oid",
+        "staop5": "oid",
+        "stacoll1": "oid",
+        "stacoll2": "oid",
+        "stacoll3": "oid",
+        "stacoll4": "oid",
+        "stacoll5": "oid",
+        "stanumbers1": "real[]",
+        "stanumbers2": "real[]",
+        "stanumbers3": "real[]",
+        "stanumbers4": "real[]",
+        "stanumbers5": "real[]",
+        "stavalues1": "anyarray",
+        "stavalues2": "anyarray",
+        "stavalues3": "anyarray",
+        "stavalues4": "anyarray",
+        "stavalues5": "anyarray"
+      }
+    },
+    "pg_catalog.pg_statistic_ext": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "stxrelid": "oid",
+        "stxname": "name",
+        "stxnamespace": "oid",
+        "stxowner": "oid",
+        "stxkeys": "int2vector",
+        "stxstattarget": "smallint",
+        "stxkind": "\"char\"[]",
+        "stxexprs": "pg_node_tree"
+      }
+    },
+    "pg_catalog.pg_statistic_ext_data": {
+      "kind": "TABLE",
+      "columns": {
+        "stxoid": "oid",
+        "stxdinherit": "boolean",
+        "stxdndistinct": "pg_ndistinct",
+        "stxddependencies": "pg_dependencies",
+        "stxdmcv": "pg_mcv_list",
+        "stxdexpr": "pg_statistic[]"
+      }
+    },
+    "pg_catalog.pg_stats": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "attname": "name",
+        "inherited": "boolean",
+        "null_frac": "real",
+        "avg_width": "integer",
+        "n_distinct": "real",
+        "most_common_vals": "anyarray",
+        "most_common_freqs": "real[]",
+        "histogram_bounds": "anyarray",
+        "correlation": "real",
+        "most_common_elems": "anyarray",
+        "most_common_elem_freqs": "real[]",
+        "elem_count_histogram": "real[]",
+        "range_length_histogram": "anyarray",
+        "range_empty_frac": "real",
+        "range_bounds_histogram": "anyarray"
+      }
+    },
+    "pg_catalog.pg_stats_ext": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "statistics_schemaname": "name",
+        "statistics_name": "name",
+        "statistics_owner": "name",
+        "attnames": "name[]",
+        "exprs": "text[]",
+        "kinds": "\"char\"[]",
+        "inherited": "boolean",
+        "n_distinct": "pg_ndistinct",
+        "dependencies": "pg_dependencies",
+        "most_common_vals": "text[]",
+        "most_common_val_nulls": "boolean[]",
+        "most_common_freqs": "double precision[]",
+        "most_common_base_freqs": "double precision[]"
+      }
+    },
+    "pg_catalog.pg_stats_ext_exprs": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "statistics_schemaname": "name",
+        "statistics_name": "name",
+        "statistics_owner": "name",
+        "expr": "text",
+        "inherited": "boolean",
+        "null_frac": "real",
+        "avg_width": "integer",
+        "n_distinct": "real",
+        "most_common_vals": "anyarray",
+        "most_common_freqs": "real[]",
+        "histogram_bounds": "anyarray",
+        "correlation": "real",
+        "most_common_elems": "anyarray",
+        "most_common_elem_freqs": "real[]",
+        "elem_count_histogram": "real[]"
+      }
+    },
+    "pg_catalog.pg_subscription": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "subdbid": "oid",
+        "subskiplsn": "pg_lsn",
+        "subname": "name",
+        "subowner": "oid",
+        "subenabled": "boolean",
+        "subbinary": "boolean",
+        "substream": "\"char\"",
+        "subtwophasestate": "\"char\"",
+        "subdisableonerr": "boolean",
+        "subpasswordrequired": "boolean",
+        "subrunasowner": "boolean",
+        "subfailover": "boolean",
+        "subconninfo": "text",
+        "subslotname": "name",
+        "subsynccommit": "text",
+        "subpublications": "text[]",
+        "suborigin": "text"
+      }
+    },
+    "pg_catalog.pg_subscription_rel": {
+      "kind": "TABLE",
+      "columns": {
+        "srsubid": "oid",
+        "srrelid": "oid",
+        "srsubstate": "\"char\"",
+        "srsublsn": "pg_lsn"
+      }
+    },
+    "pg_catalog.pg_tables": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "tablename": "name",
+        "tableowner": "name",
+        "tablespace": "name",
+        "hasindexes": "boolean",
+        "hasrules": "boolean",
+        "hastriggers": "boolean",
+        "rowsecurity": "boolean"
+      }
+    },
+    "pg_catalog.pg_tablespace": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "spcname": "name",
+        "spcowner": "oid",
+        "spcacl": "aclitem[]",
+        "spcoptions": "text[]"
+      }
+    },
+    "pg_catalog.pg_timezone_abbrevs": {
+      "kind": "VIEW",
+      "columns": {
+        "abbrev": "text",
+        "utc_offset": "interval",
+        "is_dst": "boolean"
+      }
+    },
+    "pg_catalog.pg_timezone_names": {
+      "kind": "VIEW",
+      "columns": {
+        "name": "text",
+        "abbrev": "text",
+        "utc_offset": "interval",
+        "is_dst": "boolean"
+      }
+    },
+    "pg_catalog.pg_transform": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "trftype": "oid",
+        "trflang": "oid",
+        "trffromsql": "regproc",
+        "trftosql": "regproc"
+      }
+    },
+    "pg_catalog.pg_trigger": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "tgrelid": "oid",
+        "tgparentid": "oid",
+        "tgname": "name",
+        "tgfoid": "oid",
+        "tgtype": "smallint",
+        "tgenabled": "\"char\"",
+        "tgisinternal": "boolean",
+        "tgconstrrelid": "oid",
+        "tgconstrindid": "oid",
+        "tgconstraint": "oid",
+        "tgdeferrable": "boolean",
+        "tginitdeferred": "boolean",
+        "tgnargs": "smallint",
+        "tgattr": "int2vector",
+        "tgargs": "bytea",
+        "tgqual": "pg_node_tree",
+        "tgoldtable": "name",
+        "tgnewtable": "name"
+      }
+    },
+    "pg_catalog.pg_ts_config": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "cfgname": "name",
+        "cfgnamespace": "oid",
+        "cfgowner": "oid",
+        "cfgparser": "oid"
+      }
+    },
+    "pg_catalog.pg_ts_config_map": {
+      "kind": "TABLE",
+      "columns": {
+        "mapcfg": "oid",
+        "maptokentype": "integer",
+        "mapseqno": "integer",
+        "mapdict": "oid"
+      }
+    },
+    "pg_catalog.pg_ts_dict": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "dictname": "name",
+        "dictnamespace": "oid",
+        "dictowner": "oid",
+        "dicttemplate": "oid",
+        "dictinitoption": "text"
+      }
+    },
+    "pg_catalog.pg_ts_parser": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "prsname": "name",
+        "prsnamespace": "oid",
+        "prsstart": "regproc",
+        "prstoken": "regproc",
+        "prsend": "regproc",
+        "prsheadline": "regproc",
+        "prslextype": "regproc"
+      }
+    },
+    "pg_catalog.pg_ts_template": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "tmplname": "name",
+        "tmplnamespace": "oid",
+        "tmplinit": "regproc",
+        "tmpllexize": "regproc"
+      }
+    },
+    "pg_catalog.pg_type": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "typname": "name",
+        "typnamespace": "oid",
+        "typowner": "oid",
+        "typlen": "smallint",
+        "typbyval": "boolean",
+        "typtype": "\"char\"",
+        "typcategory": "\"char\"",
+        "typispreferred": "boolean",
+        "typisdefined": "boolean",
+        "typdelim": "\"char\"",
+        "typrelid": "oid",
+        "typsubscript": "regproc",
+        "typelem": "oid",
+        "typarray": "oid",
+        "typinput": "regproc",
+        "typoutput": "regproc",
+        "typreceive": "regproc",
+        "typsend": "regproc",
+        "typmodin": "regproc",
+        "typmodout": "regproc",
+        "typanalyze": "regproc",
+        "typalign": "\"char\"",
+        "typstorage": "\"char\"",
+        "typnotnull": "boolean",
+        "typbasetype": "oid",
+        "typtypmod": "integer",
+        "typndims": "integer",
+        "typcollation": "oid",
+        "typdefaultbin": "pg_node_tree",
+        "typdefault": "text",
+        "typacl": "aclitem[]"
+      }
+    },
+    "pg_catalog.pg_user": {
+      "kind": "VIEW",
+      "columns": {
+        "usename": "name",
+        "usesysid": "oid",
+        "usecreatedb": "boolean",
+        "usesuper": "boolean",
+        "userepl": "boolean",
+        "usebypassrls": "boolean",
+        "passwd": "text",
+        "valuntil": "timestamp with time zone",
+        "useconfig": "text[]"
+      }
+    },
+    "pg_catalog.pg_user_mapping": {
+      "kind": "TABLE",
+      "columns": {
+        "oid": "oid",
+        "umuser": "oid",
+        "umserver": "oid",
+        "umoptions": "text[]"
+      }
+    },
+    "pg_catalog.pg_user_mappings": {
+      "kind": "VIEW",
+      "columns": {
+        "umid": "oid",
+        "srvid": "oid",
+        "srvname": "name",
+        "umuser": "oid",
+        "usename": "name",
+        "umoptions": "text[]"
+      }
+    },
+    "pg_catalog.pg_views": {
+      "kind": "VIEW",
+      "columns": {
+        "schemaname": "name",
+        "viewname": "name",
+        "viewowner": "name",
+        "definition": "text"
+      }
+    },
+    "pg_catalog.pg_wait_events": {
+      "kind": "VIEW",
+      "columns": {
+        "type": "text",
+        "name": "text",
+        "description": "text"
+      }
+    }
+  }
+}
