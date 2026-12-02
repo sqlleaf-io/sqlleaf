@@ -5,7 +5,6 @@ import pytest
 from sqlglot import exp
 
 from sqlleaf import mappings
-from sqlleaf.processors.collector.collector import SystemObjectLoader
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -222,8 +221,8 @@ def test__system_function_ts_token_type(holder):
     )
 
 
-def test__system_objects_lazy_load_unknown_table():
-    om = mappings.ObjectMapping(dialect=DIALECT, object_loader=SystemObjectLoader(DIALECT))
+def test__system_objects_unknown_table():
+    om = mappings.ObjectMapping(dialect=DIALECT)
 
     assert om.lookup_table_query(exp.to_table("pg_catalog.not_a_table"), raise_on_missing=False) is None
     assert om.find(exp.to_table("pg_catalog.not_a_table"), raise_on_missing=False) is None

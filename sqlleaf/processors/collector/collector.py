@@ -9,7 +9,6 @@ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from sqlleaf import exception, mappings, typing, util
 from sqlleaf.dialects.base import DialectConfig
-from sqlleaf.dialects.loader import get_object_ddl, get_schema_ddl
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
 from sqlleaf.processors.collector.classify import (
@@ -101,11 +100,15 @@ def process_statement(
     if parent_holder:
         parent_holder.add_downstream_holder(holder)
 
+    # This is a key point. There are two execution paths:
+    # - Top-down. The parent is transformed first, and then its children are collected and transformed.
+    # - Bottom-up. The children are collected and transformed, and then the parent is transformed.
     if isinstance(query, IMMEDIATE_TRANSFORM):
-        # Immediately transform queries inside a dynamic SQL block so that subsequent statements can used their values
+        # Immediately transform queries so that subsequent statements can use their values
         transformer.transform_query(holder)
         _collect_sequential_children(holder.transformed, holder, dialect, object_mapping)
     else:
+        # Collect all children before transformations (e.g. to inline UDF calls)
         _resolve_call_sites(query, holder, dialect, object_mapping)
         _collect_structural_children(query, holder, dialect, object_mapping)
         for child_holder in holder.get_all_holders():
@@ -361,10 +364,12 @@ def _collect_output_into_children(
         OUTPUT inserted.name INTO audit_log (name)
         SELECT name FROM source;
 
-    has a child query that is transformed into:
-
+    has two queries:
+        INSERT INTO target (name)
+        SELECT name FROM source;
+    and
         INSERT INTO audit_log (name)
-        SELECT target.name AS name FROM target;
+        SELECT name FROM target;
     """
     statement = query.statement
     if query.dialect != "tsql" or not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
@@ -858,74 +863,3 @@ def _split_combined_statements(parsed: t.Sequence[exp.Expr | None]) -> t.Sequenc
     return new_parsed
 
 
-class SystemObjectLoader:
-    """
-    Looks up and registers system objects from their DDL that sits on disk.
-    This is performed lazily per object to avoid parsing overhead at startup.
-    """
-
-    def __init__(self, dialect: str) -> None:
-        self.dialect = dialect
-        # Track visited objects to prevent recursion
-        self.attempted_tables: set[tuple[str, str]] = set()
-        self.attempted_schemas: set[str] = set()
-
-    def __call__(self, object_mapping: mappings.ObjectMapping, obj: exp.Table, kind: str = "table") -> None:
-        if kind == "schema":
-            self._load_schema(object_mapping, obj.name)
-        else:
-            self._load_table(object_mapping, obj)
-
-    def _load_table(self, object_mapping: mappings.ObjectMapping, table: exp.Table) -> None:
-        """
-        Load a system table/view or a metadata table.
-        """
-        if not table.db:
-            return
-
-        key = (table.db.lower(), table.name.lower())
-        if key in self.attempted_tables:
-            return
-        self.attempted_tables.add(key)
-
-        if ddl := get_object_ddl(table.db, table.name, self.dialect):
-            collect_queries(text=ddl, dialect=self.dialect, object_mapping=object_mapping)
-        else:
-            self._load_metadata_table(object_mapping, table)
-
-    def _load_metadata_table(self, object_mapping: mappings.ObjectMapping, table: exp.Table) -> None:
-        """
-        Creates and registers a metadata table (e.g. 'my_table$files'), only if its base table is an Iceberg table.
-        """
-        config = DialectConfig(self.dialect)
-        field = config.get_metadata_field(table.name)
-        if field is None:
-            return
-
-        base_table = exp.table_(table=table.name[: -len(field)], db=table.db, catalog=table.catalog)
-        base_query = object_mapping.lookup_table_query(base_table, raise_on_missing=False)
-        if not base_query or base_query.table_format != typing.TableFormat.ICEBERG:
-            return
-
-        schema = exp.Schema(this=table.copy(), expressions=config.get_metadata_field_column_defs(field))
-        create = exp.Create(this=schema, kind="TABLE")
-        query = TableQuery(
-            expr=create, dialect=self.dialect, object_mapping=object_mapping, statement_index=0, metadata_field=field
-        )
-        query.set_column_defs()
-        object_mapping.add_query(
-            query=query,
-            column_mapping=query.get_column_names_with_types(include_system=True),
-        )
-        query.refresh_source_and_target_info()
-
-    def _load_schema(self, object_mapping: mappings.ObjectMapping, schema: str) -> None:
-        """
-        Load a system schema.
-        """
-        if schema.lower() in self.attempted_schemas:
-            return
-        self.attempted_schemas.add(schema.lower())
-
-        if ddl := get_schema_ddl(schema, self.dialect):
-            collect_queries(text=ddl, dialect=self.dialect, object_mapping=object_mapping)

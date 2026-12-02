@@ -1,0 +1,7 @@
+{
+  "schemas": [
+    "information_schema",
+    "sys"
+  ],
+  "objects": {}
+}

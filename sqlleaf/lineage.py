@@ -342,9 +342,7 @@ class Lineage:
 
     def init_object_mapping(self, dialect: str) -> None:
         if not self.object_mapping:
-            self.object_mapping = mappings.ObjectMapping(
-                dialect=dialect, object_loader=collector.SystemObjectLoader(dialect)
-            )
+            self.object_mapping = mappings.ObjectMapping(dialect=dialect)
 
 
 def new_graph() -> MultiDiGraph:

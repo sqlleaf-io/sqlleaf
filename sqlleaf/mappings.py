@@ -4,7 +4,7 @@ import logging
 import typing as t
 from dataclasses import dataclass, field
 
-from sqlglot import MappingSchema, exp
+from sqlglot import MappingSchema, exp, parse_one
 from sqlglot.dialects.dialect import DialectType
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.schema import nested_set
@@ -12,6 +12,7 @@ from sqlglot.trie import new_trie
 
 from sqlleaf import exception, util
 from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.loader import get_system_objects
 from sqlleaf.models.query import (
     CallQuery,
     CTASQuery,
@@ -31,6 +32,7 @@ from sqlleaf.models.query import (
     ViewQuery,
 )
 from sqlleaf.path import NodeIndex
+from sqlleaf.typing import TableFormat
 
 ColumnMapping = dict | str | list
 
@@ -186,16 +188,13 @@ class ObjectMapping(MappingSchema):
     like qualification and simplification).
     """
 
-    def __init__(
-        self,
-        dialect: str,
-        object_loader: t.Callable[[ObjectMapping, exp.Table, str], None] | None = None,
-    ):
+    def __init__(self, dialect: str):
         super().__init__(
             dialect=dialect, normalize=False
         )  # Set `normalize=False` to prevent an unnecessary second parse.
         self.kind_mapping: dict[str, dict] = {}
         self.kind_mapping_trie: dict = {}
+        self.dialect_name: str = dialect
         self.dialect_config = DialectConfig(dialect)
         # The catalog that user objects belong to, the schema that unqualified user objects are created in, and the schema holding system objects
         self.current_catalog: str = self.dialect_config.DEFAULT_CATALOG
@@ -203,11 +202,12 @@ class ObjectMapping(MappingSchema):
         self.current_system_schema: str = self.dialect_config.DEFAULT_SYSTEM_SCHEMA
         self.temporary_catalog: str = self.dialect_config.DEFAULT_TEMPORARY_CATALOG
         self.temporary_schema: str = self.dialect_config.DEFAULT_TEMPORARY_SCHEMA
-        # Load system objects lazily from disk
-        self.system_object_loader = object_loader
+        # The kind ('TABLE' or 'VIEW') of each system object, keyed by its (schema, name)
+        self.system_objects: dict[tuple[str, str], str] = {}
         self.variables = Variables()
         # Nodes that have been added to the graph, indexed by class
         self.node_index = NodeIndex()
+        self._load_system_objects()
 
     def get_current_schema(self, statement: exp.Expr) -> str:
         """
@@ -343,9 +343,75 @@ class ObjectMapping(MappingSchema):
             match_depth=match_depth,
         )
 
-    def handle_missing_object(self, obj: exp.Table, kind: str = "table") -> None:
-        if self.system_object_loader is not None:
-            self.system_object_loader(self, obj, kind)  # SystemObjectLoader
+    def _load_system_objects(self) -> None:
+        """
+        Register every system table, view and schema, so that they can be resolved without reading from disk.
+        """
+        system_objects = get_system_objects(self.dialect_name)
+
+        for schema in system_objects["schemas"]:
+            create = parse_one(f"CREATE SCHEMA {schema}", dialect=self.dialect)
+            self.add_query(SchemaQuery(expr=create, dialect=self.dialect, object_mapping=self, statement_index=0))
+
+        for qualified_name, obj in system_objects["objects"].items():
+            schema, name = qualified_name.split(".")
+            table = exp.table_(name, db=schema)
+            self.system_objects[(schema, name)] = obj["kind"]
+            self._add_columns_for_table(table=table, column_mapping=obj["columns"], dialect=self.dialect)
+
+    def is_system_view(self, table: exp.Table) -> bool:
+        return bool(table.db) and self.system_objects.get((table.db.lower(), table.name.lower())) == "VIEW"
+
+    def _fallback_table_query(self, table: exp.Table) -> TableQuery | None:
+        """
+        Find a table that was not resolved by the object mapping, from the system objects or a metadata table.
+        """
+        if not table.db:
+            return None
+
+        if (table.db.lower(), table.name.lower()) in self.system_objects:
+            return self._materialize_system_table(table)
+        return self._materialize_metadata_table(table)
+
+    def _materialize_system_table(self, table: exp.Table) -> TableQuery | None:
+        """
+        Register a system table or view from its columns in the column mapping.
+        """
+        columns = self.find_columns_for_table(table, raise_on_missing=False, ensure_data_types=True)
+        if not columns:
+            return None
+
+        column_defs = [exp.ColumnDef(this=exp.to_identifier(name), kind=data_type) for name, data_type in columns.items()]
+        create = exp.Create(this=exp.Schema(this=table.copy(), expressions=column_defs), kind="TABLE")
+        query = TableQuery(expr=create, dialect=self.dialect, object_mapping=self, statement_index=0)
+        query.set_column_defs()
+        self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
+        query.refresh_source_and_target_info()
+        return query
+
+    def _materialize_metadata_table(self, table: exp.Table) -> TableQuery | None:
+        """
+        Creates and registers a metadata table (e.g. 'my_table$files'), only if its base table is an Iceberg table.
+        """
+        config = self.dialect_config
+        field = config.get_metadata_field(table.name)
+        if field is None:
+            return None
+
+        base_table = exp.table_(table=table.name[: -len(field)], db=table.db, catalog=table.catalog)
+        base_query = self.lookup_table_query(base_table, raise_on_missing=False)
+        if not base_query or base_query.table_format != TableFormat.ICEBERG:
+            return None
+
+        schema = exp.Schema(this=table.copy(), expressions=config.get_metadata_field_column_defs(field))
+        create = exp.Create(this=schema, kind="TABLE")
+        query = TableQuery(
+            expr=create, dialect=self.dialect, object_mapping=self, statement_index=0, metadata_field=field
+        )
+        query.set_column_defs()
+        self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
+        query.refresh_source_and_target_info()
+        return query
 
     def column_names(
         self,
@@ -355,7 +421,7 @@ class ObjectMapping(MappingSchema):
         normalize: bool | None = None,
     ) -> list[str]:
         if isinstance(table, exp.Table):
-            self.handle_missing_object(table)
+            self.lookup_table_query(table, raise_on_missing=False)
         return super().column_names(table, only_visible=only_visible, dialect=dialect, normalize=normalize)
 
     def find_columns_for_table(
@@ -393,7 +459,12 @@ class ObjectMapping(MappingSchema):
         return self._lookup_query(kind="stage", obj=table, raise_on_missing=raise_on_missing)
 
     def lookup_table_query(self, table: exp.Table, raise_on_missing: bool = True) -> TableQuery | None:
-        return self._lookup_query(kind="table", obj=table, raise_on_missing=raise_on_missing)
+        query = self._lookup_query(kind="table", obj=table, raise_on_missing=False)
+        if query is None:
+            query = self._fallback_table_query(table)
+        if query is None:
+            return self._lookup_query(kind="table", obj=table, raise_on_missing=raise_on_missing)
+        return query
 
     def lookup_trigger_query(self, table: exp.Table, raise_on_missing: bool = True) -> TriggerQuery | None:
         return self._lookup_query(kind="trigger", obj=table, raise_on_missing=raise_on_missing)
@@ -427,9 +498,6 @@ class ObjectMapping(MappingSchema):
         Returns:
             The schema of the target object.
         """
-        if kind in ("table", "schema"):
-            self.handle_missing_object(obj, kind=kind)
-
         if kind not in self.kind_mapping:
             if raise_on_missing:
                 if kind == "prepare":
