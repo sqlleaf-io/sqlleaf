@@ -1,7 +1,7 @@
 import logging
 
 from sqlleaf.models.query import ExecuteDynamicQuery
-from sqlleaf.processors.transformer import base
+from sqlleaf.processors.transformer.query import base
 
 logger = logging.getLogger("sqlleaf")
 

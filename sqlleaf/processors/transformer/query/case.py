@@ -1,5 +1,5 @@
 from sqlleaf.models.query import CaseQuery
-from sqlleaf.processors.transformer import base
+from sqlleaf.processors.transformer.query import base
 from sqlleaf.typing import E
 
 

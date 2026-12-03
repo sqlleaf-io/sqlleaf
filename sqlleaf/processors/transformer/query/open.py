@@ -5,7 +5,7 @@ from sqlglot import exp
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import OpenQuery
 from sqlleaf.processors.substitutor import substitute
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.typing import E
 
 

@@ -3,7 +3,7 @@ from sqlglot import exp
 
 from sqlleaf.models.query import ReplaceQuery
 from sqlleaf.processors.transformer.expressions import normalize_values
-from sqlleaf.processors.transformer.insert import InsertTransformer
+from sqlleaf.processors.transformer.query.insert import InsertTransformer
 
 
 class ReplaceTransformer(InsertTransformer):

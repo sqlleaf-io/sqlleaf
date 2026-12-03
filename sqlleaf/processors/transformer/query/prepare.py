@@ -3,7 +3,7 @@ import logging
 from sqlglot import exp
 
 from sqlleaf.models.query import PrepareQuery
-from sqlleaf.processors.transformer import base
+from sqlleaf.processors.transformer.query import base
 
 logger = logging.getLogger("sqlleaf")
 

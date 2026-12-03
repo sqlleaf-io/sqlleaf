@@ -1,7 +1,7 @@
 import logging
 
 from sqlleaf.models.query import AssignmentQuery
-from sqlleaf.processors.transformer import base
+from sqlleaf.processors.transformer.query import base
 from sqlleaf.typing import E
 
 logger = logging.getLogger("sqlleaf")

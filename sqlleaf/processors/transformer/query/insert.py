@@ -2,7 +2,7 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf.models.query import InsertQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.typing import E
 
 

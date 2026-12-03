@@ -8,7 +8,7 @@ from sqlglot.optimizer.simplify import simplify
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CTASQuery, CallQuery, ExecuteDynamicQuery, ExecuteQuery, FunctionParam, Query, UserDefinedFunctionQuery)
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
 from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
 

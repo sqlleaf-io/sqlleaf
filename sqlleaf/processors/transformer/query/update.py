@@ -6,7 +6,7 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.models.query import UpdateQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.processors.transformer.expressions import normalize_values
 
 
