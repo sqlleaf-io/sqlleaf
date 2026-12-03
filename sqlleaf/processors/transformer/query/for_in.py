@@ -5,7 +5,7 @@ from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import ForInQuery
-from sqlleaf.processors.transformer import base
+from sqlleaf.processors.transformer.query import base
 from sqlleaf.typing import E
 
 logger = logging.getLogger("sqlleaf")

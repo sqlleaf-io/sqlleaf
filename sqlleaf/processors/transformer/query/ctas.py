@@ -5,7 +5,7 @@ CTASTransformer — handles CREATE TABLE AS SELECT (CTAS) statement transformati
 from sqlglot import exp
 
 from sqlleaf.models.query import CTASQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
 class CTASTransformer(BaseQueryTransformer):

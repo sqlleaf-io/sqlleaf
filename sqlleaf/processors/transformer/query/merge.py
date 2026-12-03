@@ -5,7 +5,7 @@ MergeTransformer — handles MERGE statement transformations.
 from sqlglot import exp
 
 from sqlleaf.models.query import MergeQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
 class MergeTransformer(BaseQueryTransformer):

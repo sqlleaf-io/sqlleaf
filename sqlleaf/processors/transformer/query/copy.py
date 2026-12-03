@@ -6,7 +6,7 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.models.query import CopyQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import expression as util
 

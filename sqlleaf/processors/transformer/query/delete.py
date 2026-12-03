@@ -5,7 +5,7 @@ DeleteTransformer — handles DELETE statement transformations.
 from sqlglot import exp
 
 from sqlleaf.models.query import DeleteQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
 class DeleteTransformer(BaseQueryTransformer):

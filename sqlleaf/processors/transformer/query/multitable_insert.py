@@ -5,7 +5,7 @@ MultitableInsertTransformer — handles MultitableInserts statement transformati
 from sqlglot import exp
 
 from sqlleaf.models.query import MultitableInsertQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
 class MultitableInsertTransformer(BaseQueryTransformer):

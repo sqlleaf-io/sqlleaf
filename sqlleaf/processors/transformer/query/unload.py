@@ -5,7 +5,7 @@ UnloadTransformer — handles UNLOAD statement transformations.
 from sqlglot import exp
 
 from sqlleaf.models.query import UnloadQuery
-from sqlleaf.processors.transformer.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
 class UnloadTransformer(BaseQueryTransformer):
