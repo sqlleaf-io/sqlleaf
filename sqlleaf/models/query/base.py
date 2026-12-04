@@ -33,7 +33,6 @@ class Query:
         self.object_mapping = object_mapping
         self.child_queries = []
         self.column_defs: list[exp.ColumnDef] = []
-        self.property = ""
 
         # Remove comments at initialization
         for expr in statement.walk():
@@ -298,6 +297,7 @@ class Query:
         result = {
             "id": self.id,
             "kind": self.kind,
+            "statement": self.statement.sql(dialect=self.dialect),
             "statement_index": self.statement_index,
         }
         return result

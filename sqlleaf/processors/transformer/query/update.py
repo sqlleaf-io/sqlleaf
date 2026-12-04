@@ -6,8 +6,8 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.models.query import UpdateQuery
-from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.processors.transformer.expressions import normalize_values
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
 class UpdateTransformer(BaseQueryTransformer):
@@ -23,7 +23,7 @@ class UpdateTransformer(BaseQueryTransformer):
             self._convert_write_to_assignment(statement)
             statement = self._convert_update_to_insert(statement)
         if isinstance(statement, (exp.Insert, exp.Merge, exp.Update, exp.Delete)):
-            self._process_inner_ctes(statement)
+            self._transform_inner_ctes(statement)
         return statement
 
     def _convert_on_conflict_to_update(self, statement: exp.OnConflict | exp.Update) -> exp.Update:

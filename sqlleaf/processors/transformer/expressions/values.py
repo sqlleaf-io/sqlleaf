@@ -224,7 +224,7 @@ def _substitute_default_column_references(query: Query, values: exp.Values, targ
 
 
 def _rewrite_empty_values_or_values_with_column_names(
-    query: Query, expression: exp.Values, statement: E, columns: list[str]
+    query: Query, expression: exp.Values, statement: exp.Expr, columns: list[str]
 ) -> list[str]:
     """
     MySQL-only handling for INSERT ... VALUES lists:

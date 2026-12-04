@@ -3,10 +3,8 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer.annotate_types import annotate_types
-from sqlglot.optimizer.qualify import qualify
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, util
 from sqlleaf.typing import E
 
 
@@ -226,87 +224,6 @@ def is_row_function(expr: exp.Expr) -> bool:
     return isinstance(expr, exp.Anonymous) and expr.this.upper() == "ROW"
 
 
-def is_ctas_query(stmt: exp.Expr) -> bool:
-    """
-    Returns True if the statement is a `CREATE TABLE x (a, b) SELECT ...` (i.e. a CTAS with a column list).
-    """
-    return (
-        isinstance(stmt, exp.Create)
-        and stmt.kind == "TABLE"
-        and isinstance(stmt.this, exp.Schema)
-        and isinstance(stmt.expression, exp.Select)
-    )
-
-
-def _align_ctas_columns(stmt: exp.Create, dialect: str) -> None:
-    """
-    For `CREATE TABLE x (a, b) SELECT ...`, the target columns come first in the SELECT, using the
-    matching source column if one exists or NULL otherwise. Source columns not in the target are appended.
-
-    Example:
-        `CREATE TABLE bar (m INT, n INT) SELECT n, 2 AS k FROM foo`
-        ->
-        the SELECT is rewritten to `SELECT NULL AS m, n AS n, 2 AS k FROM foo`.
-    """
-    if dialect == "mysql":
-        selects = list(stmt.selects)
-        aligned = []
-        for col in stmt.this.expressions:
-            idx = next((i for i, s in enumerate(selects) if s.alias_or_name == col.name), None)
-            if idx is None:
-                aligned.append(exp.null().as_(col.this))
-            else:
-                aligned.append(selects.pop(idx).as_(col.this))
-        stmt.expression.set("expressions", aligned + selects)
-
-
-def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None:
-    """
-    T-SQL parses 'tempdb.#MyTable' with 'tempdb' in the schema slot. Remove it so the temporary catalog can be applied.
-    """
-    if table.name.startswith("#") and not table.catalog and table.text("db") == catalog:
-        table.set("db", None)
-
-
-def qualify_and_annotate(
-    expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, remove_added_aliases: bool = False
-) -> None:
-    for table in expr.find_all(exp.Table):
-        if not table.catalog and table.name.startswith("#"):
-            catalog = object_mapping.get_current_catalog(table)
-            remove_temporary_catalog_from_schema(table, catalog)
-            table.set("catalog", exp.to_identifier(catalog))
-
-    stmt = qualify(
-        expr,
-        db=object_mapping.get_current_schema(expr),
-        catalog=object_mapping.current_catalog,
-        schema=object_mapping,
-        expand_stars=True,
-        expand_alias_refs=True,
-        qualify_columns=True,
-        dialect=dialect,
-        isolate_tables=False,
-        validate_qualify_columns=False,
-        quote_identifiers=False,
-    )
-
-    # Rename the aliases automatically added by sqlglot
-    if remove_added_aliases:
-        if dialect == "mysql" and is_ctas_query(stmt):
-            _align_ctas_columns(stmt, dialect)
-
-        elif not isinstance(stmt.expression, exp.Values):
-            named_columns = stmt.args["this"].expressions
-            for i, ins in enumerate(named_columns):
-                # Overwrite the aliases because sqlglot may have added incorrect ones
-                if isinstance(ins, exp.ColumnDef):
-                    ins = ins.this
-                stmt.selects[i] = stmt.selects[i].as_(ins)
-
-    annotate_types(stmt, dialect=dialect, schema=object_mapping)
-
-
 def get_expression_for_column(column: exp.Column | int, expr: exp.Expr) -> tuple[exp.Expr, int]:
     """
     Get the expression that matches the given column name, along with its index (position) in the SELECT.
@@ -356,24 +273,6 @@ def get_column_index(column: exp.Column | int, expr: exp.Expr) -> int:
         col_name = column if isinstance(column, int) else column.name
         raise exception.MappingError(message=f"Could not find {col_name} in {expr}")
     return index
-
-
-def expand_output_star(expressions: list[exp.Expr], column_names: list[str]) -> list[exp.Expr]:
-    """
-    Expand an 'inserted.*' or 'deleted.*' star in a T-SQL OUTPUT clause into one column per name in `column_names`.
-
-    Example:
-        OUTPUT inserted.* INTO t2 (id, val)  with column_names ['id', 'val']
-        ->
-        OUTPUT inserted.id, inserted.val INTO t2 (id, val)
-    """
-    expanded = []
-    for expr in expressions:
-        if isinstance(expr, exp.Column) and isinstance(expr.this, exp.Star) and expr.table.lower() in ("inserted", "deleted"):
-            expanded.extend(exp.column(name, table=expr.table) for name in column_names)
-        else:
-            expanded.append(expr)
-    return expanded
 
 
 def get_column_constraint_expression(expr: exp.ColumnDef) -> exp.ColumnConstraintKind | None:

@@ -13,5 +13,5 @@ class MergeTransformer(BaseQueryTransformer):
     QUERY = MergeQuery
 
     def transform(self, statement: exp.Merge) -> exp.Merge:
-        self._process_inner_ctes(statement)
+        self._transform_inner_ctes(statement)
         return statement

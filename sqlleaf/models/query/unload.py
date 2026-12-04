@@ -6,8 +6,9 @@ from dataclasses import dataclass
 import sqlglot
 from sqlglot import TokenType, exp
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
 from sqlleaf.models.query.base import Query
+from sqlleaf.processors.transformer import expander
 from sqlleaf.typing import SourceInfo, TargetInfo
 
 
@@ -22,7 +23,7 @@ class UnloadQuery(Query):
     def __init__(self, expr: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source, target = self.get_source_and_target_expressions(expr)
 
-        util.qualify_and_annotate(source, dialect, object_mapping)
+        expander.qualify_and_annotate(source, dialect, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)

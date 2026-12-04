@@ -8,6 +8,7 @@ from sqlglot import exp
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
+from sqlleaf.processors.transformer import expander
 from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo
 from sqlleaf.util import validate_athena_table_options
 
@@ -52,8 +53,9 @@ class TableQuery(Query):
         else:
             source = None
 
+        # TODO: should this be done outside?
         target = util.get_table(expr.this)
-        util.remove_temporary_catalog_from_schema(target, object_mapping.get_current_catalog(target))
+        expander.remove_temporary_catalog_from_schema(target, object_mapping.get_current_catalog(target))
         if not target.db and object_mapping.current_user_schema:
             # Set the schema as the currently selected one
             default_schema = object_mapping.get_current_schema(expr)
