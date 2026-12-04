@@ -17,7 +17,7 @@ from sqlleaf.models.query import (
     SelectQuery,
     ViewQuery,
 )
-from sqlleaf.processors.transformer import BaseQueryTransformer
+from sqlleaf.processors.transformer.query import BaseQueryTransformer
 
 logger = logging.getLogger("sqlleaf")
 

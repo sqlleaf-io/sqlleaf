@@ -17,7 +17,7 @@ from sqlleaf.processors.collector.classify import (
     is_ctas_expression,
 )
 from sqlleaf.processors.substitutor import substitute
-from sqlleaf.processors.transformer import transformer
+from sqlleaf.processors.transformer import expander, transformer
 from sqlleaf.processors.transformer.expressions import simplify_row_in_values
 
 logger = logging.getLogger("sqlleaf")
@@ -393,7 +393,7 @@ def _collect_output_into_children(
     column_names = [col.name for col in table_query.get_column_defs()]
 
     values = []
-    for i, expr in enumerate(util.expand_output_star(returning.expressions, column_names)):
+    for i, expr in enumerate(expander.expand_output_star(returning.expressions, column_names)):
         expr = expr.transform(
             _map_output_pseudocolumn,
             statement=statement,
@@ -653,7 +653,7 @@ def _process_views_and_ctas(
         # CREATE TABLE ... AS (SELECT ...) -> CREATE TABLE ... AS SELECT ...
         statement.set("expression", statement.expression.unnest())
 
-    util.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
+    expander.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
     col_defs = _determine_column_defs(statement, dialect, object_mapping)
 
     if statement.kind == "VIEW":
@@ -739,7 +739,7 @@ def _determine_column_defs(
             ]
         else:
             col_defs = []
-    elif dialect == "mysql" and util.is_ctas_query(statement):
+    elif dialect == "mysql" and expander.is_ctas_query(statement):
         # MySQL CREATE TABLE x (a, b) SELECT ...: target columns first, then the SELECT columns appended to them
         target_defs = list(statement.this.expressions)
         appended = statement.selects[len(target_defs) :]

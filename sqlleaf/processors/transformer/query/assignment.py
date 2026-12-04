@@ -1,13 +1,13 @@
 import logging
 
 from sqlleaf.models.query import AssignmentQuery
-from sqlleaf.processors.transformer.query import base
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.typing import E
 
 logger = logging.getLogger("sqlleaf")
 
 
-class AssignmentTransformer(base.BaseQueryTransformer):
+class AssignmentTransformer(BaseQueryTransformer):
     QUERY = AssignmentQuery
 
     def postprocess(self, statement: E) -> E:

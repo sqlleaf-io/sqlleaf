@@ -2,14 +2,14 @@ import logging
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.optimizer import RULES, optimize, qualify
+from sqlglot.optimizer import RULES, optimize
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf import exception, util
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import Query, ViewQuery
+from sqlleaf.processors.transformer import expander
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
     normalize_values,
@@ -31,7 +31,6 @@ EXCLUDE_OPTIMIZER_RULES = [
     "optimize_joins",  # Preserve join types (e.g. CROSS APPLY is not a CROSS JOIN)
 ]
 LOG_TRANSFORMATIONS = True
-SEQUENCE_FUNCTIONS = ["nextval", "currval", "setval"]
 
 
 class BaseQueryTransformer:
@@ -71,13 +70,13 @@ class BaseQueryTransformer:
         """
         # TODO: put this function and set_variables_in_scope() into a dedicated variable scope class
         self.replace_variables_in_expression(statement)
-        self._expand_to_query(statement)
+        self._convert_to_query_to_select(statement)
         self._convert_table_to_select(statement)
-        self._rewrite_exclude_columns(statement)
+        self._convert_exclude_columns_to_except(statement)
         self._convert_identity_type_argument(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
-        self._expand_output_star(statement)
+        expander._expand_output_star(self.query, statement)
 
         # Remove any FILTER clauses (not used for lineage)
         for filter_expr in statement.find_all(exp.Filter):
@@ -105,11 +104,11 @@ class BaseQueryTransformer:
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
-        self._qualify_sequence_names(statement)
-        self._qualify_next_value_for_sequences(statement)
+        expander._qualify_sequence_names(statement, self.query.object_mapping)
+        expander._qualify_next_value_for_sequences(statement, self.query.object_mapping)
         self._add_aliases_to_udfs(statement)
-        self._qualify_function_columns(statement)
-        self._apply_qualify(statement, validate_columns)
+        expander._qualify_function_columns(statement, self.query.dialect)
+        expander._apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         rewrite_functional_notation_columns(statement)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
@@ -186,9 +185,9 @@ class BaseQueryTransformer:
                     logger.debug(f"Replacing column '{column.name}' with variable '{str(variable)}'")
                     column.replace(variable.copy())
 
-    def _expand_to_query(self, statement: exp.Expr) -> None:
+    def _convert_to_query_to_select(self, statement: exp.Expr) -> None:
         """
-        Expand Snowflake TABLE(TO_QUERY(SQL => '...')) into an inline subquery.
+        Convert Snowflake's TABLE(TO_QUERY(SQL => '...')) into an inline subquery.
 
         Transforms:
             SELECT * FROM TABLE(TO_QUERY(SQL => 'SELECT * FROM source'))
@@ -245,7 +244,7 @@ class BaseQueryTransformer:
             if isinstance(type_arg, exp.Column):
                 type_arg.replace(exp.DataType.build(type_arg.name))
 
-    def _rewrite_exclude_columns(self, statement: exp.Expr) -> None:
+    def _convert_exclude_columns_to_except(self, statement: exp.Expr) -> None:
         """
         Rewrite the Athena exclude_columns table function into a star with an EXCEPT list, so that it is processed
         like a regular SELECT.
@@ -296,48 +295,6 @@ class BaseQueryTransformer:
         """
         inner = operand.unnest()
         return any(node.args.get(key) for node in (operand, inner) for key in ("order", "limit"))
-
-    def _qualify_sequence_names(self, statement: exp.Expr) -> None:
-        """
-        Qualify the sequence name passed to a sequence function (e.g. nextval('my_seq')) with its schema, so that it
-        can be looked up by its full name. A temporary sequence takes precedence over a permanent one, as in Postgres.
-        """
-        object_mapping = self.query.object_mapping
-        for node in list(statement.find_all(exp.Anonymous)):
-            schema, function = util.get_udf_name(node)
-            if schema or function not in SEQUENCE_FUNCTIONS:
-                continue
-
-            args = node.expressions
-            if not args or not args[0].is_string or "." in args[0].name:
-                continue
-
-            seq_name = args[0].name
-            temporary_schema = object_mapping.temporary_schema
-            if temporary_schema and object_mapping.lookup_sequence_query(
-                table=exp.table_(seq_name, db=temporary_schema), raise_on_missing=True
-            ):
-                schema = temporary_schema
-            elif object_mapping.lookup_sequence_query(
-                table=exp.table_(seq_name, db=object_mapping.current_user_schema), raise_on_missing=True
-            ):
-                schema = object_mapping.current_user_schema
-
-            args[0].replace(exp.Literal.string(f"{schema}.{seq_name}"))
-
-    def _qualify_next_value_for_sequences(self, statement: exp.Expr) -> None:
-        """
-        Convert the sequence in 'NEXT VALUE FOR seq' from a column into a table, so that qualify() does not
-        try to resolve it as a column of a table.
-        """
-        object_mapping = self.query.object_mapping
-        for node in list(statement.find_all(exp.NextValueFor)):
-            if not isinstance(node.this, exp.Column):
-                continue
-
-            column = node.this
-            db = column.table or object_mapping.current_user_schema
-            node.set("this", exp.table_(column.name, db=db, catalog=column.db or None))
 
     def _add_aliases_to_udfs(self, statement: exp.Expr) -> None:
         """
@@ -390,7 +347,7 @@ class BaseQueryTransformer:
                 from_table_alias = pseudo.parent_select.args["from_"].alias_or_name
                 pseudo.set("table", exp.to_identifier(from_table_alias))
 
-    def _process_inner_ctes(self, statement: exp.Expr) -> None:
+    def _transform_inner_ctes(self, statement: exp.Expr) -> None:
         """
         Transform any inner CTE statements.
         """
@@ -420,7 +377,7 @@ class BaseQueryTransformer:
                     normalize_values(self.query, cte_expr.this)
 
             # Rename the columns and replace the INSERT with the SELECT
-            self._rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
+            expander._rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
 
     def _convert_insert_defaults_to_values(self, statement: exp.Insert) -> None:
         """
@@ -497,63 +454,6 @@ class BaseQueryTransformer:
         """
         return [r for r in RULES if getattr(r, "__name__", None) not in exclude_rules]
 
-    def _qualify_function_columns(self, statement: exp.Expr) -> None:
-        """
-        Look for table functions used in FROM whose names are known
-        and ensure they have a TableAlias with the correct default column list.
-
-        This enables sqlglot.qualify() to expand '*' based on alias columns without
-        rewriting the select list ourselves.
-
-        For example,
-            SELECT * FROM JSON_EACH_TEXT()
-        ->
-            SELECT * FROM JSON_EACH_TEXT() AS JSON_EACH_TEXT(key, value)
-        """
-        fn_columns_map: dict[str, list[str]] = DialectConfig(self.query.dialect).SYSTEM_FUNCTIONS
-
-        # Iterate over SELECT statements and inspect their FROM/JOIN clauses
-        for select in statement.find_all(exp.Select):
-            from_clause = select.args.get("from_") or select.args.get("from")
-            if not from_clause:
-                continue
-
-            # Collect tables nodes (e.g. FROM.this and any nested ones in JOIN/LATERAL)
-            tables: list[exp.Table] = []
-            root_tbl = getattr(from_clause, "this", None)
-            if isinstance(root_tbl, exp.Table):
-                tables.append(root_tbl)
-            tables.extend(list(from_clause.find_all(exp.Table)))
-
-            for tbl in tables:
-                this_expr = tbl.this
-
-                if isinstance(this_expr, exp.JSONTable):
-                    # The output columns of JSON_TABLE are defined by its COLUMNS clause
-                    function_name = "json_table"
-                    cols = [col.name for col in this_expr.find_all(exp.JSONColumnDef)]
-                elif isinstance(this_expr, exp.Anonymous):
-                    function_name = str(this_expr.this).lower()
-                    cols = fn_columns_map.get(function_name)
-                else:
-                    continue
-
-                if not cols:
-                    continue
-
-                # Ensure there is a TableAlias with the correct column list
-                alias: exp.TableAlias | None = tbl.args.get("alias")
-                if alias is None:
-                    tbl.set(
-                        "alias",
-                        exp.TableAlias(
-                            this=exp.to_identifier(function_name),
-                            columns=[exp.to_identifier(c) for c in cols],
-                        ),
-                    )
-                elif not alias.columns:
-                    alias.set("columns", [exp.to_identifier(c) for c in cols])
-
     def _get_validation_and_exclusion_rules(self, statement: E) -> tuple[bool, list[str]]:
         """
         Determine some settings used in the main transformer functions.
@@ -602,61 +502,6 @@ class BaseQueryTransformer:
         add_parens_for_composite_field_access(statement)
 
         return statement
-
-    def _apply_qualify(self, statement: E, validate_columns: bool) -> None:
-        """
-        Run sqlglot's qualify() function against the statement for schema validation and naming/aliasing population.
-        """
-        dialect = self.query.dialect
-
-        db = self.query.object_mapping.current_user_schema
-
-
-        dc = DialectConfig(dialect)
-        logger.debug(f"Qualifying statement using: TEMPORARY_CATALOG={dc.DEFAULT_TEMPORARY_CATALOG} TEMPORARY_SCHEMA={dc.DEFAULT_TEMPORARY_SCHEMA} SYSTEM_SCHEMA={dc.DEFAULT_SYSTEM_SCHEMA}")
-        if dc.DEFAULT_TEMPORARY_CATALOG:
-            self._qualify_temporary_tables_in_catalog(statement, dc.DEFAULT_TEMPORARY_CATALOG)
-        if dc.DEFAULT_TEMPORARY_SCHEMA:
-            self._qualify_tables_in_schema(statement, dc.DEFAULT_TEMPORARY_SCHEMA)
-        if dc.DEFAULT_SYSTEM_SCHEMA:
-            self._qualify_tables_in_schema(statement, dc.DEFAULT_SYSTEM_SCHEMA)
-
-        qualify.qualify(
-            statement,
-            db=db,
-            catalog=self.query.object_mapping.current_catalog,
-            schema=self.query.object_mapping,
-            dialect=self.query.dialect,
-            isolate_tables=False,
-            validate_qualify_columns=validate_columns,
-            quote_identifiers=False,
-        )
-
-    def _qualify_temporary_tables_in_catalog(self, statement: E, catalog: str) -> None:
-        """
-        Temporary tables (prefixed with '#') live in the temporary catalog, so they are qualified with it.
-        """
-        for table in statement.find_all(exp.Table):
-            if table.name.startswith("#") and not table.catalog:
-                util.remove_temporary_catalog_from_schema(table, catalog)
-                table.set("catalog", exp.to_identifier(catalog))
-                if not table.db:
-                    table.set("db", exp.to_identifier(self.query.object_mapping.current_user_schema))
-
-    def _qualify_tables_in_schema(self, statement: E, schema: str) -> None:
-        """
-        The dialect searches the given schema before the user schema, so an unqualified table that exists in that schema resolves to it.
-        """
-        cte_names = {cte.alias for cte in statement.find_all(exp.CTE)}
-        for table in statement.find_all(exp.Table):
-            if table.db or not table.name or table.name in cte_names:
-                continue
-
-            schema_table = self.query.object_mapping.lookup_table_query(
-                table=exp.table_(table.name, db=schema), raise_on_missing=False
-            )
-            if schema_table is not None:
-                table.set("db", exp.to_identifier(schema))
 
     def _add_missing_table_alias_columns(self, statement: exp.Expr) -> None:
         """
@@ -726,83 +571,6 @@ class BaseQueryTransformer:
             # Append missing identifiers to the alias column list
             new_cols = existing_cols + [exp.to_identifier(n) for n in missing]
             tbl_alias.set("columns", new_cols)
-
-    def _expand_output_star(self, statement: exp.Expr) -> None:
-        """
-        Expand the 'inserted.*' or 'deleted.*' star in a T-SQL 'OUTPUT .. INTO' clause into one column per
-        column of the target table, so that the OUTPUT expressions are fully qualified.
-
-        For example, the query:
-            UPDATE t1 SET id = 2, val = 1 OUTPUT inserted.* INTO t2 (id, val) WHERE id = 1;
-
-        is rewritten to:
-            UPDATE t1 SET id = 2, val = 1 OUTPUT inserted.id, inserted.val INTO t2 (id, val) WHERE id = 1;
-        """
-        if not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
-            return
-
-        returning = statement.args.get("returning")
-        if not returning or not returning.args.get("into"):
-            return
-
-        table_query = self.query.object_mapping.lookup_table_query(table=self.query.get_target_as_table())
-        if not table_query:
-            return
-
-        column_names = [c.name for c in table_query.get_column_defs()]
-        returning.set("expressions", util.expand_output_star(returning.expressions, column_names))
-
-    def _rename_returning_columns(self, statement: exp.CTE, child_table: exp.Table) -> None:
-        """
-        Given an (INSERT .. RETURNING *) statement, expand the star to the table's column names
-        and add the correct column aliases.
-
-        For example, the query:
-            INSERT INTO fruit.raw (name)
-            SELECT 'orange' AS name
-            RETURNING UPPER(name)
-
-        is rewritten to:
-            SELECT UPPER(name)
-            FROM fruit.raw
-
-        Note that:
-        MERGE RETURNING * returns all columns from source and target
-        UPDATE RETURNING * returns all columns from target
-        INSERT RETURNING * returns all columns from target
-        DELETE RETURNING * returns all columns from target
-        """
-        returning_expr: exp.Returning = statement.this.args.get("returning", None)
-        if not returning_expr:
-            return
-
-        for col_expr in returning_expr.expressions:
-            if not isinstance(col_expr, (exp.Alias, exp.Column, exp.Star)):
-                message = (
-                    f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
-                )
-                raise exception.SqlLeafException(message=message)
-
-        # Replace the OLD & NEW aliases with the table alias if it exists. Otherwise, remove it to be valid.
-        returning_columns = list(returning_expr.find_all(exp.Column))
-        for col in returning_columns:
-            if col.table.lower() in ["old", "new"]:
-                if child_table.alias:
-                    col.set("table", exp.to_identifier(child_table.alias, quoted=False))
-                else:
-                    col.args["table"].pop()
-                    if isinstance(col.this, exp.Star):
-                        # optimize() needs Star(), not Column(Star())
-                        col.replace(col.this)
-
-        if isinstance(statement.this, exp.Merge):
-            using = statement.this.args["using"]
-            on = statement.this.args["on"]
-            new_select = exp.select(*returning_expr.expressions).from_(child_table).join(using, on=on)
-        else:
-            new_select = exp.select(*returning_expr.expressions).from_(child_table)
-
-        statement.set("this", new_select)
 
     @staticmethod
     def _extract_merge_context(statement: exp.Insert | exp.Update) -> dict | None:
