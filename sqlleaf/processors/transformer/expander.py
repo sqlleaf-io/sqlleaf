@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import logging
+import typing as t
 
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.base import DialectConfig
+
+if t.TYPE_CHECKING:
+    from sqlleaf.models.query.base import Query
 
 logger = logging.getLogger("sqlleaf")
 
@@ -117,7 +121,7 @@ def expand_output_star(expressions: list[exp.Expr], column_names: list[str]) -> 
     return expanded
 
 
-def _expand_output_star(query, statement: exp.Expr) -> None:
+def _expand_output_star(query: Query, statement: exp.Expr) -> None:
     """
     Expand the 'inserted.*' or 'deleted.*' star in a T-SQL 'OUTPUT .. INTO' clause into one column per
     column of the target table, so that the OUTPUT expressions are fully qualified.

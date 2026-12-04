@@ -2,24 +2,38 @@ import logging
 
 from sqlglot import exp
 
-from sqlleaf import util
+from sqlleaf import exception, util
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (
     AssignmentQuery,
     CTASQuery,
+    DeleteQuery,
     ExecuteDynamicQuery,
+    ExecuteQuery,
     FetchQuery,
     ForInQuery,
     InsertQuery,
+    MergeQuery,
     OpenQuery,
     Query,
     QueryHolder,
     SelectQuery,
+    UpdateQuery,
     ViewQuery,
 )
 from sqlleaf.processors.transformer.query import BaseQueryTransformer
 
 logger = logging.getLogger("sqlleaf")
+
+# The Query class of the statement of a plan that has been substituted into an EXECUTE
+_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[Query]] = {
+    exp.Insert: InsertQuery,
+    exp.Update: UpdateQuery,
+    exp.Delete: DeleteQuery,
+    exp.Merge: MergeQuery,
+    exp.Select: SelectQuery,
+    exp.Union: SelectQuery,
+}
 
 
 def transform_query(query_holder: QueryHolder) -> None:
@@ -124,16 +138,22 @@ def _transform_query_instance(query: Query) -> Query:
     if isinstance(initial_statement, pgexp.PGOpen):
         transformed_statement = initial_statement
 
-    return _build_transformed_query(
+    transformed_query = _build_transformed_query(
         original_query=query,
         transformed_statement=transformed_statement,
     )
 
+    if isinstance(query, ExecuteQuery):
+        # The EXECUTE has been replaced by the statement of its plan, which is transformed as its own query. Recurse into it.
+        return _transform_query_instance(query=transformed_query)
 
-def _build_transformed_query[Q: Query](
-    original_query: Q,
+    return transformed_query
+
+
+def _build_transformed_query(
+    original_query: Query,
     transformed_statement: exp.Expr,
-) -> Q:
+) -> Query:
     """
     Create a new Query instance whose statement is the transformed expression.
     The Query subclass is selected based on the statement type.
@@ -155,7 +175,14 @@ def _build_transformed_query[Q: Query](
         }
         # TODO: look at the kwargs of the Query class and copy their attrs
         cls = type(original_query)
-        if cls == CTASQuery:
+        if cls == ExecuteQuery:
+            # The EXECUTE has been replaced by the statement of its plan
+            cls = _EXECUTE_PLAN_QUERY_CLASSES.get(type(transformed_statement))
+            if cls is None:
+                raise exception.UnsupportedFeatureError(
+                    f"EXECUTE of a prepared statement of type '{type(transformed_statement)}' is not supported."
+                )
+        elif cls == CTASQuery:
             kwargs |= {"columns": original_query.column_defs, "system_columns": original_query.system_column_defs}
         elif cls == ViewQuery:
             kwargs |= {"columns": original_query.column_defs}
@@ -165,7 +192,7 @@ def _build_transformed_query[Q: Query](
     return new_query
 
 
-def _transform_statement[Q: Query](statement: exp.Expr, query: Q) -> exp.Expr:
+def _transform_statement(statement: exp.Expr, query: Query) -> exp.Expr:
     """
     Perform a series of transformations against an SQL statement.
     Dispatches to the appropriate transformer class based on the query type.

@@ -12,12 +12,40 @@ class CTASTransformer(BaseQueryTransformer):
     """Transformer for CTAS (CREATE TABLE AS) statements."""
     QUERY = CTASQuery
 
+    def preprocess(self, statement: exp.Create) -> exp.Create:
+        if exec_prop := statement.find(exp.ExecuteAsProperty):
+            statement = self._substitute_execute(statement, exec_prop)
+        return super().preprocess(statement)
+
     def transform(self, statement: exp.Create) -> exp.Create:
         # Note: VALUES->SELECT conversion is already performed by preprocess() (via
         # BaseQueryTransformer.normalize_all_values); statement.expression is already
         # clean of any exp.Values nodes.
         if statement.expression:
             self._convert_substituted_table_to_select(statement)
+        return statement
+
+    def _substitute_execute(self, statement: exp.Create, exec_prop: exp.ExecuteAsProperty) -> exp.Create:
+        """
+        Replace 'EXECUTE <plan>' in 'CREATE TABLE AS' with the statement of the plan.
+
+        Example:
+            PREPARE stmt AS SELECT 1 AS one;
+            CREATE TABLE t AS EXECUTE stmt;
+            ->
+            CREATE TABLE t AS SELECT 1 AS one;
+        """
+        if isinstance(exec_prop.this, exp.Anonymous):
+            execute_name = exec_prop.this.this
+            execute_args = exec_prop.this.expressions
+        else:
+            execute_name = exec_prop.this.name
+            execute_args = []
+
+        result_expr = self.substitute_execute_plan(execute_name, execute_args)
+
+        statement.set("expression", result_expr)
+        exec_prop.pop()
         return statement
 
     def _convert_substituted_table_to_select(self, statement: exp.Create) -> None:

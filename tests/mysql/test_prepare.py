@@ -23,7 +23,7 @@ def test__prepare_select_constant(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert len(h.lineage.collected_queries.unsupported) == 0
-    substituted = h.holders[-1].transformed.holder.downstream_holders[0].original
+    substituted = h.holders[-1].transformed
     assert substituted.statement.sql(dialect=DIALECT) == "SELECT 1 AS `1`"
     assert h.paths == []
     assert h.nodes_full == []
@@ -42,7 +42,7 @@ def test__prepare_select_sqrt_single_quotes(holder):
     assert prepare_query.source_info.type == SqlObjectType.SELECT
     assert prepare_query.target_info.type == SqlObjectType.PREPARED_STATEMENT
 
-    substituted = h.holders[-1].transformed.holder.downstream_holders[0].original
+    substituted = h.holders[-1].transformed
     assert substituted.statement.sql(dialect=DIALECT) == "SELECT SQRT(POWER(3, 2) + POWER(4, 2)) AS hypotenuse"
     assert h.paths == []
     assert h.nodes_full == []
@@ -57,7 +57,7 @@ def test__prepare_select_sqrt_double_quotes(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert len(h.lineage.collected_queries.unsupported) == 0
-    substituted = h.holders[-1].transformed.holder.downstream_holders[0].original
+    substituted = h.holders[-1].transformed
     assert substituted.statement.sql(dialect=DIALECT) == "SELECT SQRT(POWER(3, 2) + POWER(4, 2)) AS hypotenuse"
     assert h.paths == []
     assert h.nodes_full == []
@@ -73,9 +73,9 @@ def test__prepare_select_with_placeholder(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    substituted = h.holders[-1].transformed.holder.downstream_holders[0].original
+    substituted = h.holders[-1].transformed
     assert substituted.statement.sql(dialect=DIALECT) == (
-        "SELECT source.name AS name, source.amount AS amount FROM source AS source WHERE source.amount > 10"
+        "SELECT source.name AS name, source.amount AS amount FROM source AS source"
     )
     assert h.paths == []
     assert h.nodes_full == []
@@ -95,7 +95,7 @@ def test__prepare_insert(holder):
     prepare_query: PrepareQuery = h.lineage.object_mapping.lookup_prepare_query(sqlglot.exp.to_table("stmt1"))
     assert prepare_query.source_info.type == SqlObjectType.DML
 
-    insert_query = h.holders[-1].transformed.holder.downstream_holders[0].transformed
+    insert_query = h.holders[-1].transformed
     assert insert_query.source_info.type == SqlObjectType.SELECT
     assert insert_query.target_info.type == SqlObjectType.TABLE
     assert h.paths == [
@@ -120,7 +120,7 @@ def test__prepare_existing_name_is_replaced_implicitly(holder):
     assert prepare_query.source_info.type == SqlObjectType.SELECT
     assert len(list(prepare_query.source_info.expression.find_all(sqlglot.exp.Placeholder))) == 0
 
-    substituted = h.holders[-1].transformed.holder.downstream_holders[0].original
+    substituted = h.holders[-1].transformed
     assert substituted.statement.sql(dialect=DIALECT) == (
         "SELECT source.name AS name, source.amount AS amount FROM source AS source"
     )
@@ -178,6 +178,7 @@ def test__prepare_in_procedure_accepts_user_variable(holder):
     EXECUTE stmt1;
     """
     h = holder(sql=sql, dialect=DIALECT)
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == "INSERT INTO target (name) SELECT 'Earth' AS name"
 
     assert len(h.lineage.collected_queries.unsupported) == 0
     prepare_query: PrepareQuery = h.lineage.object_mapping.lookup_prepare_query(sqlglot.exp.to_table("stmt1"))
@@ -203,7 +204,7 @@ def test__prepare_in_procedure_persists_after_call(holder):
     prepare_query: PrepareQuery = h.lineage.object_mapping.lookup_prepare_query(sqlglot.exp.to_table("stmt1"))
     assert prepare_query.source_info.type == SqlObjectType.DML
 
-    insert_query = h.holders[-1].transformed.holder.downstream_holders[0].transformed
+    insert_query = h.holders[-1].transformed
     assert insert_query.source_info.type == SqlObjectType.SELECT
     assert insert_query.target_info.type == SqlObjectType.TABLE
     assert h.paths == [

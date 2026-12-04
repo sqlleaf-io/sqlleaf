@@ -62,11 +62,13 @@ def test__execute(holder):
     assert prepare_query.source_info.type == SqlObjectType.DML
     assert prepare_query.target_info.type == SqlObjectType.PREPARED_STATEMENT
 
-    execute_query: ExecuteQuery = h.holders[3].transformed
+    execute_query: ExecuteQuery = h.holders[3].original
     assert execute_query.source_info is None
     assert execute_query.target_info.type == SqlObjectType.PREPARED_STATEMENT
 
-    insert_query: InsertQuery = execute_query.holder.downstream_holders[0].transformed
+    # The EXECUTE is transformed into the statement of the plan
+    insert_query: InsertQuery = h.holders[3].transformed
+    assert isinstance(insert_query, InsertQuery)
     assert (
         insert_query.statement.sql(dialect=DIALECT)
         == "INSERT INTO public.target (name, amount) SELECT source.name AS name, source.amount AS amount FROM public.source AS source"

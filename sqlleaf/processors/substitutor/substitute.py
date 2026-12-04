@@ -7,8 +7,7 @@ from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
-from sqlleaf.models.query import (CTASQuery, CallQuery, ExecuteDynamicQuery, ExecuteQuery, FunctionParam, Query, UserDefinedFunctionQuery)
-from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
+from sqlleaf.models.query import (CallQuery, ExecuteDynamicQuery, FunctionParam, Query, UserDefinedFunctionQuery)
 from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
 from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
 
@@ -316,12 +315,11 @@ def _replace_dot_reference(
 
 def _resolve_call_args(query: CallQuery) -> list[exp.Expr]:
     """Resolve CALL argument expressions while the caller's variables are visible."""
-    query_transformer = BaseQueryTransformer(query)
     resolved_args = []
     for arg in query.args:
         arg_copy = arg.copy()
         wrapper = exp.select(arg_copy)
-        query_transformer.replace_variables_in_expression(wrapper)
+        replace_variables_in_expression(wrapper, query)
         resolved = substitute_session_variables(wrapper.expressions[0], query.object_mapping.variables.get_variables())
         resolved_args.append(resolved)
     return resolved_args
@@ -381,82 +379,6 @@ def substitute_call(query: CallQuery) -> tuple[list[exp.Expr], dict[str, mapping
     for r in replacement_exprs:
         logger.debug("  %s", r.sql(dialect=query.dialect))
     return replacement_exprs, bindings
-
-
-def substitute_execute_with_plan(
-    execute_name: str, execute_arguments: list[exp.Literal], object_mapping: mappings.ObjectMapping
-) -> t.Sequence[exp.Expr]:
-    """
-    Example:
-        PREPARE stmt AS SELECT 1;
-        EXECUTE stmt;
-        ->
-        SELECT 1;
-    """
-    plan_table = exp.to_table(execute_name)
-    matched_prepare = object_mapping.lookup_prepare_query(plan_table, raise_on_missing=False)
-
-    if not matched_prepare:
-        raise exception.MappingError(message=f"Could not find PREPARE statement for plan: {execute_name}")
-
-    expected = matched_prepare.parameter_count
-    actual = len(execute_arguments)
-    if expected > 0 and actual != expected:
-        raise exception.MappingError(
-            message=f"Wrong number of parameters for prepared statement (expected: {expected}, actual: {actual})"
-        )
-
-    logger.debug(f"Substituting EXECUTE query for plan '{execute_name}'")
-
-    prepare_stmt = matched_prepare.source_info.expression
-    if prepare_stmt.find(exp.Placeholder):
-        result_expr = _substitute_placeholders(prepare_stmt.copy(), execute_arguments, object_mapping)
-    else:
-        positional_map = {str(i + 1): arg for i, arg in enumerate(execute_arguments)}
-        result_expr = substitute_parameters(prepare_stmt.copy(), None, {}, positional_map)
-
-    return [result_expr]
-
-
-def _substitute_placeholders(
-    statement: exp.Expr, arguments: t.Sequence[exp.Expr], object_mapping: mappings.ObjectMapping
-) -> exp.Expr:
-    """
-    Replaces MySQL '?' placeholders, in order, with the values of the EXECUTE ... USING variables.
-    An undefined user variable is NULL in MySQL.
-
-    Example:
-        PREPARE stmt FROM 'SELECT name FROM source WHERE amount > ?';
-        SET @min = 10;
-        EXECUTE stmt USING @min;
-        ->
-        SELECT name FROM source WHERE amount > 10;
-    """
-    values = []
-    for argument in arguments:
-        value = object_mapping.variables.get_variable(argument.this.name, raise_on_missing=False)
-        values.append(value.copy() if value is not None else exp.Null())
-
-    for placeholder, value in zip(list(statement.find_all(exp.Placeholder)), values):
-        placeholder.replace(value)
-
-    return statement
-
-
-def substitute_execute(query: ExecuteQuery) -> list[exp.Expr]:
-    """
-    Substitutes an EXECUTE statement with the statement of the PREPARE it refers to.
-
-    Example:
-        PREPARE stmt AS SELECT 1;
-        EXECUTE stmt;
-        ->
-        SELECT 1;
-    """
-    execute_name = query.parameters.name
-    execute_args = query.parameters.arguments
-
-    return substitute_execute_with_plan(execute_name, execute_args, query.object_mapping)
 
 
 def resolve_dynamic_sql_command(
@@ -527,34 +449,6 @@ def substitute_execute_dynamic(query: ExecuteDynamicQuery) -> list[exp.Expr]:
         error_statement=query.statement,
     )
     return [resolved] if resolved is not None else []
-
-
-def substitute_ctas_execute(query: CTASQuery) -> exp.Create:
-    """
-    Substitutes 'EXECUTE <plan>' in 'CREATE TABLE AS' with the actual query.
-
-    Example:
-        PREPARE stmt AS SELECT 1 AS one;
-        CREATE TABLE t AS EXECUTE stmt;
-        ->
-        CREATE TABLE t AS SELECT 1 AS one;
-    """
-    if exec_prop := query.statement.find(exp.ExecuteAsProperty):
-        if isinstance(exec_prop.this, exp.Anonymous):
-            execute_name = exec_prop.this.this
-            execute_args = exec_prop.this.expressions
-        else:
-            execute_name = exec_prop.this.name
-            execute_args = []
-
-        result_expr = substitute_execute_with_plan(execute_name, execute_args, query.object_mapping)[0]
-
-        # Replace property with the actual expression
-        expression = query.statement
-        expression.set("expression", result_expr)
-        exec_prop.pop()
-
-    return expression
 
 
 def substitute_session_variables(
@@ -824,3 +718,68 @@ def apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query: 
     else:
         logger.debug("Applying Scalar call replacement")
         _replace_scalar_call(target_node, replacement_expr)
+
+
+def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
+    """
+    Replace columns that reference variables in the variable stack.
+    Two cases:
+      1. a single variable, e.g. `my_name` -> variable value
+      2. a field access, e.g. `src.name` -> (variable-query).name
+    """
+    def _as_subquery(expression: exp.Query) -> exp.Subquery:
+        if isinstance(expression, exp.Subquery):
+            return expression
+        return expression.subquery(copy=False)
+
+    # Skip replacement of variables *inside* inner block statements; these are done for each individual statement later.
+    if isinstance(statement, (pgexp.PGBlock, pgexp.PGCase, pgexp.PGException, pgexp.PGIf, pgexp.PGLoop, exp.WhileBlock)):
+        return
+
+    if isinstance(statement, pgexp.PGForIn):
+        for key in ("start", "end", "step", "query"):
+            child = statement.args.get(key)
+            if isinstance(child, exp.Expr):
+                replace_variables_in_expression(child, query)
+        return
+
+    # Skip replacement of variables inside cursor declarations; cursors are instantiated when OPEN is executed.
+    # e.g. if 'key' is an existing variable in `curs CURSOR (key VARCHAR) FOR SELECT UPPER(key) as name;`
+    if isinstance(statement, pgexp.PGDeclareItem) and (statement.args.get("cursor") or statement.args.get("cursor_args")):
+        return
+
+    for column in list(statement.find_all(exp.Column)):
+        if column.parent is None:
+            continue
+
+        # If the column is on the LHS of an assignment or declaration, skip it.
+        if isinstance(statement, (exp.PropertyEQ, pgexp.PGDeclareItem)):
+            if column is statement.this or (
+                isinstance(statement.this, exp.Expr) and column in statement.this.find_all(exp.Column)
+            ):
+                continue
+
+        # If the column is after 'INTO', skip it.
+        if isinstance(statement, pgexp.PGFetch):
+            if column in statement.args.get("expressions", []):
+                continue
+
+        table_name = column.table
+
+        if table_name:
+            table_query = query.object_mapping.lookup_table_query(
+                table=exp.to_table(table_name), raise_on_missing=False
+            )
+            if not table_query:
+                variable = query.object_mapping.variables.get_variable(table_name, raise_on_missing=False)
+                if variable is not None and isinstance(variable, exp.Query):
+                    replacement = exp.Dot(this=_as_subquery(variable), expression=exp.to_identifier(column.name))
+                    logger.debug(f"Replacing field access '{column.sql(query.dialect)}' with '{replacement.sql(query.dialect)}'")
+                    column.replace(replacement)
+                    continue
+
+        if not table_name:
+            variable = query.object_mapping.variables.get_variable(column.name, raise_on_missing=False)
+            if variable is not None:
+                logger.debug(f"Replacing column '{column.name}' with variable '{str(variable)}'")
+                column.replace(variable.copy())

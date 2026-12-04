@@ -23,6 +23,7 @@ from sqlleaf.models.node import (
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
+    ExecuteQuery,
     InsertQuery,
     PutQuery,
     Query,
@@ -595,6 +596,7 @@ def check_for_external_table(generator: BaseGenerator, gen_ctx: GeneratorContext
 QUERIES_WITH_LINEAGE = (
     CTASQuery,
     CopyQuery,
+    ExecuteQuery,
     InsertQuery,
     PutQuery,
     SelectIntoQuery,
@@ -625,8 +627,8 @@ def query_has_lineage(query: Query) -> bool:
     elif isinstance(query, CTASQuery) and not query.load_data:
         # CREATE TABLE WITH NO DATA
         has_lineage = False
-    elif isinstance(query, CTASQuery) and query.source_info.type == SqlObjectType.PREPARED_STATEMENT:
-        # CREATE TABLE AS EXECUTE
+    elif isinstance(query, ExecuteQuery) and not isinstance(query.get_transformed_self(), InsertQuery):
+        # EXECUTE of a prepared statement with no INSERT (e.g. a SELECT)
         has_lineage = False
     elif isinstance(query, TableQuery) and query.property != "external":
         # CREATE EXTERNAL TABLE

@@ -136,12 +136,14 @@ def _resolve_call_sites(
         call_scope_pushed = True
     elif isinstance(query, DoQuery):
         subst_statements = query.inner_statements
-    elif isinstance(query, ExecuteQuery):
-        subst_statements = substitute.substitute_execute(query=query)
     elif isinstance(query, ExecuteDynamicQuery):
         subst_statements = substitute.substitute_execute_dynamic(query=query)
+    elif isinstance(query, ExecuteQuery):
+        # The plan is substituted by the transformer
+        return
     elif isinstance(query, CTASQuery) and query.source_info.type == typing.SqlObjectType.PREPARED_STATEMENT:
-        subst_statements = [substitute.substitute_ctas_execute(query=query)]
+        # The plan is substituted by the transformer
+        return
     elif isinstance(query, UserDefinedFunctionQuery):
         return
     else:
