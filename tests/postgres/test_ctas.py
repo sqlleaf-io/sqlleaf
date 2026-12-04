@@ -107,7 +107,7 @@ def test__ctas_with_execute(holder):
     assert query.target_info.type == SqlObjectType.TABLE
 
     # Substituted
-    query: CTASQuery = h.holders[1].downstream_holders[0].original
+    query: CTASQuery = h.holders[1].transformed
     assert query.source_info.type == SqlObjectType.SELECT
     assert query.target_info.type == SqlObjectType.TABLE
     expected_query = "CREATE TABLE fruit.cooked AS SELECT raw.name AS name, raw.kind AS kind FROM fruit.raw AS raw"
@@ -168,7 +168,7 @@ def test__ctas_execute_ignoring_extra_params(holder):
 
     assert h.paths == [['literal["Hello"]', "column[fruit.cooked.col1]"]]
     assert h.nodes_full == [
-        'literal[name="Hello" type=VARCHAR position=[query_depth=0 query_width=0 statement=1:0 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="Hello" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
         "column[name=col1 type=VARCHAR properties=[kind=table table=cooked schema=fruit]]",
     ]
 
