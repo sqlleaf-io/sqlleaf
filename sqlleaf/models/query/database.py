@@ -24,24 +24,24 @@ class DatabaseQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         source = None
-        target = expr.this
+        target = statement.this
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,
             target_info=TargetInfo(expression=target, type=SqlObjectType.DATABASE),
         )
 
-        self.properties = DatabaseQueryProperties.from_expression(expr, dialect)
+        self.properties = DatabaseQueryProperties.from_expression(statement, dialect)
 
     @property
     def location(self) -> str | None:

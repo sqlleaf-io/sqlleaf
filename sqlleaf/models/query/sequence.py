@@ -13,23 +13,23 @@ class SequenceQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         source = None
-        target = expr.this
-        expander.qualify_target_schema(target, expr, object_mapping)
+        target = statement.this
+        expander.qualify_target_schema(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,
             target_info=TargetInfo(expression=target, type=target_type),
         )
-        self.property = util.find_property(expr, self.target_info.expression, dialect)
+        self.property = util.find_property(statement, self.target_info.expression, dialect)

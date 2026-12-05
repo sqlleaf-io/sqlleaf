@@ -35,15 +35,15 @@ class TableQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
         metadata_field: str | None = None,
     ):
-        validate_athena_table_options(expr, dialect, is_ctas=False)
+        validate_athena_table_options(statement, dialect, is_ctas=False)
 
-        self.properties = TableQueryProperties.from_expression(expr, dialect)
+        self.properties = TableQueryProperties.from_expression(statement, dialect)
         self.metadata_field = metadata_field
 
         if self.properties.location:
@@ -54,14 +54,14 @@ class TableQuery(Query):
             source = None
 
         # TODO: should this be done outside?
-        target = util.get_table(expr.this)
-        expander.qualify_target_table(target, expr, object_mapping)
+        target = util.get_table(statement.this)
+        expander.qualify_target_table(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,
@@ -73,7 +73,7 @@ class TableQuery(Query):
         self.inherits: list[TableQuery] = []
         self.inherited_by: list[TableQuery] = []
 
-        self.property: str = util.find_property(expr, self.target_info.expression, dialect)
+        self.property: str = util.find_property(statement, self.target_info.expression, dialect)
 
     @property
     def location(self) -> exp.LocationProperty | None:

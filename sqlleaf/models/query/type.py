@@ -12,17 +12,17 @@ class TypeQuery(Query):
     KIND = "type"
 
     def __init__(
-        self, expr: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+        self, statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
     ):
         source = None
-        target = util.get_table(expr)
-        expander.qualify_target_schema(target, expr, object_mapping)
+        target = util.get_table(statement)
+        expander.qualify_target_schema(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,

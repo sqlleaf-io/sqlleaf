@@ -10,13 +10,13 @@ from sqlleaf.typing import SourceInfo
 class SelectQuery(Query):
     KIND = "select"
 
-    def __init__(self, expr: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
-        source = expr
+    def __init__(self, statement: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
+        source = statement
         source_type = self._determine_expression_type(source, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),

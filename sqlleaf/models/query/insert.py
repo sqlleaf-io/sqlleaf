@@ -13,35 +13,35 @@ class InsertQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Insert,
+        statement: exp.Insert,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
         table: exp.Table | None = None,
     ):
         if not table:
-            table = util.get_table(expr)
+            table = util.get_table(statement)
 
         target = table
-        source = expr.expression
+        source = statement.expression
         if source:
             # Subquery(Select) -> Select
             source = source.unnest()
-        elif src := expr.args.get("source"):
+        elif src := statement.args.get("source"):
             # INSERT .. DEFAULT VALUES
             source = src
         else:
             # INSERT .. (VALUES())
-            exprs = expr.this.expressions
+            exprs = statement.this.expressions
             if len(exprs) == 1 and (ex := exprs[0]):
                 if isinstance(ex, exp.Anonymous) and ex.name.upper() == "VALUES":
                     # sqlglot parses this incorrectly; fix it by re-parsing it to an exp.Values
                     source = sqlglot.parse_one(ex.sql(dialect=dialect), dialect=dialect)
-                    expr.set("expression", source)
-                    [e.pop() for e in (expr.this.expressions or [])]
+                    statement.set("expression", source)
+                    [e.pop() for e in (statement.this.expressions or [])]
 
         # Set the correct source type. Hacky, but works for now
-        is_default_values = expr.args.get("default", False)
+        is_default_values = statement.args.get("default", False)
         if is_default_values:
             source_type = SqlObjectType.VALUES
         elif isinstance(source, exp.Tuple):
@@ -55,7 +55,7 @@ class InsertQuery(Query):
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),

@@ -73,19 +73,19 @@ class UserDefinedFunctionQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         source = None
-        target = expr.this.this
+        target = statement.this.this
 
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,

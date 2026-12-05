@@ -35,19 +35,19 @@ class StageQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         source = None
-        target = util.get_table(expr)
+        target = util.get_table(statement)
 
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,
@@ -61,7 +61,7 @@ class StageQuery(Query):
         target.this.set("quoted", False)
 
         self.properties = StageQueryProperties.from_expression(
-            expr, self.source_info, self.target_info, dialect
+            statement, self.source_info, self.target_info, dialect
         )
 
     @property

@@ -14,22 +14,22 @@ class ViewQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
         columns: list[exp.ColumnDef] | None = None,
     ) -> None:
-        source = expr.expression
-        target = util.get_table(expr)
-        expander.qualify_target_schema(target, expr, object_mapping)
+        source = statement.expression
+        target = util.get_table(statement)
+        expander.qualify_target_schema(target, statement, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),
@@ -38,7 +38,7 @@ class ViewQuery(Query):
         self.column_defs: list[exp.ColumnDef] = columns or []
         self.inherited_by: list[TableQuery] = []
 
-        self.property: str = util.find_property(expr, self.target_info.expression, dialect)
+        self.property: str = util.find_property(statement, self.target_info.expression, dialect)
 
     def is_automatically_updatable_view(self) -> bool:
         """

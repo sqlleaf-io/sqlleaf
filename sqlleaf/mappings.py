@@ -335,7 +335,7 @@ class ObjectMapping(MappingSchema):
 
         for schema in system_objects["schemas"]:
             create = parse_one(f"CREATE SCHEMA {schema}", dialect=self.dialect)
-            self.add_query(SchemaQuery(expr=create, dialect=self.dialect, object_mapping=self, statement_index=0))
+            self.add_query(SchemaQuery(statement=create, dialect=self.dialect, object_mapping=self, statement_index=0))
 
         for qualified_name, obj in system_objects["objects"].items():
             schema, name = qualified_name.split(".")
@@ -367,7 +367,7 @@ class ObjectMapping(MappingSchema):
 
         column_defs = [exp.ColumnDef(this=exp.to_identifier(name), kind=data_type) for name, data_type in columns.items()]
         create = exp.Create(this=exp.Schema(this=table.copy(), expressions=column_defs), kind="TABLE")
-        query = TableQuery(expr=create, dialect=self.dialect, object_mapping=self, statement_index=0)
+        query = TableQuery(statement=create, dialect=self.dialect, object_mapping=self, statement_index=0)
         query.set_column_defs()
         self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
         query.refresh_source_and_target_info()
@@ -390,7 +390,7 @@ class ObjectMapping(MappingSchema):
         schema = exp.Schema(this=table.copy(), expressions=config.get_metadata_field_column_defs(field))
         create = exp.Create(this=schema, kind="TABLE")
         query = TableQuery(
-            expr=create, dialect=self.dialect, object_mapping=self, statement_index=0, metadata_field=field
+            statement=create, dialect=self.dialect, object_mapping=self, statement_index=0, metadata_field=field
         )
         query.set_column_defs()
         self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))

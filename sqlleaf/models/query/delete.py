@@ -10,14 +10,14 @@ from sqlleaf.typing import SqlObjectType, TargetInfo
 class DeleteQuery(Query):
     KIND = "delete"
 
-    def __init__(self, expr: exp.Delete, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
+    def __init__(self, statement: exp.Delete, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=None,
-            target_info=TargetInfo(expression=expr.this, type=SqlObjectType.TABLE),
+            target_info=TargetInfo(expression=statement.this, type=SqlObjectType.TABLE),
         )
 
     def get_ctes(self) -> list:

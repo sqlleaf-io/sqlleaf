@@ -69,23 +69,23 @@ class ProcedureQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
-        table = util.get_table(expr)
+        table = util.get_table(statement)
         target_type = self._determine_expression_type(table, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=None,
             target_info=TargetInfo(expression=table, type=target_type),
         )
-        self.properties = ProcedureQueryProperties.from_expression(expr, object_mapping)
+        self.properties = ProcedureQueryProperties.from_expression(statement, object_mapping)
         self.column_defs = self.properties.column_defs
 
     @property

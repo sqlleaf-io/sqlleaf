@@ -17,9 +17,9 @@ class PutQueryProperties:
 class PutQuery(Query):
     KIND = "put"
 
-    def __init__(self, expr: exp.Put, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
-        source = expr.this
-        target = expr.args["target"]
+    def __init__(self, statement: exp.Put, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
+        source = statement.this
+        target = statement.args["target"]
 
         util.rename_if_stage(source, target)
 
@@ -28,7 +28,7 @@ class PutQuery(Query):
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),

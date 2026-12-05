@@ -20,8 +20,8 @@ class UnloadQueryProperties:
 class UnloadQuery(Query):
     KIND = "unload"
 
-    def __init__(self, expr: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
-        source, target = self.get_source_and_target_expressions(expr)
+    def __init__(self, statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
+        source, target = self.get_source_and_target_expressions(statement)
 
         expander.qualify_and_annotate(source, dialect, object_mapping)
 
@@ -30,7 +30,7 @@ class UnloadQuery(Query):
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),

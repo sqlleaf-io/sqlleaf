@@ -12,14 +12,14 @@ class ForInQuery(Query):
 
     def __init__(
         self,
-        expr: pgexp.PGForIn,
+        statement: pgexp.PGForIn,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=None,
