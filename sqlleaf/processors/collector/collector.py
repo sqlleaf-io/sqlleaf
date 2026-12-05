@@ -17,7 +17,7 @@ from sqlleaf.processors.collector.classify import (
 )
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander, transformer
-from sqlleaf.processors.transformer.expressions import simplify_row_in_values
+from sqlleaf.processors.transformer.expressions import unnest_values_inside_select
 
 logger = logging.getLogger("sqlleaf")
 
@@ -65,7 +65,6 @@ def process_statement(
             return None
 
     stmt = normalize_identifiers(statement, dialect=dialect, store_original_column_identifiers=True)
-    stmt = _unnest_values_inside_select(stmt, dialect=dialect)
 
     if kind != "set" and object_mapping.variables.get_variables():
         stmt = substitute.substitute_session_variables(stmt, object_mapping.variables.get_variables())
@@ -111,7 +110,7 @@ def process_statement(
     # - Bottom-up. The children are collected and transformed, and then the parent is transformed.
     if isinstance(query, IMMEDIATE_TRANSFORM):
         # Immediately transform queries so that subsequent statements can use their values
-        transform_query(holder)
+        do_transform_query(holder)
         _collect_sequential_children(holder.transformed, holder, dialect, object_mapping)
     else:
         # Collect all children before transformations (e.g. to inline UDF calls)
@@ -119,7 +118,7 @@ def process_statement(
         _collect_structural_children(query, holder, dialect, object_mapping)
         for child_holder in holder.get_all_holders():
             if child_holder.transformed is None:
-                transform_query(child_holder)
+                do_transform_query(child_holder)
 
     return holder
 
@@ -138,7 +137,7 @@ def _classify_statement(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, st
     return statement, kind, True
 
 
-def transform_query(query_holder: QueryHolder) -> None:
+def do_transform_query(query_holder: QueryHolder) -> None:
     """
     Calls the Transformer for a query. This converts a query into a normalized form.
     """
@@ -734,6 +733,8 @@ def _process_views_and_ctas(
         # CREATE TABLE ... AS (SELECT ...) -> CREATE TABLE ... AS SELECT ...
         statement.set("expression", statement.expression.unnest())
 
+    # The column definitions are derived here, before the Transformer runs
+    unnest_values_inside_select(statement, dialect=dialect)
     expander.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
     col_defs = _determine_column_defs(statement, dialect, object_mapping)
 
@@ -764,30 +765,6 @@ def _process_views_and_ctas(
     )
     query.refresh_source_and_target_info()
     return query
-
-
-def _unnest_values_inside_select(statement: exp.Create, dialect: str):
-    """
-    Replace `SELECT * FROM (VALUES ())` with `VALUES ()`.
-    This prevents sqlglot from assigning its own aliases.
-    """
-    # TODO: this should be done in a transform, checked against self.statement
-    for values_expr in statement.find_all(exp.Values):
-        simplify_row_in_values(values_expr, dialect)
-        parent = values_expr.parent_select
-        while isinstance(parent, exp.Select) and parent.is_star and parent.parent_select:
-            parent = parent.parent_select
-
-        if parent and parent.parent and parent.is_star:
-            # sqlglot converts "SELECT .. UNION VALUES" into "SELECT UNION SELECT * FROM (VALUES ()) AS _values"
-            # We undo that transformation (risky, as actual query may have that alias)
-            if alias := values_expr.args["alias"]:
-                if alias.name != "_values":
-                    return statement
-                alias.pop()
-            parent.replace(values_expr)
-
-    return statement
 
 
 def _determine_column_defs(

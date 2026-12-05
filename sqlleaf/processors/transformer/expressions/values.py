@@ -12,6 +12,29 @@ from sqlleaf.util import default_column_index_iterator
 logger = logging.getLogger("sqlleaf")
 
 
+def unnest_values_inside_select(statement: E, dialect: str) -> E:
+    """
+    Replace `SELECT * FROM (VALUES ())` with `VALUES ()`.
+    This prevents sqlglot from assigning its own aliases.
+    """
+    for values_expr in statement.find_all(exp.Values):
+        simplify_row_in_values(values_expr, dialect)
+        parent = values_expr.parent_select
+        while isinstance(parent, exp.Select) and parent.is_star and parent.parent_select:
+            parent = parent.parent_select
+
+        if parent and parent.parent and parent.is_star:
+            # sqlglot converts "SELECT .. UNION VALUES" into "SELECT UNION SELECT * FROM (VALUES ()) AS _values"
+            # We undo that transformation (risky, as actual query may have that alias)
+            if alias := values_expr.args["alias"]:
+                if alias.name != "_values":
+                    return statement
+                alias.pop()
+            parent.replace(values_expr)
+
+    return statement
+
+
 def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
     """
     Convert a VALUES() statement into a SELECT .. UNION statement.
@@ -338,3 +361,18 @@ def _values_to_select_expr(
 
     # Wrap the query in a subquery if it's not a top-level statement
     return return_expr.subquery() if values.parent_select else return_expr
+
+
+def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
+    """
+    Simplify MySQL's VALUES ROW(...) syntax by flattening the ROW() function.
+
+    Example:
+        VALUES (ROW(1, 2)), (ROW(3, 4)) -> VALUES (1, 2), (3, 4)
+    """
+    if dialect == "mysql":
+        for tuple_node in values_expr.expressions:
+            if isinstance(tuple_node, exp.Tuple) and len(tuple_node.expressions) == 1:
+                inner = tuple_node.expressions[0]
+                if util.is_row_function(inner):
+                    tuple_node.set("expressions", [e.copy() for e in inner.expressions])
