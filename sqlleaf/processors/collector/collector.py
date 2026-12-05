@@ -383,11 +383,10 @@ def _collect_output_into_children(
         columns = []
 
     parent_target = query.get_target_as_table()
-    table_query = query.object_mapping.lookup_table_query(table=parent_target)
-    column_names = [col.name for col in table_query.get_column_defs()]
+    expander.expand_output_star(query, statement)
 
     values = []
-    for i, expr in enumerate(expander.expand_output_star(returning.expressions, column_names)):
+    for i, expr in enumerate(returning.expressions):
         expr = expr.transform(
             _map_output_pseudocolumn,
             statement=statement,

@@ -83,7 +83,7 @@ class BaseQueryTransformer:
         self._convert_identity_type_argument(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
-        expander._expand_output_star(self.query, statement)
+        expander.expand_output_star(self.query, statement)
 
         # Remove any FILTER clauses (not used for lineage)
         for filter_expr in statement.find_all(exp.Filter):
