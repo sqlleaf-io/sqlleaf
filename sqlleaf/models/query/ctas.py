@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf import mappings, util
+from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 from sqlleaf.models.query.table import TableQuery
 from sqlleaf.typing import SourceInfo, TargetInfo
@@ -17,10 +18,10 @@ class CTASQuery(Query):
         expr: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
-        columns: list[exp.ColumnDef],
-        system_columns: list[exp.ColumnDef],
         statement_index: int,
+        columns: list[exp.ColumnDef] | None = None,
     ) -> None:
+        columns = columns or []
         validate_athena_table_options(expr, dialect, is_ctas=True)
 
         source = expr.expression
@@ -49,7 +50,7 @@ class CTASQuery(Query):
         )
         self.column_defs: list[exp.ColumnDef] = [col_def for col_def in columns if not self._is_invisible(col_def)]
         self.invisible_column_defs: list[exp.ColumnDef] = [col_def for col_def in columns if self._is_invisible(col_def)]
-        self.system_column_defs: list[exp.ColumnDef] = system_columns
+        self.system_column_defs: list[exp.ColumnDef] = DialectConfig(dialect).SYSTEM_COLUMNS
         self.inherited_by: list[TableQuery] = []
 
         self.load_data: bool = True
