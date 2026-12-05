@@ -42,7 +42,7 @@ class CTASTransformer(BaseQueryTransformer):
             execute_name = exec_prop.this.name
             execute_args = []
 
-        result_expr = self.substitute_execute_plan(execute_name, execute_args)
+        result_expr = self.transform_execute_into_plans_statement(execute_name, execute_args)
 
         statement.set("expression", result_expr)
         exec_prop.pop()

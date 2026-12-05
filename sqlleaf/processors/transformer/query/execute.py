@@ -25,7 +25,7 @@ class ExecuteTransformer(BaseQueryTransformer):
     QUERY = ExecuteQuery
 
     def preprocess(self, statement: exp.Expr) -> exp.Expr:
-        return self.substitute_execute_plan(
+        return self.transform_execute_into_plans_statement(
             execute_name=self.query.parameters.name,
             execute_arguments=self.query.parameters.arguments,
         )
