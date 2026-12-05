@@ -815,10 +815,8 @@ def _determine_column_defs(
         else:
             col_defs = []
     elif dialect == "mysql" and expander.is_ctas_query(statement):
-        # MySQL CREATE TABLE x (a, b) SELECT ...: target columns first, then the SELECT columns appended to them
-        target_defs = list(statement.this.expressions)
-        appended = statement.selects[len(target_defs) :]
-        col_defs = target_defs + [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type) for s in appended]
+        # MySQL CREATE TABLE x (a, b) SELECT ...: the target columns already include the appended SELECT columns
+        col_defs = list(statement.this.expressions)
     else:
         col_defs = [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type) for s in statement.selects]
 

@@ -37,7 +37,7 @@ def test__ctas_appended_column(holder):
     assert h.queries_original[0].KIND == "ctas"
     assert (
         h.queries_transformed[0].statement.sql(dialect="mysql")
-        == "CREATE TABLE bar (m INT) AS SELECT NULL AS m, 2 AS n"
+        == "CREATE TABLE bar (m INT, n INT) AS SELECT NULL AS m, 2 AS n"
     )
 
 
@@ -66,7 +66,7 @@ def test__ctas_with_columns(holder):
     assert h.queries_original[0].KIND == "ctas"
     assert (
         h.queries_transformed[0].statement.sql(dialect="mysql")
-        == "CREATE TABLE t1 (id INT, name TEXT) AS SELECT NULL AS id, NULL AS name, 1 AS `1`, 'Alice' AS Alice"
+        == "CREATE TABLE t1 (id INT, name TEXT, `1` INT, Alice TEXT) AS SELECT NULL AS id, NULL AS name, 1 AS `1`, 'Alice' AS Alice"
     )
 
 
@@ -164,7 +164,7 @@ def test__ctas_table_with_columns_appended(holder):
     assert h.queries_original[1].KIND == "ctas"
     assert (
         h.queries_transformed[1].statement.sql(dialect=DIALECT)
-        == "CREATE TABLE t2 (x INT) AS SELECT NULL AS x, t1.a AS a, t1.b AS b FROM t1 AS t1"
+        == "CREATE TABLE t2 (x INT, a INT, b INT) AS SELECT NULL AS x, t1.a AS a, t1.b AS b FROM t1 AS t1"
     )
     assert h.paths == [
         ["null[NULL]", "column[t2.x]"],
@@ -203,7 +203,7 @@ def test__ctas_table_with_columns_from_values_alias_mismatch(holder):
     assert h.queries_original[0].KIND == "ctas"
     assert (
         h.queries_transformed[0].statement.sql(dialect=DIALECT)
-        == "CREATE TABLE t1 (a INT, b INT, c INT) AS SELECT NULL AS a, NULL AS b, NULL AS c, v.x AS x, v.y AS y, v.z AS z FROM (SELECT 1 AS x, 3 AS y, 5 AS z UNION ALL SELECT 2 AS x, 4 AS y, 6 AS z) AS v"
+        == "CREATE TABLE t1 (a INT, b INT, c INT, x INT, y INT, z INT) AS SELECT NULL AS a, NULL AS b, NULL AS c, v.x AS x, v.y AS y, v.z AS z FROM (SELECT 1 AS x, 3 AS y, 5 AS z UNION ALL SELECT 2 AS x, 4 AS y, 6 AS z) AS v"
     )
     assert h.paths == [
         ["null[NULL]", "column[t1.a]"],
