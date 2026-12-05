@@ -5,6 +5,7 @@ CTASTransformer — handles CREATE TABLE AS SELECT (CTAS) statement transformati
 from sqlglot import exp
 
 from sqlleaf.models.query import CTASQuery
+from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
@@ -42,7 +43,7 @@ class CTASTransformer(BaseQueryTransformer):
             execute_name = exec_prop.this.name
             execute_args = []
 
-        result_expr = self.transform_execute_into_plans_statement(execute_name, execute_args)
+        result_expr = substitute.resolve_execute_statement(execute_name, execute_args, self.query.object_mapping)
 
         statement.set("expression", result_expr)
         exec_prop.pop()

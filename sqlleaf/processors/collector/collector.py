@@ -23,6 +23,16 @@ logger = logging.getLogger("sqlleaf")
 
 IMMEDIATE_TRANSFORM = (BlockQuery, CaseQuery, ExceptionQuery, ForInQuery, IfQuery, LoopQuery, OpenQuery, WhileQuery)
 
+# The Query class of the statement of a plan or command that has been substituted into an EXECUTE
+_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[Query]] = {
+    exp.Insert: InsertQuery,
+    exp.Update: UpdateQuery,
+    exp.Delete: DeleteQuery,
+    exp.Merge: MergeQuery,
+    exp.Select: SelectQuery,
+    exp.Union: SelectQuery,
+}
+
 """
 Parses text for SQL statements and collects them into Query models.
 """
@@ -104,7 +114,7 @@ def process_statement(
     # - Bottom-up. The children are collected and transformed, and then the parent is transformed.
     if isinstance(query, IMMEDIATE_TRANSFORM):
         # Immediately transform queries so that subsequent statements can use their values
-        transformer.transform_query(holder)
+        transform_query(holder)
         _collect_sequential_children(holder.transformed, holder, dialect, object_mapping)
     else:
         # Collect all children before transformations (e.g. to inline UDF calls)
@@ -112,9 +122,85 @@ def process_statement(
         _collect_structural_children(query, holder, dialect, object_mapping)
         for child_holder in holder.get_all_holders():
             if child_holder.transformed is None:
-                transformer.transform_query(child_holder)
+                transform_query(child_holder)
 
     return holder
+
+
+def transform_query(query_holder: QueryHolder) -> None:
+    """
+    Calls the Transformer for a query. This converts a query into a normalized form.
+    """
+    query = query_holder.original
+
+    if isinstance(query, (ExecuteQuery, ExecuteDynamicQuery)):
+        # Get the EXECUTE's underlying query that was created via PREPARE
+        query = _resolve_execute(query)
+
+    transformed_statement = transformer.transform_statement(query)
+    transformed_query = _build_transformed_query(original_query=query, transformed_statement=transformed_statement)
+    query_holder.set_transformed_query(query=transformed_query)
+
+    # Set the variables here
+    mappings.set_variables_in_scope(query=transformed_query)
+
+
+def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
+    """
+    Build the Query for the statement that an EXECUTE stands for.
+
+    Example:
+        PrepareQuery(PREPARE stmt AS INSERT INTO target SELECT name FROM source)
+        ExecuteQuery(EXECUTE stmt)
+        ->
+        InsertQuery(INSERT INTO target SELECT name FROM source)
+
+    Returns None if the statement could not be resolved (a dynamic EXECUTE of an unresolvable command).
+    """
+    if isinstance(query, ExecuteQuery):
+        statement = substitute.resolve_execute_statement(
+            execute_name=query.parameters.name,
+            execute_arguments=query.parameters.arguments,
+            object_mapping=query.object_mapping,
+        )
+    else:
+        statement = substitute.resolve_dynamic_sql_command(
+            command=query.command,
+            using=query.using,
+            object_mapping=query.object_mapping,
+            dialect=query.dialect,
+            error_statement=query.statement,
+        )
+        if statement is None:
+            return None
+
+    cls = _EXECUTE_PLAN_QUERY_CLASSES.get(type(statement))
+    if cls is None:
+        raise exception.UnsupportedFeatureError(
+            f"EXECUTE of a prepared statement of type '{type(statement)}' is not supported."
+        )
+
+    return cls(
+        expr=statement,
+        dialect=query.dialect,
+        object_mapping=query.object_mapping,
+        statement_index=query.statement_index,
+    )
+
+
+def _build_transformed_query(original_query: Query, transformed_statement: exp.Expr) -> Query:
+    """
+    Create a new Query instance whose statement is the transformed expression.
+    Statements converted to INSERT become an InsertQuery. Otherwise the Query subclass is kept.
+    """
+    cls = InsertQuery if isinstance(transformed_statement, exp.Insert) else type(original_query)
+
+    return cls(
+        expr=transformed_statement,
+        dialect=original_query.dialect,
+        object_mapping=original_query.object_mapping,
+        statement_index=original_query.statement_index,
+    )
 
 
 def _resolve_call_sites(

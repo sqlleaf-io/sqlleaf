@@ -13,24 +13,8 @@ from sqlglot.trie import new_trie
 from sqlleaf import exception, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.dialects.loader import get_system_objects
-from sqlleaf.models.query import (
-    CallQuery,
-    CTASQuery,
-    DatabaseQuery,
-    FunctionParam,
-    PrepareQuery,
-    ProcedureQuery,
-    Query,
-    SchemaQuery,
-    SelectIntoQuery,
-    SequenceQuery,
-    StageQuery,
-    TableQuery,
-    TriggerQuery,
-    TypeQuery,
-    UserDefinedFunctionQuery,
-    ViewQuery,
-)
+from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query import *
 from sqlleaf.path import NodeIndex
 from sqlleaf.typing import TableFormat
 
@@ -786,3 +770,66 @@ def match_type(arg: exp.Expr, target_type: exp.DataType) -> bool:
             return True
 
     return exp.DataType.is_type(arg_type, target_type)
+
+
+def set_variables_in_scope(query: Query) -> None:
+    """
+    Set variables for this scope in the variable stack (VS).
+    """
+    if isinstance(query, AssignmentQuery):
+        # `my_var := 42`
+        name = query.get_key()
+        value = query.get_value()
+        if query.is_declaration:
+            query.object_mapping.variables.declare_variable(name=name, value=value)
+        else:
+            query.object_mapping.variables.set_variable(name=name, value=value)
+
+    elif isinstance(query, SelectQuery):
+        original_stmt = query.holder.original.statement
+        original_parent = original_stmt.parent
+
+        into = original_stmt.args.get("into")
+        if into and isinstance(into.this, exp.Table) and isinstance(into.this.this, exp.Parameter):
+            # TODO: remove this as SelectIntoQuery replaces it?
+            # `SELECT expr INTO @var`
+            name = into.this.this.this.name
+            value = query.statement.expressions[0].unalias()
+            query.object_mapping.variables.set_variable(name=name, value=value, declare=True)
+
+        elif isinstance(original_parent, pgexp.PGForIn) and original_parent.args["query"] == original_stmt:
+            # `FOR .. IN SELECT ..`
+            name = original_parent.this.name
+            value = query.statement
+            query.object_mapping.variables.set_variable(name=name, value=value)
+
+        elif isinstance(original_parent, pgexp.PGOpen) and original_parent.args.get("expression") == original_stmt:
+            # `OPEN .. FOR SELECT ..`
+            name = original_parent.this.name
+            value = query.statement
+            query.object_mapping.variables.set_variable(name=name, value=value)
+
+    elif isinstance(query, FetchQuery):
+        # FETCH <source> INTO <target>;
+        # Look up the value for the key and write it to the new key.
+        # TODO: should we just substitute the query as the variable?
+        var_key: exp.Identifier = query.statement.this
+        var_val = query.object_mapping.variables.get_variable(name=var_key.name)
+        targets = query.statement.args["expressions"]
+
+        if len(targets) == 1:
+            query.object_mapping.variables.set_variable(name=targets[0].name, value=var_val)
+        else:
+            source_columns = var_val.selects if isinstance(var_val, exp.Query) else []
+            for i, target in enumerate(targets):
+                if i < len(source_columns):
+                    value = exp.Dot(
+                        this=var_val.subquery(),
+                        expression=exp.to_identifier(source_columns[i].alias_or_name),
+                    )
+                else:
+                    value = var_val
+                query.object_mapping.variables.set_variable(name=target.name, value=value)
+
+    elif isinstance(query, OpenQuery):
+        query.object_mapping.variables.set_variable(name=query.target().name, value=query.source())
