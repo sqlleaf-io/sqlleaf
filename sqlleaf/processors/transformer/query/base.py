@@ -1,14 +1,12 @@
 import logging
-import typing as t
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer import RULES, optimize
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
-from sqlglot.optimizer.simplify import simplify
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, util
 from sqlleaf.models.query import Query, ViewQuery
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander
@@ -17,7 +15,6 @@ from sqlleaf.processors.transformer.expressions import (
     normalize_values,
     rewrite_functional_notation_columns,
     rewrite_values_statement,
-    simplify_format,
     simplify_operators,
     simplify_row,
 )
@@ -123,44 +120,6 @@ class BaseQueryTransformer:
                 f"VALUES() found in expression but should have been transformed: {statement.sql(self.query.dialect)}"
             )
         return statement
-
-    def transform_execute_into_plans_statement(self, execute_name: str, execute_arguments: t.Sequence[exp.Expr]) -> exp.Expr:
-        """
-        Returns a copy of the statement of the PREPARE that an EXECUTE refers to, with the arguments substituted.
-        Shared by the transformers of 'EXECUTE <plan>' and 'CREATE TABLE AS EXECUTE <plan>'.
-
-        Example:
-            PREPARE stmt AS SELECT 1;
-            EXECUTE stmt;
-            ->
-            SELECT 1;
-        """
-        object_mapping = self.query.object_mapping
-        plan_table = exp.to_table(execute_name)
-        matched_prepare = object_mapping.lookup_prepare_query(plan_table, raise_on_missing=False)
-
-        if not matched_prepare:
-            raise exception.MappingError(message=f"Could not find PREPARE statement for plan: {execute_name}")
-
-        expected = matched_prepare.parameter_count
-        actual = len(execute_arguments)
-        if expected > 0 and actual != expected:
-            raise exception.MappingError(
-                message=f"Wrong number of parameters for prepared statement (expected: {expected}, actual: {actual})"
-            )
-
-        logger.debug(f"Substituting EXECUTE query for plan '{execute_name}'")
-
-        prepare_stmt = matched_prepare.source_info.expression
-        if prepare_stmt.find(exp.Placeholder):
-            result_expr = substitute.substitute_placeholders(prepare_stmt.copy(), execute_arguments, self.query.object_mapping)
-        else:
-            positional_map = {str(i + 1): arg for i, arg in enumerate(execute_arguments)}
-            result_expr = substitute.substitute_parameters(prepare_stmt.copy(), None, {}, positional_map)
-
-        if session_variables := object_mapping.variables.get_variables():
-            result_expr = substitute.substitute_session_variables(result_expr, session_variables)
-        return result_expr
 
     def _unnest_to_query_to_select(self, statement: exp.Expr) -> None:
         """
@@ -875,59 +834,3 @@ class BaseQueryTransformer:
             column.set("this", exp.to_identifier(base_name))
             if column.table == view_table.name:
                 column.set("table", exp.to_identifier(base_table.name))
-
-    def resolve_dynamic_sql_command(
-        self,
-        command: exp.Expr | None,
-        using: list[exp.Expr],
-        object_mapping: mappings.ObjectMapping,
-        dialect: str,
-        error_statement: exp.Expr,
-    ) -> exp.Expr | None:
-        """
-        Resolve the query inside an 'EXECUTE <command-string> [USING ...]' query.
-        """
-        logger.debug(f"Resolving dynamic SQL command: {command}")
-
-        if isinstance(command, exp.Literal):
-            resolved_command = command
-        elif isinstance(command, exp.Column):
-            resolved_command = object_mapping.variables.get_variable(name=command.name)
-
-            if not isinstance(resolved_command, exp.Literal):
-                exception.raise_error(
-                    exception.UnsupportedFeatureError,
-                    f"Dynamic EXECUTE with a variable of type {type(command)} is not supported yet: "
-                    f"{error_statement.sql(dialect=dialect)}",
-                )
-                return None
-
-        elif isinstance(command, exp.DPipe):
-            command_with_variables = command.copy()
-            for column in list(command_with_variables.find_all(exp.Column)):
-                if column.table:
-                    continue
-
-                variable = object_mapping.variables.get_variable(name=column.name, raise_on_missing=False)
-                if variable is not None:
-                    column.replace(variable.copy())
-
-            formatted_command = simplify_format(command_with_variables, dialect=dialect)
-            resolved_command = simplify(formatted_command, dialect=dialect)
-
-            if not isinstance(resolved_command, exp.Literal):
-                exception.raise_error(
-                    exception.UnsupportedFeatureError,
-                    f"Dynamic EXECUTE with an unresolvable command string is not supported yet: "
-                    f"{error_statement.sql(dialect=dialect)}",
-                )
-                return None
-
-        resolved_stmt = sqlglot.parse_one(resolved_command.this, dialect=dialect)
-        if using:
-            resolved_using = object_mapping.variables.get_variables_for(expressions=using)
-            if resolved_using:
-                positional_map = {str(i + 1): value for i, value in enumerate(resolved_using)}
-                resolved_stmt = substitute.substitute_parameters(resolved_stmt, None, {}, positional_map)
-
-        return resolved_stmt

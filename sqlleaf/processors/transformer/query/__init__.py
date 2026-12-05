@@ -5,8 +5,6 @@ from sqlleaf.processors.transformer.query.case import CaseTransformer
 from sqlleaf.processors.transformer.query.copy import CopyTransformer
 from sqlleaf.processors.transformer.query.ctas import CTASTransformer
 from sqlleaf.processors.transformer.query.delete import DeleteTransformer
-from sqlleaf.processors.transformer.query.execute import ExecuteTransformer
-from sqlleaf.processors.transformer.query.execute_dynamic import ExecuteDynamicTransformer
 from sqlleaf.processors.transformer.query.for_in import ForInTransformer
 from sqlleaf.processors.transformer.query.insert import InsertTransformer
 from sqlleaf.processors.transformer.query.merge import MergeTransformer
@@ -26,8 +24,6 @@ __all__ = [
     "CTASTransformer",
     "CopyTransformer",
     "DeleteTransformer",
-    "ExecuteTransformer",
-    "ExecuteDynamicTransformer",
     "ForInTransformer",
     "InsertTransformer",
     "MergeTransformer",
