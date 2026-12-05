@@ -216,7 +216,7 @@ def _resolve_call_sites(
     subst_statements: list[exp.Expr] = []
     call_scope_pushed = False
     if isinstance(query, CallQuery):
-        subst_statements, bindings = substitute.substitute_call(query=query)
+        subst_statements, bindings = substitute.resolve_call_statements(query=query)
         object_mapping.variables.push_scope(bindings)
         call_scope_pushed = True
     elif isinstance(query, DoQuery):

@@ -14,9 +14,6 @@ if t.TYPE_CHECKING:
 
 logger = logging.getLogger("sqlleaf")
 
-# TODO: move to be dialect-specific
-SEQUENCE_FUNCTIONS = ["nextval", "currval", "setval"]
-
 
 def qualify_and_annotate(
     expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, remove_added_aliases: bool = False
@@ -263,7 +260,7 @@ def _qualify_sequence_names(statement: exp.Expr, object_mapping: mappings.Object
     """
     for node in list(statement.find_all(exp.Anonymous)):
         schema, function = util.get_udf_name(node)
-        if schema or function not in SEQUENCE_FUNCTIONS:
+        if schema or function not in object_mapping.dialect_config.SEQUENCE_FUNCTIONS:
             continue
 
         args = node.expressions

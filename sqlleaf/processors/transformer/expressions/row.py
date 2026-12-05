@@ -382,7 +382,14 @@ def _replace_row_casts_in_case(case_node: exp.Case, field_index: int) -> exp.Cas
 
 
 def transform_row_function_to_subquery(replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> exp.Expr:
-    """Transform a ROW() function into a subquery."""
+    """
+    Transform a ROW() function into a subquery.
+
+    Examples:
+        Given a table `my_table` with two columns:
+        `CASE WHEN flag THEN ROW(1, 'abc')::my_table END` -> `CASE WHEN flag THEN (SELECT 1, 'abc') END`
+        `SELECT ROW(1, 'abc')::my_table` -> `SELECT 1, 'abc'`
+    """
     transformed = False
 
     for cast_node in list(replacement_expr.find_all(exp.Cast)):
