@@ -12,21 +12,21 @@ class ReplaceQuery(InsertQuery):
 
     def __init__(
         self,
-        expr: exp.Command,
+        statement: exp.Command,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         # Transform to Insert temporarily to initialize source/target info
-        expression = expr.args.get("expression")
+        expression = statement.args.get("expression")
         new_sql = f"INSERT {expression.this}" if expression else "INSERT"
         insert_expr = sqlglot.parse_one(new_sql, dialect=dialect)
 
         super().__init__(
-            expr=insert_expr,
+            statement=insert_expr,
             dialect=dialect,
             object_mapping=object_mapping,
             statement_index=statement_index,
         )
         # Restore the original statement
-        self.statement = expr
+        self.statement = statement

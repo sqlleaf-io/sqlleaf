@@ -12,7 +12,7 @@ class TriggerQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Create,
+        statement: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
@@ -24,17 +24,17 @@ class TriggerQuery(Query):
                 FOR EACH ROW
                 EXECUTE FUNCTION check_fruit('apple');
         """
-        properties = expr.args["properties"].expressions[0]
-        target = expr.this
+        properties = statement.args["properties"].expressions[0]
+        target = statement.this
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=None,
             target_info=TargetInfo(expression=target, type=SqlObjectType.TABLE),
         )
-        self.name = expr.name  # before_fruit_insert
+        self.name = statement.name  # before_fruit_insert
         self.table = properties.args["table"]  # Table(fruit.processed)
         self.timing = properties.args["timing"]  # BEFORE
         self.events = properties.args["events"]  # [TriggerEvent(INSERT)]

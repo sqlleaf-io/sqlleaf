@@ -80,20 +80,20 @@ class DoQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Command,
+        statement: exp.Command,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=None,
             target_info=None,
         )
-        self.properties = DoQueryProperties.from_expression(expr, dialect, object_mapping)
+        self.properties = DoQueryProperties.from_expression(statement, dialect, object_mapping)
 
     @property
     def language(self) -> str:

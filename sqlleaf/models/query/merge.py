@@ -10,15 +10,15 @@ from sqlleaf.typing import TargetInfo
 class MergeQuery(Query):
     KIND = "merge"
 
-    def __init__(self, expr: exp.Merge, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
+    def __init__(self, statement: exp.Merge, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int) -> None:
         source = None
-        target = expr.this
+        target = statement.this
 
         target_type = self._determine_expression_type(target, dialect)
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=source,

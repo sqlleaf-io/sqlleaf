@@ -181,7 +181,7 @@ def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
         )
 
     return cls(
-        expr=statement,
+        statement=statement,
         dialect=query.dialect,
         object_mapping=query.object_mapping,
         statement_index=query._index,
@@ -196,7 +196,7 @@ def _build_transformed_query(original_query: Query, transformed_statement: exp.E
     cls = InsertQuery if isinstance(transformed_statement, exp.Insert) else type(original_query)
 
     return cls(
-        expr=transformed_statement,
+        statement=transformed_statement,
         dialect=original_query.dialect,
         object_mapping=original_query.object_mapping,
         statement_index=original_query._index,
@@ -418,7 +418,7 @@ def _collect_insert_children(
         return
 
     update_query = UpdateQuery(
-        expr=on_conflict,
+        statement=on_conflict,
         dialect=query.dialect,
         object_mapping=object_mapping,
         statement_index=0,
@@ -490,7 +490,7 @@ def _collect_output_into_children(
         dialect=query.dialect,
     )
     child_query = InsertQuery(
-        expr=insert_expr,
+        statement=insert_expr,
         dialect=query.dialect,
         object_mapping=object_mapping,
         statement_index=0,
@@ -557,7 +557,7 @@ def _collect_merge_children(
 
         if isinstance(when_expr, exp.Update):
             update_query = UpdateQuery(
-                expr=when_expr,
+                statement=when_expr,
                 dialect=parent_query.dialect,
                 object_mapping=object_mapping,
                 statement_index=i,
@@ -568,7 +568,7 @@ def _collect_merge_children(
 
         elif isinstance(when_expr, exp.Insert):
             insert_query = InsertQuery(
-                expr=when_expr,
+                statement=when_expr,
                 dialect=parent_query.dialect,
                 object_mapping=object_mapping,
                 statement_index=i,
@@ -602,7 +602,7 @@ def _collect_multitable_insert_children(
             copied_expr.set("expression", parent_query.source_info.expression)
 
         child_query = InsertQuery(
-            expr=copied_expr,
+            statement=copied_expr,
             dialect=parent_query.dialect,
             object_mapping=object_mapping,
             statement_index=i,
@@ -643,7 +643,7 @@ _UNNAMED_TYPE_MAP: dict[type, type] = {
 
 
 def _process_unnamed(
-    statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int | str
+    statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
 ) -> Query:
     """
     Process an unnamed statement - one not inside a 'CREATE <name>' statement.
@@ -651,7 +651,7 @@ def _process_unnamed(
     query_class = _UNNAMED_TYPE_MAP.get(type(statement))
     if query_class is not None:
         query = query_class(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
         if isinstance(query, DeleteQuery) and not statement.find(exp.Insert, exp.Update, exp.Merge):
             logger.warning(
@@ -662,64 +662,65 @@ def _process_unnamed(
 
     if isinstance(statement, exp.Command) and statement.this.upper() == "CALL":
         return CallQuery(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
     if isinstance(statement, exp.Command) and (statement.this.upper() == "DO" or statement.name.upper() == "DO"):
-        return DoQuery(expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
+        return DoQuery(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
     if isinstance(statement, exp.Command) and statement.this.upper() == "EXECUTE":
         return ExecuteQuery(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
     if isinstance(statement, exp.Command) and statement.this.upper() == "SET":
         return SetQuery(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
     if isinstance(statement, exp.Command) and statement.this.upper() == "RESET":
         return ResetQuery(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
     if isinstance(statement, exp.Create):
         if statement.kind == "TABLE":
             if is_ctas_expression(statement.expression) or statement.find(exp.ExecuteAsProperty):
                 return _process_views_and_ctas(statement, dialect, object_mapping, statement_index)
             else:
-                return _process_tables(statement, dialect, object_mapping, statement_index)
+                return _process_table(statement, dialect, object_mapping, statement_index)
         elif statement.kind == "VIEW":
             return _process_views_and_ctas(statement, dialect, object_mapping, statement_index)
 
     raise exception.UnsupportedFeatureError(f"Statement of type '{type(statement)}' does not have a collector.")
 
 
-def _process_tables(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int | str
-) -> TableQuery | SequenceQuery | None:
+def _process_table(
+    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+) -> TableQuery:
     """
     Process a 'CREATE TABLE' statement.
     """
-    query = None
+    query = TableQuery(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
+    query.set_column_defs()
+    object_mapping.add_query(
+        query=query,
+        column_mapping=query.get_column_names_with_types(include_system=True),
+    )
+    query.refresh_source_and_target_info()
+    return query
 
-    if statement.kind == "TABLE":
-        # CREATE TABLE ...
-        query = TableQuery(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
-        query.set_column_defs()
-        object_mapping.add_query(
-            query=query,
-            column_mapping=query.get_column_names_with_types(include_system=True),
-        )
-        query.refresh_source_and_target_info()
-    elif statement.kind == "SEQUENCE":
-        query = SequenceQuery(
-            expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
-        object_mapping.add_query(query=query)
 
+def _process_sequence(
+    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+) -> SequenceQuery:
+    """
+    Process a 'CREATE SEQUENCE' statement.
+    """
+    query = SequenceQuery(
+        statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+    )
+    object_mapping.add_query(query=query)
     return query
 
 
 def _process_views_and_ctas(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int | str
+    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
 ) -> Query:
     """
     Convert a series of `CREATE VIEW/TABLE AS ...` SQL DDL statements into sqlglot's MappingSchema
@@ -735,7 +736,7 @@ def _process_views_and_ctas(
     if statement.kind == "VIEW":
         # CREATE VIEW ...
         query = ViewQuery(
-            expr=statement,
+            statement=statement,
             dialect=dialect,
             object_mapping=object_mapping,
             columns=col_defs,
@@ -744,7 +745,7 @@ def _process_views_and_ctas(
     elif statement.kind == "TABLE":
         # CREATE TABLE AS ...
         query = CTASQuery(
-            expr=statement,
+            statement=statement,
             dialect=dialect,
             object_mapping=object_mapping,
             columns=col_defs,
@@ -789,7 +790,7 @@ def _determine_column_defs(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> list[exp.ColumnDef]:
     """
-    Look up the columns for 'y' in 'INSERT INTO x TABLE y'
+    Determine the column definitions (name and type) of the table or view created by a CREATE statement.
     """
     if isinstance(statement.expression, exp.Values):
         # CREATE TABLE AS VALUES
@@ -830,7 +831,7 @@ def _process_functions(
     Process a "CREATE FUNCTION" statement.
     """
     query = UserDefinedFunctionQuery(
-        expr=statement,
+        statement=statement,
         dialect=dialect,
         object_mapping=object_mapping,
         statement_index=statement_index,
@@ -850,7 +851,7 @@ def _process_object(
     """
     Process a statement that creates a named object (e.g. trigger, procedure, schema) and store it in the mapping.
     """
-    query = query_class(expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
+    query = query_class(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
     object_mapping.add_query(query)
     return query
 
@@ -865,14 +866,14 @@ def _process_unregistered(
     """
     Process a statement without a named target. It is not stored in the mapping, as it cannot be looked up by name.
     """
-    return query_class(expr=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
+    return query_class(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
 
 
 _QUERY_PROCESSORS: dict[str, t.Callable] = {
-    "table": _process_tables,
+    "table": _process_table,
     "ctas": _process_views_and_ctas,
     "view": _process_views_and_ctas,
-    "sequence": _process_tables,
+    "sequence": _process_sequence,
     "function": _process_functions,
 }
 

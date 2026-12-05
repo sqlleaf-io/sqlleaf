@@ -10,14 +10,14 @@ class FetchQuery(Query):
 
     def __init__(
         self,
-        expr: pgexp.PGFetch,
+        statement: pgexp.PGFetch,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=None,

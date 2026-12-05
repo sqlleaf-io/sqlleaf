@@ -12,19 +12,19 @@ class UpdateQuery(Query):
 
     def __init__(
         self,
-        expr: exp.Update,
+        statement: exp.Update,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
         table: exp.Table | None = None,
     ):
         if not table:
-            table = util.get_table(expr)
+            table = util.get_table(statement)
 
-        if isinstance(expr, exp.OnConflict):
-            source = expr
+        if isinstance(statement, exp.OnConflict):
+            source = statement
         else:
-            source = expr.args["expressions"]
+            source = statement.args["expressions"]
         target = table
 
         source_type = self._determine_expression_type(source, dialect)
@@ -32,7 +32,7 @@ class UpdateQuery(Query):
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),

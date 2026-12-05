@@ -12,12 +12,12 @@ class MultitableInsertQuery(Query):
 
     def __init__(
         self,
-        expr: exp.MultitableInserts,
+        statement: exp.MultitableInserts,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
-        source = expr.args["source"]
+        source = statement.args["source"]
         source_type = SqlObjectType.SELECT
 
         # For multi-table inserts, the target is actually multiple tables,
@@ -25,11 +25,11 @@ class MultitableInsertQuery(Query):
         # We'll use the first one or a dummy for the parent query.
         # The children will have the actual target info.
         # TODO: fix this.
-        target = expr.expressions[0].this.this
+        target = statement.expressions[0].this.this
 
         super().__init__(
             dialect=dialect,
-            statement=expr,
+            statement=statement,
             statement_index=statement_index,
             object_mapping=object_mapping,
             source_info=SourceInfo(expression=source, type=source_type),
