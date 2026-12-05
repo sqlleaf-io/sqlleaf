@@ -99,29 +99,7 @@ def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None
         table.set("db", None)
 
 
-def expand_output_star(expressions: list[exp.Expr], column_names: list[str]) -> list[exp.Expr]:
-    """
-    Expand an 'inserted.*' or 'deleted.*' star in a T-SQL OUTPUT clause into one column per name in `column_names`.
-
-    Example:
-        OUTPUT inserted.* INTO t2 (id, val)  with column_names ['id', 'val']
-        ->
-        OUTPUT inserted.id, inserted.val INTO t2 (id, val)
-    """
-    expanded = []
-    for expr in expressions:
-        if (
-            isinstance(expr, exp.Column)
-            and isinstance(expr.this, exp.Star)
-            and expr.table.lower() in ("inserted", "deleted")
-        ):
-            expanded.extend(exp.column(name, table=expr.table) for name in column_names)
-        else:
-            expanded.append(expr)
-    return expanded
-
-
-def _expand_output_star(query: Query, statement: exp.Expr) -> None:
+def expand_output_star(query: Query, statement: exp.Expr) -> None:
     """
     Expand the 'inserted.*' or 'deleted.*' star in a T-SQL 'OUTPUT .. INTO' clause into one column per
     column of the target table, so that the OUTPUT expressions are fully qualified.
@@ -144,7 +122,17 @@ def _expand_output_star(query: Query, statement: exp.Expr) -> None:
         return
 
     column_names = [c.name for c in table_query.get_column_defs()]
-    returning.set("expressions", expand_output_star(returning.expressions, column_names))
+    expanded = []
+    for expr in returning.expressions:
+        if (
+            isinstance(expr, exp.Column)
+            and isinstance(expr.this, exp.Star)
+            and expr.table.lower() in ("inserted", "deleted")
+        ):
+            expanded.extend(exp.column(name, table=expr.table) for name in column_names)
+        else:
+            expanded.append(expr)
+    returning.set("expressions", expanded)
 
 
 def _rename_returning_columns(statement: exp.CTE, child_table: exp.Table) -> None:
