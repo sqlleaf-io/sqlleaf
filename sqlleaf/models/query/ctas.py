@@ -6,6 +6,7 @@ from sqlleaf import mappings, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 from sqlleaf.models.query.table import TableQuery
+from sqlleaf.processors.transformer import expander
 from sqlleaf.typing import SourceInfo, TargetInfo
 from sqlleaf.util import validate_athena_table_options
 
@@ -30,12 +31,7 @@ class CTASQuery(Query):
                 source = exec_prop.this
 
         target = util.get_table(expr)
-        if not target.db and object_mapping.current_user_schema:
-            # Set the schema as the currently selected one
-            default_schema = object_mapping.get_current_schema(expr)
-            target.set("db", exp.to_identifier(default_schema))
-        if target.db and not target.catalog and (catalog := object_mapping.get_current_catalog(target)):
-            target.set("catalog", exp.to_identifier(catalog))
+        expander.qualify_target_table(target, expr, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)

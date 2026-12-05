@@ -5,6 +5,7 @@ from sqlglot import exp
 from sqlleaf import mappings, util
 from sqlleaf.models.query.base import Query
 from sqlleaf.models.query.table import TableQuery
+from sqlleaf.processors.transformer import expander
 from sqlleaf.typing import SourceInfo, TargetInfo
 
 
@@ -21,11 +22,7 @@ class ViewQuery(Query):
     ) -> None:
         source = expr.expression
         target = util.get_table(expr)
-
-        if not target.db and object_mapping.current_user_schema:
-            # Set the schema as the currently selected one
-            default_schema = object_mapping.get_current_schema(expr)
-            target.set("db", exp.to_identifier(default_schema))
+        expander.qualify_target_schema(target, expr, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)
