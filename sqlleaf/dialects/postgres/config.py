@@ -19,6 +19,7 @@ class PostgresConfig(DialectConfig):
         "xmin": "OID",
     }
     DEFAULT_CATALOGS = ["postgres", "template0", "template1"]
+    SEQUENCE_FUNCTIONS = ["nextval", "currval", "setval"]
 
     @property
     def SYSTEM_COLUMNS(self) -> list[exp.ColumnDef]:

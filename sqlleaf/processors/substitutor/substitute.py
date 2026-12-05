@@ -311,7 +311,7 @@ def _resolve_call_args(query: CallQuery) -> list[exp.Expr]:
     return resolved_args
 
 
-def substitute_call(query: CallQuery) -> tuple[list[exp.Expr], dict[str, mappings.ParamBinding]]:
+def resolve_call_statements(query: CallQuery) -> tuple[list[exp.Expr], dict[str, mappings.ParamBinding]]:
     """
     Substitutes a CALL statement's arguments into the statmenets inside its body and returns them.
     Circular references in procedure-to-procedure calls could cause infinite recursion.

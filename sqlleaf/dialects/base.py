@@ -36,6 +36,8 @@ class DialectConfig:
     DEFAULT_TEMPORARY_SCHEMA: str = ""
     # The language of procedures that do not declare one explicitly
     DEFAULT_PROCEDURE_LANGUAGE: str = ""
+    # The functions that take a sequence name as their first argument (e.g. nextval('my_seq'))
+    SEQUENCE_FUNCTIONS: list[str] = []
     # Metadata fields, keyed by their suffix (e.g. '$files' in 'my_table$files'), mapped to their column names and types
     METADATA_FIELDS: dict[str, dict[str, str]] = {}
 
