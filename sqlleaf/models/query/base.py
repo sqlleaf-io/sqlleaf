@@ -41,7 +41,8 @@ class Query:
         annotate_types(statement, dialect=dialect, schema=object_mapping, overwrite_types=True)
 
         self.statement: exp.Expr = statement
-        self.statement_index = statement_index  # The position of this query within a list of queries
+        self._index = statement_index  # The position of this query within its parent's list of queries
+        self.holder: QueryHolder | None = None
 
         self.source_info, self.target_info = self._resolve_source_and_target_info(source_info, target_info)
 
@@ -253,11 +254,16 @@ class Query:
             )
         return self.target_info.expression
 
-    def get_statement_index(self) -> str:
+    @property
+    def statement_index(self) -> str:
         """
-        Get the statement index for this query (including its parents).
+        The position of this query in the list of all queries processed, including its parents' positions.
+        For example, an index of '2:0:1' means 'the third query's first query's second query'.
         """
-        return str(self.statement_index)
+        parent_holder = self.holder.parent_holder if self.holder else None
+        if parent_holder is None:
+            return str(self._index)
+        return f"{parent_holder.original.statement_index}:{self._index}"
 
     def get_ctes(self) -> list:
         return []
