@@ -10,11 +10,7 @@ from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.models.query import Query, ViewQuery
-from sqlleaf.processors.substitutor.substitute import (
-    replace_variables_in_expression,
-    substitute_parameters,
-    substitute_session_variables,
-)
+from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
@@ -76,8 +72,8 @@ class BaseQueryTransformer:
         BEFORE the type-specific transformations.
         """
         # TODO: put this function and set_variables_in_scope() into a dedicated variable scope class
-        replace_variables_in_expression(statement, self.query)
-        self._convert_to_query_to_select(statement)
+        substitute.replace_variables_in_expression(statement, self.query)
+        self._unnest_to_query_to_select(statement)
         self._convert_table_to_select(statement)
         self._convert_exclude_columns_to_except(statement)
         self._convert_identity_type_argument(statement)
@@ -128,7 +124,7 @@ class BaseQueryTransformer:
             )
         return statement
 
-    def substitute_execute_plan(self, execute_name: str, execute_arguments: t.Sequence[exp.Expr]) -> exp.Expr:
+    def transform_execute_into_plans_statement(self, execute_name: str, execute_arguments: t.Sequence[exp.Expr]) -> exp.Expr:
         """
         Returns a copy of the statement of the PREPARE that an EXECUTE refers to, with the arguments substituted.
         Shared by the transformers of 'EXECUTE <plan>' and 'CREATE TABLE AS EXECUTE <plan>'.
@@ -157,38 +153,16 @@ class BaseQueryTransformer:
 
         prepare_stmt = matched_prepare.source_info.expression
         if prepare_stmt.find(exp.Placeholder):
-            result_expr = self._substitute_placeholders(prepare_stmt.copy(), execute_arguments)
+            result_expr = substitute.substitute_placeholders(prepare_stmt.copy(), execute_arguments, self.query.object_mapping)
         else:
             positional_map = {str(i + 1): arg for i, arg in enumerate(execute_arguments)}
-            result_expr = substitute_parameters(prepare_stmt.copy(), None, {}, positional_map)
+            result_expr = substitute.substitute_parameters(prepare_stmt.copy(), None, {}, positional_map)
 
         if session_variables := object_mapping.variables.get_variables():
-            result_expr = substitute_session_variables(result_expr, session_variables)
+            result_expr = substitute.substitute_session_variables(result_expr, session_variables)
         return result_expr
 
-    def _substitute_placeholders(self, statement: exp.Expr, arguments: t.Sequence[exp.Expr]) -> exp.Expr:
-        """
-        Replaces MySQL '?' placeholders, in order, with the values of the EXECUTE ... USING variables.
-        An undefined user variable is NULL in MySQL.
-
-        Example:
-            PREPARE stmt FROM 'SELECT name FROM source WHERE amount > ?';
-            SET @min = 10;
-            EXECUTE stmt USING @min;
-            ->
-            SELECT name FROM source WHERE amount > 10;
-        """
-        values = []
-        for argument in arguments:
-            value = self.query.object_mapping.variables.get_variable(argument.this.name, raise_on_missing=False)
-            values.append(value.copy() if value is not None else exp.Null())
-
-        for placeholder, value in zip(list(statement.find_all(exp.Placeholder)), values):
-            placeholder.replace(value)
-
-        return statement
-
-    def _convert_to_query_to_select(self, statement: exp.Expr) -> None:
+    def _unnest_to_query_to_select(self, statement: exp.Expr) -> None:
         """
         Convert Snowflake's TABLE(TO_QUERY(SQL => '...')) into an inline subquery.
 
@@ -595,20 +569,6 @@ class BaseQueryTransformer:
             "ctes": ctes,
         }
 
-    @staticmethod
-    def _extract_multitable_insert_context(statement: exp.Insert) -> dict | None:
-        """
-        Extract the shared source from the parent MultitableInserts statement.
-        """
-        multitable_insert = statement.find_ancestor(exp.MultitableInserts)
-        if not multitable_insert:
-            return None
-
-        source = multitable_insert.args.get("source")
-        return {
-            "source": source,
-        }
-
     def resolve_cte_target(self, target: exp.Table | exp.Schema) -> exp.Table | exp.Schema:
         """
         Resolve an INSERT target that names a CTE in the statement's WITH clause to the table the CTE selects from.
@@ -968,6 +928,6 @@ class BaseQueryTransformer:
             resolved_using = object_mapping.variables.get_variables_for(expressions=using)
             if resolved_using:
                 positional_map = {str(i + 1): value for i, value in enumerate(resolved_using)}
-                resolved_stmt = substitute_parameters(resolved_stmt, None, {}, positional_map)
+                resolved_stmt = substitute.substitute_parameters(resolved_stmt, None, {}, positional_map)
 
         return resolved_stmt

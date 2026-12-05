@@ -110,6 +110,20 @@ class InsertTransformer(BaseQueryTransformer):
         return insert_expr
 
     @staticmethod
+    def _extract_multitable_insert_context(statement: exp.Insert) -> dict | None:
+        """
+        Extract the shared source from the parent MultitableInserts statement.
+        """
+        multitable_insert = statement.find_ancestor(exp.MultitableInserts)
+        if not multitable_insert:
+            return None
+
+        source = multitable_insert.args.get("source")
+        return {
+            "source": source,
+        }
+
+    @staticmethod
     def _extract_value_lists(expression: exp.Expression) -> list[list[exp.Expression]]:
         """
         Handles exp.Tuple, exp.Select, and exp.Union.

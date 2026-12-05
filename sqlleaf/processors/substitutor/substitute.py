@@ -102,7 +102,7 @@ def _find_arg(args: list[exp.Expr], param: FunctionParam, index: int) -> exp.Exp
     return None
 
 
-def _build_param_maps(
+def _build_parameter_maps(
     args: list[exp.Expr],
     params: list[FunctionParam],
     params_from_variables: dict[str, exp.Expr | None],
@@ -115,6 +115,7 @@ def _build_param_maps(
         param_map = {"x": 1, "y": 2}
         positional_map = {"1": 1, "2": 2}
     """
+    logger.debug(f"Building parameter maps for arguments: {[param.name for param in params]}")
     param_map = {}
     positional_map = {}
 
@@ -150,21 +151,6 @@ def _build_param_maps(
     return param_map, positional_map
 
 
-def transform_function_arguments(
-    node: exp.Anonymous, query: UserDefinedFunctionQuery
-) -> tuple[dict[str, exp.Expr], dict[str, exp.Expr]]:
-    """
-    Transforms every argument passed to the UDF into the correct format.
-
-    Example:
-        For a UDF with parameters `(x, y)` called as `my_udf(1, y => 2)`, returns:
-        param_map = {"x": 1, "y": 2}
-        positional_map = {"1": 1, "2": 2}
-    """
-    logger.debug(f"Transforming arguments for UDF: {query.name}")
-    return _build_param_maps(args=node.expressions, params=query.parameters, params_from_variables={})
-
-
 def substitute_cursor_parameters(
     cursor_query: exp.Expr,
     call_args: list[exp.Expr],
@@ -183,7 +169,7 @@ def substitute_cursor_parameters(
     """
     params = [FunctionParam(name=arg.this.name, type=arg.args.get("kind")) for arg in cursor_args]
     params_from_variables = {param.name: object_mapping.variables.get_variable(param.name, raise_on_missing=False) for param in params}
-    param_map, positional_map = _build_param_maps(args=call_args or [], params=params, params_from_variables=params_from_variables)
+    param_map, positional_map = _build_parameter_maps(args=call_args or [], params=params, params_from_variables=params_from_variables)
     return substitute_parameters(cursor_query, None, param_map, positional_map)
 
 
@@ -425,7 +411,9 @@ def _substitute_udf(node: exp.Anonymous, query: UserDefinedFunctionQuery) -> lis
     if query.return_type and query.return_type.this == exp.DataType.Type.NULL:
         return [exp.select(exp.Null())]
 
-    param_map, positional_map = transform_function_arguments(node, query)
+    param_map, positional_map = _build_parameter_maps(
+        args=node.expressions, params=query.parameters, params_from_variables={}
+    )
 
     replacement_exprs = []
     for stmt in query.inner_statements:
@@ -448,7 +436,9 @@ def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, str]]:
 
         # Check for any DML inner statements (e.g. INSERT ... VALUES ... RETURNING)
         raw_inner = matched_udf.inner_statements
-        param_map, positional_map = transform_function_arguments(node, matched_udf)
+        param_map, positional_map = _build_parameter_maps(
+            args=node.expressions, params=matched_udf.parameters, params_from_variables={}
+        )
         parent_index = query.get_statement_index()
         for idx, raw_stmt in enumerate(raw_inner):
             if isinstance(raw_stmt, (exp.Insert, exp.Update, exp.Delete, exp.Merge)) and raw_stmt.args.get("returning"):
@@ -711,3 +701,26 @@ def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
             if variable is not None:
                 logger.debug(f"Replacing column '{column.name}' with variable '{str(variable)}'")
                 column.replace(variable.copy())
+
+
+def substitute_placeholders(statement: exp.Expr, arguments: t.Sequence[exp.Expr], object_mapping: mappings.ObjectMapping) -> exp.Expr:
+    """
+    Replaces MySQL '?' placeholders, in order, with the values of the EXECUTE ... USING variables.
+    An undefined user variable is NULL in MySQL.
+
+    Example:
+        PREPARE stmt FROM 'SELECT name FROM source WHERE amount > ?';
+        SET @min = 10;
+        EXECUTE stmt USING @min;
+        ->
+        SELECT name FROM source WHERE amount > 10;
+    """
+    values = []
+    for argument in arguments:
+        value = object_mapping.variables.get_variable(argument.this.name, raise_on_missing=False)
+        values.append(value.copy() if value is not None else exp.Null())
+
+    for placeholder, value in zip(list(statement.find_all(exp.Placeholder)), values):
+        placeholder.replace(value)
+
+    return statement
