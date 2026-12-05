@@ -60,12 +60,9 @@ def process_statement(
         statement = util.restore_temporary_prefix(statement)
 
     if not kind:
-        if isinstance(statement, exp.Command):
-            kind, supported = _classify_command(statement, dialect)
-            if not kind or not supported:
-                return None
-        if not kind:
-            statement, kind = _determine_query_kind(statement, dialect)
+        statement, kind, supported = _classify_statement(statement, dialect)
+        if not supported:
+            return None
 
     stmt = normalize_identifiers(statement, dialect=dialect, store_original_column_identifiers=True)
     stmt = _unnest_values_inside_select(stmt, dialect=dialect)
@@ -125,6 +122,20 @@ def process_statement(
                 transform_query(child_holder)
 
     return holder
+
+
+def _classify_statement(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, str, bool]:
+    """
+    Classify a statement into a (statement, kind, is_supported) tuple.
+    The returned statement may differ from the input (e.g. a parenthesised query is unwrapped).
+    An unrecognised command has an empty kind and is not supported.
+    """
+    if isinstance(statement, exp.Command):
+        kind, supported = _classify_command(statement, dialect)
+        return statement, kind, bool(kind) and supported
+
+    statement, kind = _determine_query_kind(statement, dialect)
+    return statement, kind, True
 
 
 def transform_query(query_holder: QueryHolder) -> None:
@@ -350,19 +361,12 @@ def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapp
         if not stmt:
             continue
 
-        kind = ""
-        if isinstance(stmt, exp.Command):
-            kind, supported = _classify_command(stmt, dialect)
+        stmt, kind, supported = _classify_statement(stmt, dialect)
+        if not supported:
             if not kind:
                 logger.warning(f"Unsupported statement: {stmt.sql(dialect=dialect)}")
-                unsupported.append((index, stmt))
-                continue
-            if not supported:
-                unsupported.append((index, stmt))
-                continue
-
-        if not kind:
-            stmt, kind = _determine_query_kind(stmt, dialect)
+            unsupported.append((index, stmt))
+            continue
 
         holder = process_statement(stmt, dialect, object_mapping, statement_index=index, kind=kind)
         if holder is not None:
@@ -642,6 +646,16 @@ _UNNAMED_TYPE_MAP: dict[type, type] = {
 }
 
 
+# The Query class of an exp.Command, keyed by its upper-cased command name
+_COMMAND_TYPE_MAP: dict[str, type] = {
+    "CALL": CallQuery,
+    "DO": DoQuery,
+    "EXECUTE": ExecuteQuery,
+    "SET": SetQuery,
+    "RESET": ResetQuery,
+}
+
+
 def _process_unnamed(
     statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
 ) -> Query:
@@ -660,24 +674,14 @@ def _process_unnamed(
             )
         return query
 
-    if isinstance(statement, exp.Command) and statement.this.upper() == "CALL":
-        return CallQuery(
-            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
-    if isinstance(statement, exp.Command) and (statement.this.upper() == "DO" or statement.name.upper() == "DO"):
-        return DoQuery(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
-    if isinstance(statement, exp.Command) and statement.this.upper() == "EXECUTE":
-        return ExecuteQuery(
-            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
-    if isinstance(statement, exp.Command) and statement.this.upper() == "SET":
-        return SetQuery(
-            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
-    if isinstance(statement, exp.Command) and statement.this.upper() == "RESET":
-        return ResetQuery(
-            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
-        )
+    if isinstance(statement, exp.Command):
+        command = "DO" if statement.name.upper() == "DO" else statement.this.upper()
+        query_class = _COMMAND_TYPE_MAP.get(command)
+        if query_class is not None:
+            return query_class(
+                statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+            )
+
     if isinstance(statement, exp.Create):
         if statement.kind == "TABLE":
             if is_ctas_expression(statement.expression) or statement.find(exp.ExecuteAsProperty):
