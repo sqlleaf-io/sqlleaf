@@ -9,7 +9,7 @@ from sqlleaf.util import restore_temporary_prefix
 logger = logging.getLogger("sqlleaf")
 
 
-def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, str]:
+def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, str]:
     """
     Determine a query's "kind" from the expression, which maps to how it will be processed.
     """
@@ -48,7 +48,7 @@ def _determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, 
     return statement, kind
 
 
-def _classify_command(stmt: exp.Command, dialect: str) -> tuple[str, bool]:
+def classify_command(stmt: exp.Command, dialect: str) -> tuple[str, bool]:
     """
     Classify an exp.Command node into a (kind, is_supported) pair.
     kind='' means the command is not recognised and should be treated as unsupported.
