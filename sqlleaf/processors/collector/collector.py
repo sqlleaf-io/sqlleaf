@@ -190,12 +190,7 @@ def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
             f"EXECUTE of a prepared statement of type '{type(statement)}' is not supported."
         )
 
-    return cls(
-        statement=statement,
-        dialect=query.dialect,
-        object_mapping=query.object_mapping,
-        statement_index=query._index,
-    )
+    return _make_query(cls, statement, from_query=query, statement_index=query._index)
 
 
 def _build_transformed_query(original_query: Query, transformed_statement: exp.Expr) -> Query:
@@ -205,12 +200,31 @@ def _build_transformed_query(original_query: Query, transformed_statement: exp.E
     """
     cls = InsertQuery if isinstance(transformed_statement, exp.Insert) else type(original_query)
 
-    return cls(
-        statement=transformed_statement,
-        dialect=original_query.dialect,
-        object_mapping=original_query.object_mapping,
-        statement_index=original_query._index,
+    return _make_query(cls, transformed_statement, from_query=original_query, statement_index=original_query._index)
+
+
+def _make_query(
+    query_class: type[Query], statement: exp.Expr, from_query: Query, statement_index: int, **kwargs: t.Any
+) -> Query:
+    """
+    Create a Query that shares its dialect and object mapping with an existing query.
+    """
+    return query_class(
+        statement=statement,
+        dialect=from_query.dialect,
+        object_mapping=from_query.object_mapping,
+        statement_index=statement_index,
+        **kwargs,
     )
+
+
+def _attach_child_to_holder(parent_holder: QueryHolder, query: Query) -> QueryHolder:
+    """
+    Wrap a query in a new QueryHolder and attach it as a downstream holder of the parent.
+    """
+    holder = QueryHolder(original=query)
+    parent_holder.add_downstream_holder(holder)
+    return holder
 
 
 def _resolve_call_sites(
@@ -324,14 +338,14 @@ def _collect_structural_children(
     already-parsed statement, such as a MERGE's child INSERT/UPDATE statements, or a CTE with an INSERT.
     """
     if isinstance(query, InsertQuery):
-        _collect_insert_children(query, holder, object_mapping)
+        _collect_insert_children(query, holder)
     elif isinstance(query, MergeQuery):
-        _collect_merge_children(query, holder, object_mapping)
+        _collect_merge_children(query, holder)
     elif isinstance(query, MultitableInsertQuery):
-        _collect_multitable_insert_children(query, holder, object_mapping)
+        _collect_multitable_insert_children(query, holder)
 
     if isinstance(query, (InsertQuery, UpdateQuery, DeleteQuery)):
-        _collect_output_into_children(query, holder, object_mapping)
+        _collect_output_into_children(query, holder)
 
     if not isinstance(query, (CopyQuery, PutQuery)):
         _collect_writable_cte_queries(query, holder, dialect, object_mapping)
@@ -402,13 +416,10 @@ def _collect_writable_cte_queries(
 
         query = _process_unnamed(cte_expr, dialect, object_mapping, i)
         # Detach the query in the AST so that certain transformations work later
-        downstream_holder = QueryHolder(original=query)
-        parent_holder.add_downstream_holder(downstream_holder)
+        _attach_child_to_holder(parent_holder, query)
 
 
-def _collect_insert_children(
-    query: InsertQuery, parent_holder: QueryHolder, object_mapping: mappings.ObjectMapping
-) -> None:
+def _collect_insert_children(query: InsertQuery, parent_holder: QueryHolder) -> None:
     """
     Collect any additional queries inside an INSERT. For Postgres, this is 'INSERT .. ON CONFLICT DO UPDATE'.
     """
@@ -416,23 +427,15 @@ def _collect_insert_children(
         return
 
     on_conflict = query.statement.args.get("conflict")
-
     if not isinstance(on_conflict, exp.OnConflict) or on_conflict.args["action"].name == "DO NOTHING":
         return
 
-    update_query = UpdateQuery(
-        statement=on_conflict,
-        dialect=query.dialect,
-        object_mapping=object_mapping,
-        statement_index=0,
-        table=query.get_target_as_table(),
-    )
-    downstream_holder = QueryHolder(original=update_query)
-    parent_holder.add_downstream_holder(downstream_holder)
+    update_query = _make_query(UpdateQuery, on_conflict, from_query=query, statement_index=0, table=query.get_target_as_table())
+    _attach_child_to_holder(parent_holder, update_query)
 
 
 def _collect_output_into_children(
-    query: InsertQuery | UpdateQuery | DeleteQuery, parent_holder: QueryHolder, object_mapping: mappings.ObjectMapping
+    query: InsertQuery | UpdateQuery | DeleteQuery, parent_holder: QueryHolder
 ) -> None:
     """
     Collect the T-SQL 'OUTPUT <pseudotable>.<col> INTO <table> (<col>)' clause of an INSERT, UPDATE or DELETE
@@ -492,14 +495,7 @@ def _collect_output_into_children(
         columns=[exp.to_identifier(col.name) for col in columns] or None,
         dialect=query.dialect,
     )
-    child_query = InsertQuery(
-        statement=insert_expr,
-        dialect=query.dialect,
-        object_mapping=object_mapping,
-        statement_index=0,
-    )
-    downstream_holder = QueryHolder(original=child_query)
-    parent_holder.add_downstream_holder(downstream_holder)
+    _attach_child_to_holder(parent_holder, _make_query(InsertQuery, insert_expr, from_query=query, statement_index=0))
 
 
 def _map_output_pseudocolumn(
@@ -521,9 +517,7 @@ def _map_output_pseudocolumn(
     return exp.column(node.name, table=target_alias)
 
 
-def _collect_merge_children(
-    parent_query: MergeQuery, parent_holder: QueryHolder, object_mapping: mappings.ObjectMapping
-) -> None:
+def _collect_merge_children(parent_query: MergeQuery, parent_holder: QueryHolder) -> None:
     """
     Transform any nested statements (INSERT or UPDATE) into fully qualified queries.
 
@@ -559,32 +553,20 @@ def _collect_merge_children(
         when_expr = util.copy_expression(when)
 
         if isinstance(when_expr, exp.Update):
-            update_query = UpdateQuery(
-                statement=when_expr,
-                dialect=parent_query.dialect,
-                object_mapping=object_mapping,
-                statement_index=i,
-                table=merge.get_target_as_table(),
+            update_query = _make_query(
+                UpdateQuery, when_expr, from_query=parent_query, statement_index=i, table=merge.get_target_as_table()
             )
-            downstream_holder = QueryHolder(original=update_query)
-            parent_holder.add_downstream_holder(downstream_holder)
+            _attach_child_to_holder(parent_holder, update_query)
 
         elif isinstance(when_expr, exp.Insert):
-            insert_query = InsertQuery(
-                statement=when_expr,
-                dialect=parent_query.dialect,
-                object_mapping=object_mapping,
-                statement_index=i,
-                table=merge.get_target_as_table(),
+            insert_query = _make_query(
+                InsertQuery, when_expr, from_query=parent_query, statement_index=i, table=merge.get_target_as_table()
             )
             insert_query.target_info = merge.target_info
-            downstream_holder = QueryHolder(original=insert_query)
-            parent_holder.add_downstream_holder(downstream_holder)
+            _attach_child_to_holder(parent_holder, insert_query)
 
 
-def _collect_multitable_insert_children(
-    parent_query: MultitableInsertQuery, parent_holder: QueryHolder, object_mapping: mappings.ObjectMapping
-) -> None:
+def _collect_multitable_insert_children(parent_query: MultitableInsertQuery, parent_holder: QueryHolder) -> None:
     """
     Extract the ConditionalInsert (exp.Insert) branches from a Multitable INSERT statement.
     """
@@ -604,14 +586,7 @@ def _collect_multitable_insert_children(
             # This happens in Snowflake multi-table inserts without explicit VALUES.
             copied_expr.set("expression", parent_query.source_info.expression)
 
-        child_query = InsertQuery(
-            statement=copied_expr,
-            dialect=parent_query.dialect,
-            object_mapping=object_mapping,
-            statement_index=i,
-        )
-        downstream_holder = QueryHolder(original=child_query)
-        parent_holder.add_downstream_holder(downstream_holder)
+        _attach_child_to_holder(parent_holder, _make_query(InsertQuery, copied_expr, from_query=parent_query, statement_index=i))
 
 
 _UNNAMED_TYPE_MAP: dict[type, type] = {
@@ -882,7 +857,7 @@ def _is_unnamed_kind(kind: str) -> bool:
 
 def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:
     """
-    Parse a script with sqlglot. The generic dialect also accepts IN/OUT/INOUT parameter modes.
+    Parse a script with sqlglot.
     """
     if dialect == "":
         raise exception.SqlLeafException("An empty dialect cannot be provided.")
