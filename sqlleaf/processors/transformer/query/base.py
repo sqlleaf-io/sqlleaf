@@ -17,6 +17,7 @@ from sqlleaf.processors.transformer.expressions import (
     rewrite_values_statement,
     simplify_operators,
     simplify_row,
+    unnest_values_inside_select,
 )
 from sqlleaf.typing import E, SqlObjectType
 
@@ -70,6 +71,7 @@ class BaseQueryTransformer:
         """
         # TODO: put this function and set_variables_in_scope() into a dedicated variable scope class
         substitute.replace_variables_in_expression(statement, self.query)
+        statement = unnest_values_inside_select(statement, dialect=self.query.dialect)
         self._unnest_to_query_to_select(statement)
         self._convert_table_to_select(statement)
         self._convert_exclude_columns_to_except(statement)

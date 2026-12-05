@@ -21,21 +21,6 @@ def add_parens_for_composite_field_access(statement: exp.Expr) -> None:
             dot.set("this", exp.Paren(this=left.copy()))
 
 
-def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
-    """
-    Simplify MySQL's VALUES ROW(...) syntax by flattening the ROW() function.
-
-    Example:
-        VALUES (ROW(1, 2)), (ROW(3, 4)) -> VALUES (1, 2), (3, 4)
-    """
-    if dialect == "mysql":
-        for tuple_node in values_expr.expressions:
-            if isinstance(tuple_node, exp.Tuple) and len(tuple_node.expressions) == 1:
-                inner = tuple_node.expressions[0]
-                if util.is_row_function(inner):
-                    tuple_node.set("expressions", [e.copy() for e in inner.expressions])
-
-
 def simplify_row(statement: exp.Expr, query: Query) -> None:
     """
     Simplify occurrences of the ROW() function.
