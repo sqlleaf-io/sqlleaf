@@ -16,8 +16,8 @@ class ViewQuery(Query):
         expr: exp.Create,
         dialect: str,
         object_mapping: mappings.ObjectMapping,
-        columns: list[exp.ColumnDef],
         statement_index: int,
+        columns: list[exp.ColumnDef] | None = None,
     ) -> None:
         source = expr.expression
         target = util.get_table(expr)
@@ -38,7 +38,7 @@ class ViewQuery(Query):
             source_info=SourceInfo(expression=source, type=source_type),
             target_info=TargetInfo(expression=target, type=target_type),
         )
-        self.column_defs: list[exp.ColumnDef] = columns
+        self.column_defs: list[exp.ColumnDef] = columns or []
         self.inherited_by: list[TableQuery] = []
 
         self.property: str = util.find_property(expr, self.target_info.expression, dialect)

@@ -8,7 +8,6 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from sqlleaf import exception, mappings, util
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
 from sqlleaf.processors.collector.classify import (
@@ -665,7 +664,6 @@ def _process_views_and_ctas(
             dialect=dialect,
             object_mapping=object_mapping,
             columns=col_defs,
-            system_columns=DialectConfig(dialect).SYSTEM_COLUMNS,
             statement_index=statement_index,
         )
     else:

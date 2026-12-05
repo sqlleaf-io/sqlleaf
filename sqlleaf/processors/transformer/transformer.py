@@ -177,10 +177,6 @@ def _build_transformed_query(
                 raise exception.UnsupportedFeatureError(
                     f"EXECUTE of a prepared statement of type '{type(transformed_statement)}' is not supported."
                 )
-        elif cls == CTASQuery:
-            kwargs |= {"columns": original_query.column_defs, "system_columns": original_query.system_column_defs}
-        elif cls == ViewQuery:
-            kwargs |= {"columns": original_query.column_defs}
 
         new_query = cls(**kwargs)
 
