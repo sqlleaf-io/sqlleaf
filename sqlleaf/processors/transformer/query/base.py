@@ -104,11 +104,11 @@ class BaseQueryTransformer:
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
-        expander._qualify_sequence_names(statement, self.query.object_mapping)
-        expander._qualify_next_value_for_sequences(statement, self.query.object_mapping)
+        expander.qualify_sequence_names(statement, self.query.object_mapping)
+        expander.qualify_next_value_for_sequences(statement, self.query.object_mapping)
         self._add_aliases_to_udfs(statement)
-        expander._qualify_function_columns(statement, self.query.dialect)
-        expander._apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
+        expander.qualify_function_columns(statement, self.query.dialect)
+        expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         rewrite_functional_notation_columns(statement)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
@@ -313,7 +313,7 @@ class BaseQueryTransformer:
                     normalize_values(self.query, cte_expr.this)
 
             # Rename the columns and replace the INSERT with the SELECT
-            expander._rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
+            expander.rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
 
     def _convert_insert_defaults_to_values(self, statement: exp.Insert) -> None:
         """
