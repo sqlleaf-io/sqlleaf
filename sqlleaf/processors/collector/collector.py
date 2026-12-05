@@ -10,28 +10,14 @@ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
-from sqlleaf.processors.collector.classify import (
-    _classify_command,
-    _determine_query_kind,
-    is_ctas_expression,
-)
+from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander, transformer
 from sqlleaf.processors.transformer.expressions import unnest_values_inside_select
 
 logger = logging.getLogger("sqlleaf")
 
-IMMEDIATE_TRANSFORM = (BlockQuery, CaseQuery, ExceptionQuery, ForInQuery, IfQuery, LoopQuery, OpenQuery, WhileQuery)
-
-# The Query class of the statement of a plan or command that has been substituted into an EXECUTE
-_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[Query]] = {
-    exp.Insert: InsertQuery,
-    exp.Update: UpdateQuery,
-    exp.Delete: DeleteQuery,
-    exp.Merge: MergeQuery,
-    exp.Select: SelectQuery,
-    exp.Union: SelectQuery,
-}
+TRANSFORM_BEFORE_COLLECT = (BlockQuery, CaseQuery, ExceptionQuery, ForInQuery, IfQuery, LoopQuery, OpenQuery, WhileQuery)
 
 """
 Parses text for SQL statements and collects them into Query models.
@@ -43,6 +29,70 @@ class CollectQueryResult:
     queries: list[QueryHolder] = field(default_factory=list)  # Successfully processed, top-level queries
     unknown: dict[str, int] = field(default_factory=dict)  # Unsupported by sqlleaf (no handler)
     unsupported: list[tuple[int, exp.Expr]] = field(default_factory=list)  # Unsupported by sqlglot (no grammar)
+
+
+def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapping) -> CollectQueryResult:
+    """
+    Parse a series of SQL statements provided as text.
+    This includes tables, views, procedures, functions, sequences, etc.
+
+    Each query may contain multiple child queries. For example, a stored procedure often
+    has multiple individual queries; or a MERGE query has INSERTs or UPDATEs in its WHEN clauses.
+
+    The statements must be provided in the order in which they depend on each other.
+    If B depends on A, A must be created before B.
+    """
+    queries: list[QueryHolder] = []
+    unknown: dict[str, int] = {}
+    unsupported: list[tuple[int, exp.Expr]] = []
+
+    parsed = _split_combined_statements(_parse_statements(text, dialect=dialect))
+    for index, stmt in enumerate(parsed):
+        if not stmt:
+            continue
+
+        stmt, kind, supported = _classify_statement(stmt, dialect)
+        if not supported:
+            if not kind:
+                logger.warning(f"Unsupported statement: {stmt.sql(dialect=dialect)}")
+            unsupported.append((index, stmt))
+            continue
+
+        holder = process_statement(stmt, dialect, object_mapping, statement_index=index, kind=kind)
+        if holder is not None:
+            queries.append(holder)
+        elif _is_unnamed_kind(kind):
+            unknown[kind] = unknown[kind] + 1 if kind in unknown else 1
+
+    return CollectQueryResult(queries=queries, unknown=unknown, unsupported=unsupported)
+
+
+_NAMED_QUERY_CLASSES: dict[str, type[Query]] = {
+    "database": DatabaseQuery,
+    "prepare": PrepareQuery,
+    "procedure": ProcedureQuery,
+    "schema": SchemaQuery,
+    "select_into": SelectIntoQuery,
+    "stage": StageQuery,
+    "trigger": TriggerQuery,
+    "type": TypeQuery,
+}
+
+_UNREGISTERED_QUERY_CLASSES: dict[str, type[Query]] = {
+    "execute": ExecuteQuery,
+    "replace": ReplaceQuery,
+    "unload": UnloadQuery,
+}
+
+# The Query class of the statement of a plan or command that has been substituted into an EXECUTE
+_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[Query]] = {
+    exp.Insert: InsertQuery,
+    exp.Update: UpdateQuery,
+    exp.Delete: DeleteQuery,
+    exp.Merge: MergeQuery,
+    exp.Select: SelectQuery,
+    exp.Union: SelectQuery,
+}
 
 
 def process_statement(
@@ -108,7 +158,7 @@ def process_statement(
     # This is a key point. There are two execution paths:
     # - Top-down. The parent is transformed first, and then its children are collected and transformed.
     # - Bottom-up. The children are collected and transformed, and then the parent is transformed.
-    if isinstance(query, IMMEDIATE_TRANSFORM):
+    if isinstance(query, TRANSFORM_BEFORE_COLLECT):
         # Immediately transform queries so that subsequent statements can use their values
         do_transform_query(holder)
         _collect_sequential_children(holder.transformed, holder, dialect, object_mapping)
@@ -130,10 +180,10 @@ def _classify_statement(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, st
     An unrecognised command has an empty kind and is not supported.
     """
     if isinstance(statement, exp.Command):
-        kind, supported = _classify_command(statement, dialect)
+        kind, supported = classify.classify_command(statement, dialect)
         return statement, kind, bool(kind) and supported
 
-    statement, kind = _determine_query_kind(statement, dialect)
+    statement, kind = classify.determine_query_kind(statement, dialect)
     return statement, kind, True
 
 
@@ -354,42 +404,6 @@ def _collect_structural_children(
         _collect_structural_children(child_holder.original, child_holder, dialect, object_mapping)
 
 
-def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapping) -> CollectQueryResult:
-    """
-    Parse a series of SQL statements provided as text.
-    This includes tables, views, procedures, functions, sequences, etc.
-
-    Each query may contain multiple child queries. For example, a stored procedure often
-    has multiple individual queries; or a MERGE query has INSERTs or UPDATEs in its WHEN clauses.
-
-    The statements must be provided in the order in which they depend on each other.
-    If B depends on A, A must be created before B.
-    """
-    queries: list[QueryHolder] = []
-    unknown: dict[str, int] = {}
-    unsupported: list[tuple[int, exp.Expr]] = []
-
-    parsed = _split_combined_statements(_parse_statements(text, dialect=dialect))
-    for index, stmt in enumerate(parsed):
-        if not stmt:
-            continue
-
-        stmt, kind, supported = _classify_statement(stmt, dialect)
-        if not supported:
-            if not kind:
-                logger.warning(f"Unsupported statement: {stmt.sql(dialect=dialect)}")
-            unsupported.append((index, stmt))
-            continue
-
-        holder = process_statement(stmt, dialect, object_mapping, statement_index=index, kind=kind)
-        if holder is not None:
-            queries.append(holder)
-        elif _is_unnamed_kind(kind):
-            unknown[kind] = unknown[kind] + 1 if kind in unknown else 1
-
-    return CollectQueryResult(queries=queries, unknown=unknown, unsupported=unsupported)
-
-
 def _collect_writable_cte_queries(
     parent_query: Query, parent_holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
@@ -430,13 +444,13 @@ def _collect_insert_children(query: InsertQuery, parent_holder: QueryHolder) -> 
     if not isinstance(on_conflict, exp.OnConflict) or on_conflict.args["action"].name == "DO NOTHING":
         return
 
-    update_query = _make_query(UpdateQuery, on_conflict, from_query=query, statement_index=0, table=query.get_target_as_table())
+    update_query = _make_query(
+        UpdateQuery, on_conflict, from_query=query, statement_index=0, table=query.get_target_as_table()
+    )
     _attach_child_to_holder(parent_holder, update_query)
 
 
-def _collect_output_into_children(
-    query: InsertQuery | UpdateQuery | DeleteQuery, parent_holder: QueryHolder
-) -> None:
+def _collect_output_into_children(query: InsertQuery | UpdateQuery | DeleteQuery, parent_holder: QueryHolder) -> None:
     """
     Collect the T-SQL 'OUTPUT <pseudotable>.<col> INTO <table> (<col>)' clause of an INSERT, UPDATE or DELETE
     as a child INSERT. The 'inserted' and 'deleted' pseudotables are mapped to the target table.
@@ -586,7 +600,9 @@ def _collect_multitable_insert_children(parent_query: MultitableInsertQuery, par
             # This happens in Snowflake multi-table inserts without explicit VALUES.
             copied_expr.set("expression", parent_query.source_info.expression)
 
-        _attach_child_to_holder(parent_holder, _make_query(InsertQuery, copied_expr, from_query=parent_query, statement_index=i))
+        _attach_child_to_holder(
+            parent_holder, _make_query(InsertQuery, copied_expr, from_query=parent_query, statement_index=i)
+        )
 
 
 _UNNAMED_TYPE_MAP: dict[type, type] = {
@@ -658,7 +674,7 @@ def _process_unnamed(
 
     if isinstance(statement, exp.Create):
         if statement.kind == "TABLE":
-            if is_ctas_expression(statement.expression) or statement.find(exp.ExecuteAsProperty):
+            if classify.is_ctas_expression(statement.expression) or statement.find(exp.ExecuteAsProperty):
                 return _process_views_and_ctas(statement, dialect, object_mapping, statement_index)
             else:
                 return _process_table(statement, dialect, object_mapping, statement_index)
@@ -674,7 +690,9 @@ def _process_table(
     """
     Process a 'CREATE TABLE' statement.
     """
-    query = TableQuery(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
+    query = TableQuery(
+        statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+    )
     query.set_column_defs()
     object_mapping.add_query(
         query=query,
@@ -742,6 +760,55 @@ def _process_views_and_ctas(
     return query
 
 
+def _process_functions(
+    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+) -> Query:
+    """
+    Process a "CREATE FUNCTION" statement.
+    """
+    query = UserDefinedFunctionQuery(
+        statement=statement,
+        dialect=dialect,
+        object_mapping=object_mapping,
+        statement_index=statement_index,
+    )
+    object_mapping.add_query(query, column_mapping=query.get_column_names_with_types(include_system=True))
+
+    return query
+
+
+def _process_object(
+    statement: exp.Create | exp.Command | exp.Select,
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+    statement_index: int,
+    query_class: type[Query],
+) -> Query:
+    """
+    Process a statement that creates a named object (e.g. trigger, procedure, schema) and store it in the mapping.
+    """
+    query = query_class(
+        statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+    )
+    object_mapping.add_query(query)
+    return query
+
+
+def _process_unregistered(
+    statement: exp.Command,
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+    statement_index: int,
+    query_class: type[Query],
+) -> Query:
+    """
+    Process a statement without a named target. It is not stored in the mapping, as it cannot be looked up by name.
+    """
+    return query_class(
+        statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
+    )
+
+
 def _determine_column_defs(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> list[exp.ColumnDef]:
@@ -780,51 +847,6 @@ def _determine_column_defs(
     return col_defs
 
 
-def _process_functions(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
-    """
-    Process a "CREATE FUNCTION" statement.
-    """
-    query = UserDefinedFunctionQuery(
-        statement=statement,
-        dialect=dialect,
-        object_mapping=object_mapping,
-        statement_index=statement_index,
-    )
-    object_mapping.add_query(query, column_mapping=query.get_column_names_with_types(include_system=True))
-
-    return query
-
-
-def _process_object(
-    statement: exp.Create | exp.Command | exp.Select,
-    dialect: str,
-    object_mapping: mappings.ObjectMapping,
-    statement_index: int,
-    query_class: type[Query],
-) -> Query:
-    """
-    Process a statement that creates a named object (e.g. trigger, procedure, schema) and store it in the mapping.
-    """
-    query = query_class(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
-    object_mapping.add_query(query)
-    return query
-
-
-def _process_unregistered(
-    statement: exp.Command,
-    dialect: str,
-    object_mapping: mappings.ObjectMapping,
-    statement_index: int,
-    query_class: type[Query],
-) -> Query:
-    """
-    Process a statement without a named target. It is not stored in the mapping, as it cannot be looked up by name.
-    """
-    return query_class(statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index)
-
-
 _QUERY_PROCESSORS: dict[str, t.Callable] = {
     "table": _process_table,
     "ctas": _process_views_and_ctas,
@@ -833,26 +855,11 @@ _QUERY_PROCESSORS: dict[str, t.Callable] = {
     "function": _process_functions,
 }
 
-_NAMED_QUERY_CLASSES: dict[str, type[Query]] = {
-    "database": DatabaseQuery,
-    "prepare": PrepareQuery,
-    "procedure": ProcedureQuery,
-    "schema": SchemaQuery,
-    "select_into": SelectIntoQuery,
-    "stage": StageQuery,
-    "trigger": TriggerQuery,
-    "type": TypeQuery,
-}
-
-_UNREGISTERED_QUERY_CLASSES: dict[str, type[Query]] = {
-    "execute": ExecuteQuery,
-    "replace": ReplaceQuery,
-    "unload": UnloadQuery,
-}
-
 
 def _is_unnamed_kind(kind: str) -> bool:
-    return kind not in _QUERY_PROCESSORS and kind not in _NAMED_QUERY_CLASSES and kind not in _UNREGISTERED_QUERY_CLASSES
+    return (
+        kind not in _QUERY_PROCESSORS and kind not in _NAMED_QUERY_CLASSES and kind not in _UNREGISTERED_QUERY_CLASSES
+    )
 
 
 def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:
@@ -891,5 +898,3 @@ def _split_combined_statements(parsed: t.Sequence[exp.Expr | None]) -> t.Sequenc
 
         new_parsed.append(stmt)
     return new_parsed
-
-
