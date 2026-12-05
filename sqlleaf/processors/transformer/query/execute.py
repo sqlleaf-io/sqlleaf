@@ -3,12 +3,12 @@ import logging
 from sqlglot import exp
 
 from sqlleaf.models.query import ExecuteQuery
-from sqlleaf.processors.transformer.query import base
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 logger = logging.getLogger("sqlleaf")
 
 
-class ExecuteTransformer(base.BaseQueryTransformer):
+class ExecuteTransformer(BaseQueryTransformer):
     """
     Transformer for 'EXECUTE <plan>' statements.
 

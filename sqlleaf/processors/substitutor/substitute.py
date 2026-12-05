@@ -1,14 +1,12 @@
 import logging
 import typing as t
 
-import sqlglot
 from sqlglot import exp
-from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
-from sqlleaf.models.query import (CallQuery, ExecuteDynamicQuery, FunctionParam, Query, UserDefinedFunctionQuery)
-from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
+from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
+from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
 
 logger = logging.getLogger("sqlleaf")
@@ -379,76 +377,6 @@ def substitute_call(query: CallQuery) -> tuple[list[exp.Expr], dict[str, mapping
     for r in replacement_exprs:
         logger.debug("  %s", r.sql(dialect=query.dialect))
     return replacement_exprs, bindings
-
-
-def resolve_dynamic_sql_command(
-    command: exp.Expr | None,
-    using: list[exp.Expr],
-    object_mapping: mappings.ObjectMapping,
-    dialect: str,
-    error_statement: exp.Expr,
-) -> exp.Expr | None:
-    """
-    Resolve the query inside an 'EXECUTE <command-string> [USING ...]' query.
-    """
-    logger.debug(f"Resolving dynamic SQL command: {command}")
-    if isinstance(command, exp.Literal):
-        resolved_command = command
-    elif isinstance(command, exp.Column):
-        resolved_command = object_mapping.variables.get_variable(name=command.name)
-        if not isinstance(resolved_command, exp.Literal):
-            exception.raise_error(
-                exception.UnsupportedFeatureError,
-                f"Dynamic EXECUTE with a variable of type {type(command)} is not supported yet: "
-                f"{error_statement.sql(dialect=dialect)}",
-            )
-            return None
-    elif isinstance(command, exp.DPipe):
-        command_with_variables = command.copy()
-        for column in list(command_with_variables.find_all(exp.Column)):
-            if column.table:
-                continue
-            variable = object_mapping.variables.get_variable(name=column.name, raise_on_missing=False)
-            if variable is not None:
-                column.replace(variable.copy())
-        formatted_command = simplify_format(command_with_variables, dialect=dialect)
-        resolved_command = simplify(formatted_command, dialect=dialect)
-        if not isinstance(resolved_command, exp.Literal):
-            exception.raise_error(
-                exception.UnsupportedFeatureError,
-                f"Dynamic EXECUTE with an unresolvable command string is not supported yet: "
-                f"{error_statement.sql(dialect=dialect)}",
-            )
-            return None
-
-    resolved_stmt = sqlglot.parse_one(resolved_command.this, dialect=dialect)
-    if using:
-        resolved_using = object_mapping.variables.get_variables_for(expressions=using)
-        if resolved_using:
-            positional_map = {str(i + 1): value for i, value in enumerate(resolved_using)}
-            resolved_stmt = substitute_parameters(resolved_stmt, None, {}, positional_map)
-    return resolved_stmt
-
-
-def substitute_execute_dynamic(query: ExecuteDynamicQuery) -> list[exp.Expr]:
-    """
-    Parse the dynamic command string of an EXECUTE statement in PL/pgSQL and substitute its
-    positional parameters ($1, $2, ...) with the resolved USING arguments.
-
-    Example:
-        DECLARE my_name varchar := 'there';
-        EXECUTE 'INSERT INTO target (name) SELECT $1' USING my_name;
-        ->
-        INSERT INTO target (name) SELECT 'there'
-    """
-    resolved = resolve_dynamic_sql_command(
-        command=query.command,
-        using=query.using,
-        object_mapping=query.object_mapping,
-        dialect=query.dialect,
-        error_statement=query.statement,
-    )
-    return [resolved] if resolved is not None else []
 
 
 def substitute_session_variables(

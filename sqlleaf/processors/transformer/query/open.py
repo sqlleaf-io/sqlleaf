@@ -36,7 +36,7 @@ class OpenTransformer(BaseQueryTransformer):
 
         # Transform the EXECUTE command, e.g. `OPEN curs FOR EXECUTE 'SELECT * FROM source';`
         if isinstance(cursor_expr, pgexp.PGExecute):
-            resolved_expr = substitute.resolve_dynamic_sql_command(
+            resolved_expr = self.resolve_dynamic_sql_command(
                 command=cursor_expr.this,
                 using=cursor_expr.args.get("using", []),
                 object_mapping=self.query.object_mapping,

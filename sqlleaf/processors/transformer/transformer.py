@@ -11,7 +11,6 @@ from sqlleaf.models.query import (
     ExecuteDynamicQuery,
     ExecuteQuery,
     FetchQuery,
-    ForInQuery,
     InsertQuery,
     MergeQuery,
     OpenQuery,
@@ -21,11 +20,11 @@ from sqlleaf.models.query import (
     UpdateQuery,
     ViewQuery,
 )
-from sqlleaf.processors.transformer.query import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 logger = logging.getLogger("sqlleaf")
 
-# The Query class of the statement of a plan that has been substituted into an EXECUTE
+# The Query class of the statement of a plan or command that has been substituted into an EXECUTE
 _EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[Query]] = {
     exp.Insert: InsertQuery,
     exp.Update: UpdateQuery,
@@ -68,7 +67,6 @@ def set_variables_in_scope(query: Query) -> None:
     elif isinstance(query, SelectQuery):
         original_stmt = query.holder.original.statement
         original_parent = original_stmt.parent
-        parent_holder = query.holder.parent_holder
 
         into = original_stmt.args.get("into")
         if into and isinstance(into.this, exp.Table) and isinstance(into.this.this, exp.Parameter):
@@ -89,14 +87,6 @@ def set_variables_in_scope(query: Query) -> None:
             value = query.statement
             query.object_mapping.variables.set_variable(name=name, value=value)
 
-        elif parent_holder and isinstance(parent_holder.original, ExecuteDynamicQuery):
-            # `FOR .. IN EXECUTE 'SELECT ..'`
-            grandparent_holder = query.holder.parent_holder.parent_holder
-            if grandparent_holder and isinstance(grandparent_holder.transformed, ForInQuery):
-                for_in_stmt = grandparent_holder.transformed.statement
-                name = for_in_stmt.this.name
-                value = query.statement
-                query.object_mapping.variables.set_variable(name=name, value=value)
 
     elif isinstance(query, FetchQuery):
         # FETCH <source> INTO <target>;
@@ -143,8 +133,10 @@ def _transform_query_instance(query: Query) -> Query:
         transformed_statement=transformed_statement,
     )
 
-    if isinstance(query, ExecuteQuery):
-        # The EXECUTE has been replaced by the statement of its plan, which is transformed as its own query. Recurse into it.
+    if isinstance(query, (ExecuteQuery, ExecuteDynamicQuery)) and not isinstance(
+        transformed_query, ExecuteDynamicQuery
+    ):
+        # The EXECUTE has been replaced by the statement of its plan or command, which is transformed as its own query
         return _transform_query_instance(query=transformed_query)
 
     return transformed_query
@@ -175,8 +167,11 @@ def _build_transformed_query(
         }
         # TODO: look at the kwargs of the Query class and copy their attrs
         cls = type(original_query)
-        if cls == ExecuteQuery:
-            # The EXECUTE has been replaced by the statement of its plan
+        if cls == ExecuteDynamicQuery and isinstance(transformed_statement, pgexp.PGExecute):
+            # The command could not be resolved, so the EXECUTE has not been replaced
+            pass
+        elif cls in (ExecuteQuery, ExecuteDynamicQuery):
+            # The EXECUTE has been replaced by the statement of its plan or command
             cls = _EXECUTE_PLAN_QUERY_CLASSES.get(type(transformed_statement))
             if cls is None:
                 raise exception.UnsupportedFeatureError(

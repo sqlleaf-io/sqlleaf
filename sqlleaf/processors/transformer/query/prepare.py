@@ -3,12 +3,12 @@ import logging
 from sqlglot import exp
 
 from sqlleaf.models.query import PrepareQuery
-from sqlleaf.processors.transformer.query import base
+from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 logger = logging.getLogger("sqlleaf")
 
 
-class PrepareTransformer(base.BaseQueryTransformer):
+class PrepareTransformer(BaseQueryTransformer):
     QUERY = PrepareQuery
 
     def preprocess(self, statement: exp.Command) -> exp.Expr:
