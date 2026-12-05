@@ -41,7 +41,7 @@ def qualify_and_annotate(
     # Rename the aliases automatically added by sqlglot
     if remove_added_aliases:
         if dialect == "mysql" and is_ctas_query(stmt):
-            _align_ctas_columns(stmt, dialect)
+            _align_ctas_columns(stmt, dialect, object_mapping)
 
         elif not isinstance(stmt.expression, exp.Values):
             named_columns = stmt.args["this"].expressions
@@ -54,26 +54,33 @@ def qualify_and_annotate(
     annotate_types.annotate_types(stmt, dialect=dialect, schema=object_mapping)
 
 
-def _align_ctas_columns(stmt: exp.Create, dialect: str) -> None:
+def _align_ctas_columns(stmt: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping) -> None:
     """
     For `CREATE TABLE x (a, b) SELECT ...`, the target columns come first in the SELECT, using the
-    matching source column if one exists or NULL otherwise. Source columns not in the target are appended.
+    matching source column if one exists or NULL otherwise. Source columns not in the target are appended,
+    and are also added to the target column definitions.
 
     Example:
         `CREATE TABLE bar (m INT, n INT) SELECT n, 2 AS k FROM foo`
         ->
-        the SELECT is rewritten to `SELECT NULL AS m, n AS n, 2 AS k FROM foo`.
+        the SELECT is rewritten to `SELECT NULL AS m, n AS n, 2 AS k FROM foo`, and the target becomes `(m INT, n INT, k INT)`.
     """
     if dialect == "mysql":
+        annotate_types.annotate_types(stmt.expression, dialect=dialect, schema=object_mapping)
+
+        target_defs = list(stmt.this.expressions)
         selects = list(stmt.selects)
         aligned = []
-        for col in stmt.this.expressions:
+        for col in target_defs:
             idx = next((i for i, s in enumerate(selects) if s.alias_or_name == col.name), None)
             if idx is None:
                 aligned.append(exp.null().as_(col.this))
             else:
                 aligned.append(selects.pop(idx).as_(col.this))
+
+        appended = [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type.copy()) for s in selects]
         stmt.expression.set("expressions", aligned + selects)
+        stmt.this.set("expressions", target_defs + appended)
 
 
 def is_ctas_query(stmt: exp.Expr) -> bool:
