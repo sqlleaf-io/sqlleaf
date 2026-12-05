@@ -207,7 +207,7 @@ def test_procedure_execute_dynamic_using(holder):
     call_downstream: QueryHolder = h.holders[2].downstream_holders[0]
     execute_holder: QueryHolder = call_downstream.downstream_holders[1]
     assert isinstance(execute_holder.original, ExecuteDynamicQuery)
-    insert_query: InsertQuery = execute_holder.downstream_holders[0].transformed
+    insert_query: InsertQuery = execute_holder.transformed
     assert insert_query.statement.sql(dialect=DIALECT) == "INSERT INTO target (name) SELECT UPPER('there') AS name"
     assert h.paths == [['literal["there"]', "function[UPPER]", "column[target.name]"]]
 
@@ -234,7 +234,7 @@ def test_procedure_execute_dynamic_variable(holder):
     call_downstream: QueryHolder = h.holders[2].downstream_holders[0]
     execute_holder: QueryHolder = call_downstream.downstream_holders[1]
     assert isinstance(execute_holder.original, ExecuteDynamicQuery)
-    insert_query: InsertQuery = execute_holder.downstream_holders[0].transformed
+    insert_query: InsertQuery = execute_holder.transformed
     assert insert_query.statement.sql(dialect=DIALECT) == "INSERT INTO target (age) SELECT 4 AS age"
     assert h.paths == [["literal[4]", "column[target.age]"]]
 
@@ -259,7 +259,7 @@ def test_execute_dynamic_concat(holder):
     call_downstream: QueryHolder = h.holders[2].downstream_holders[0]
     execute_holder: QueryHolder = call_downstream.downstream_holders[0]
     assert isinstance(execute_holder.original, ExecuteDynamicQuery)
-    insert_query: InsertQuery = execute_holder.downstream_holders[0].transformed
+    insert_query: InsertQuery = execute_holder.transformed
     assert (
         insert_query.statement.sql(dialect=DIALECT)
         == "INSERT INTO target (name) SELECT target.name AS name FROM target AS target"
@@ -289,8 +289,8 @@ def test_execute_dynamic_quote_ident(holder):
     call_downstream: QueryHolder = h.holders[2].downstream_holders[0]
     execute_holder: QueryHolder = call_downstream.downstream_holders[1]
     assert isinstance(execute_holder.original, ExecuteDynamicQuery)
-    select_query = execute_holder.downstream_holders[0].transformed
-    assert select_query.statement.sql(dialect=DIALECT) == "INSERT INTO target (name) SELECT 1 AS name"
+    insert_query: InsertQuery = execute_holder.transformed
+    assert insert_query.statement.sql(dialect=DIALECT) == "INSERT INTO target (name) SELECT 1 AS name"
     assert h.paths == [["literal[1]", "column[target.name]"]]
 
 

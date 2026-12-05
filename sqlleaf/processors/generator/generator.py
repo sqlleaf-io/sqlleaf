@@ -23,6 +23,7 @@ from sqlleaf.models.node import (
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
+    ExecuteDynamicQuery,
     ExecuteQuery,
     InsertQuery,
     PutQuery,
@@ -596,6 +597,7 @@ def check_for_external_table(generator: BaseGenerator, gen_ctx: GeneratorContext
 QUERIES_WITH_LINEAGE = (
     CTASQuery,
     CopyQuery,
+    ExecuteDynamicQuery,
     ExecuteQuery,
     InsertQuery,
     PutQuery,
@@ -610,6 +612,9 @@ QUERIES_WITH_LINEAGE = (
 def query_has_lineage(query: Query) -> bool:
     """
     Check if a query has lineage within its expressions.
+
+    This operates on the *transformed* version of queries, which reduces the kinds of queries
+    that reach this function. For example, EXECUTE queries are transformed into what they reference.
 
     Simply having statements inside its definition is not sufficient to produce lineage.
     Some queries must be *called* in order to have their inner statements processed for lineage.
@@ -626,9 +631,6 @@ def query_has_lineage(query: Query) -> bool:
         has_lineage = False
     elif isinstance(query, CTASQuery) and not query.load_data:
         # CREATE TABLE WITH NO DATA
-        has_lineage = False
-    elif isinstance(query, ExecuteQuery) and not isinstance(query.get_transformed_self(), InsertQuery):
-        # EXECUTE of a prepared statement with no INSERT (e.g. a SELECT)
         has_lineage = False
     elif isinstance(query, TableQuery) and query.property != "external":
         # CREATE EXTERNAL TABLE

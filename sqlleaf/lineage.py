@@ -46,7 +46,7 @@ class Lineage:
 
             for holder in query_holders:
                 # Produce lineage only for certain queries
-                if generator.query_has_lineage(holder.original):
+                if generator.query_has_lineage(holder.transformed):
                     generator.generate_lineage_for_query(holder, graph, self.user_defined_hooks)
 
             # Associate the query with the graph even if it has no lineage

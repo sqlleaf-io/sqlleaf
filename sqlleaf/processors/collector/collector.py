@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
-from sqlleaf import exception, mappings, typing, util
+from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
@@ -136,14 +136,6 @@ def _resolve_call_sites(
         call_scope_pushed = True
     elif isinstance(query, DoQuery):
         subst_statements = query.inner_statements
-    elif isinstance(query, ExecuteDynamicQuery):
-        subst_statements = substitute.substitute_execute_dynamic(query=query)
-    elif isinstance(query, ExecuteQuery):
-        # The plan is substituted by the transformer
-        return
-    elif isinstance(query, CTASQuery) and query.source_info.type == typing.SqlObjectType.PREPARED_STATEMENT:
-        # The plan is substituted by the transformer
-        return
     elif isinstance(query, UserDefinedFunctionQuery):
         return
     else:
