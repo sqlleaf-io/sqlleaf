@@ -184,7 +184,7 @@ def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
         expr=statement,
         dialect=query.dialect,
         object_mapping=query.object_mapping,
-        statement_index=query.statement_index,
+        statement_index=query._index,
     )
 
 
@@ -199,7 +199,7 @@ def _build_transformed_query(original_query: Query, transformed_statement: exp.E
         expr=transformed_statement,
         dialect=original_query.dialect,
         object_mapping=original_query.object_mapping,
-        statement_index=original_query.statement_index,
+        statement_index=original_query._index,
     )
 
 
@@ -229,10 +229,8 @@ def _resolve_call_sites(
         for subst_stmt, stmt_index in substitute.substitute_udf(query):
             process_statement(subst_stmt, dialect, object_mapping, stmt_index, parent_holder=holder)
 
-    parent_index = query.get_statement_index()
-
     for i, stmt in enumerate(subst_statements):
-        process_statement(stmt, dialect, object_mapping, f"{parent_index}:{i}", parent_holder=holder)
+        process_statement(stmt, dialect, object_mapping, i, parent_holder=holder)
 
     if call_scope_pushed:
         object_mapping.variables.pop_scope(write_back=True)

@@ -5,7 +5,7 @@ import pytest
 import sqlglot
 
 from sqlleaf import exception
-from sqlleaf.models.query import BlockQuery, CaseQuery, ExceptionQuery, ExecuteDynamicQuery, FetchQuery, IfQuery, InsertQuery, LoopQuery, OpenQuery, PerformQuery, QueryHolder
+from sqlleaf.models.query import BlockQuery, CaseQuery, ExceptionQuery, ExecuteDynamicQuery, IfQuery, InsertQuery, LoopQuery, OpenQuery, PerformQuery, QueryHolder
 from tests.new_fixtures import holder as holder
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -1159,9 +1159,9 @@ def test_procedure_variable_scope_nested_shadowing_and_mutation(holder):
 
     assert h.paths == [
         ['literal["l2_x_modified"]', "column[target_l2.x]"],
-        ['literal["l1_y_modified"]', "column[target_l1.y]"],
         ['literal["l1_y_modified"]', "column[target_l2.y]"],
         ['literal["l1_x_init"]', "column[target_l1.x]"],
+        ['literal["l1_y_modified"]', "column[target_l1.y]"],
     ]
 
 

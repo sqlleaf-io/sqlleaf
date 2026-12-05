@@ -425,7 +425,7 @@ def _substitute_udf(node: exp.Anonymous, query: UserDefinedFunctionQuery) -> lis
     return replacement_exprs
 
 
-def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, str]]:
+def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
     """
     Substitute UDFs in-place for an expression.
 
@@ -441,11 +441,10 @@ def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, str]]:
         param_map, positional_map = _build_parameter_maps(
             args=node.expressions, params=matched_udf.parameters, params_from_variables={}
         )
-        parent_index = query.get_statement_index()
         for idx, raw_stmt in enumerate(raw_inner):
             if isinstance(raw_stmt, (exp.Insert, exp.Update, exp.Delete, exp.Merge)) and raw_stmt.args.get("returning"):
                 subst_expr = substitute_parameters(raw_stmt.copy(), matched_udf, param_map, positional_map)
-                yield subst_expr, f"{parent_index}:{idx}"
+                yield subst_expr, idx
 
         target_node = _get_target_node(node)
         replacement_exprs = _substitute_udf(node, matched_udf)

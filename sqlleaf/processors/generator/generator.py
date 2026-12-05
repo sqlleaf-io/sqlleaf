@@ -62,7 +62,7 @@ def generate_lineage_for_query(query_holder: QueryHolder, graph: MultiDiGraph, h
     logger.debug(repr(statement))
 
     target_object = query.target_info.expression
-    pos_ctx = PositionContext(statement_index=query.get_statement_index())
+    pos_ctx = PositionContext(statement_index=query.statement_index)
     gen_ctx = GeneratorContext(
         graph=graph,
         query=query,
