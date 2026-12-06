@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 
 from sqlleaf import exception, mappings, util
-from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.base import get_dialect_config
 
 if t.TYPE_CHECKING:
     from sqlleaf.models.query.base import Query
@@ -201,7 +201,7 @@ def qualify_function_columns(statement: exp.Expr, dialect: str) -> None:
     ->
         SELECT * FROM JSON_EACH_TEXT() AS JSON_EACH_TEXT(key, value)
     """
-    fn_columns_map: dict[str, list[str]] = DialectConfig(dialect).SYSTEM_FUNCTIONS
+    fn_columns_map: dict[str, list[str]] = get_dialect_config(dialect).SYSTEM_FUNCTIONS
 
     for tbl in statement.find_all(exp.Table):
         this_expr = tbl.this
@@ -312,7 +312,7 @@ def apply_qualify(
     """
     Run sqlglot's qualify() function against the statement for schema validation and naming/aliasing population.
     """
-    dc = DialectConfig(dialect)
+    dc = object_mapping.dialect_config
     logger.debug(
         f"Qualifying statement using: TEMPORARY_CATALOG={dc.DEFAULT_TEMPORARY_CATALOG} TEMPORARY_SCHEMA={dc.DEFAULT_TEMPORARY_SCHEMA} SYSTEM_SCHEMA={dc.DEFAULT_SYSTEM_SCHEMA}"
     )

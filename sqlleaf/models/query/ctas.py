@@ -3,7 +3,6 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf import mappings, util
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 from sqlleaf.models.query.table import TableQuery
 from sqlleaf.processors.transformer import expander
@@ -46,7 +45,7 @@ class CTASQuery(Query):
         )
         self.column_defs: list[exp.ColumnDef] = [col_def for col_def in columns if not self._is_invisible(col_def)]
         self.invisible_column_defs: list[exp.ColumnDef] = [col_def for col_def in columns if self._is_invisible(col_def)]
-        self.system_column_defs: list[exp.ColumnDef] = DialectConfig(dialect).SYSTEM_COLUMNS
+        self.system_column_defs: list[exp.ColumnDef] = self.object_mapping.dialect_config.SYSTEM_COLUMNS
         self.inherited_by: list[TableQuery] = []
 
         self.load_data: bool = True

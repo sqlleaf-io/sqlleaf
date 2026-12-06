@@ -3,7 +3,6 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf import mappings
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 
 
@@ -26,4 +25,4 @@ class ResetQuery(Query):
         self.reset_schema()
 
     def reset_schema(self) -> None:
-        self.object_mapping.current_user_schema = DialectConfig(self.dialect).DEFAULT_USER_SCHEMA
+        self.object_mapping.current_user_schema = self.object_mapping.dialect_config.DEFAULT_USER_SCHEMA

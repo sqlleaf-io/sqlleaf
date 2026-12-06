@@ -4,7 +4,6 @@ import sqlglot
 from sqlglot import TokenType, exp
 
 from sqlleaf import mappings
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 
 
@@ -82,7 +81,7 @@ class SetQuery(Query):
         """
         Restore the current user schema to the dialect default, as 'SET search_path TO DEFAULT' does.
         """
-        self.object_mapping.current_user_schema = DialectConfig(self.dialect).DEFAULT_USER_SCHEMA
+        self.object_mapping.current_user_schema = self.object_mapping.dialect_config.DEFAULT_USER_SCHEMA
 
     def _collect_set_command(self):
         """

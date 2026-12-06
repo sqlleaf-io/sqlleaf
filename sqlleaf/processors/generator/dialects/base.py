@@ -32,7 +32,6 @@ from sqlleaf.models.node import (
     WindowNode,
 )
 from sqlleaf.models.query import TableQuery
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.typing import SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -448,7 +447,7 @@ class BaseGenerator:
         """
         Var "QUARTER" in: "SELECT EXTRACT(QUARTER FROM <DATE>)"
         """
-        if DialectConfig(gen_ctx.query.dialect).has_function(expr.name.lower(), 0):
+        if gen_ctx.query.object_mapping.dialect_config.has_function(expr.name.lower(), 0):
             # A zero-argument function without parentheses, e.g. SELECT system_user.
             # We re-route it here because some system functions are missing from sqlglot and are
             # parsed as exp.Column. Rather than patch the parser, we create a temporary Anonymous node instead

@@ -38,12 +38,6 @@ class DialectConfig:
         if cls.DIALECT:
             DialectConfig._dialects[cls.DIALECT] = cls
 
-    def __new__(cls, dialect: str) -> DialectConfig:
-        """Returns the config registered for the dialect name, or the base config if none is registered."""
-        if dialect in DIALECT_MODULES:
-            importlib.import_module(DIALECT_MODULES[dialect])
-        return super().__new__(DialectConfig._dialects.get(dialect, DialectConfig))
-
     @property
     def SYSTEM_COLUMNS(self) -> list[exp.ColumnDef]:
         """
@@ -97,3 +91,10 @@ class Func:
         if arg_index >= len(self.args) or self.args[arg_index] is None:
             return EdgeSubtype.TRANSFORM
         return self.args[arg_index]
+
+
+def get_dialect_config(dialect: str) -> DialectConfig:
+    """Returns the config registered for the dialect name, or the base config if none is registered."""
+    if dialect in DIALECT_MODULES:
+        importlib.import_module(DIALECT_MODULES[dialect])
+    return DialectConfig._dialects.get(dialect, DialectConfig)()
