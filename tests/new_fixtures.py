@@ -5,7 +5,7 @@ import pytest
 
 from sqlleaf.models.node import EdgeAttributes
 from sqlleaf.models.query import Query, QueryHolder
-from sqlleaf.models.query.table import TableQuery
+from sqlleaf.models.query.table_query import TableQuery
 from sqlleaf.processors.collector.collector import CollectQueryResult
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))

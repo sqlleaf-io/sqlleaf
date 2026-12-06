@@ -5,7 +5,7 @@ import logging
 from sqlglot import exp
 
 from sqlleaf import exception, util
-from sqlleaf.models.query import Query
+from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E
 from sqlleaf.util import default_column_index_iterator
 

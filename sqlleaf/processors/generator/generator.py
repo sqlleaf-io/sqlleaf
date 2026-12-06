@@ -21,7 +21,7 @@ from sqlleaf.models.node import (
     NodeKind,
     TargetNodeType,
 )
-from sqlleaf.models.node.base import EdgeSubtype, EdgeType
+from sqlleaf.models.node.base_node import EdgeSubtype, EdgeType
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,

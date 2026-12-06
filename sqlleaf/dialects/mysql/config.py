@@ -3,7 +3,7 @@ import typing as t
 from sqlglot import TokenType, exp
 from sqlglot.dialects.mysql import MySQL
 
-from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.config import DialectConfig
 
 
 class MySQLConfig(DialectConfig):

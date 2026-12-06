@@ -11,7 +11,7 @@ from sqlglot.schema import nested_set
 from sqlglot.trie import new_trie
 
 from sqlleaf import exception, util
-from sqlleaf.dialects.base import get_dialect_config
+from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.dialects.loader import get_system_objects
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *

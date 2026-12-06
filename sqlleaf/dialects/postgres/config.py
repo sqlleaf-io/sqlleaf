@@ -2,9 +2,9 @@ from sqlglot import exp
 from sqlglot.dialects import postgres
 
 from sqlleaf import exception
-from sqlleaf.dialects.base import DialectConfig, Func
+from sqlleaf.dialects.config import DialectConfig, Func
 from sqlleaf.dialects.postgres.functions import FUNCTIONS, TRANSFORM_ONLY, VARIADIC_FUNCTIONS
-from sqlleaf.models.node.base import EdgeSubtype
+from sqlleaf.models.node.base_node import EdgeSubtype
 
 
 class PostgresConfig(DialectConfig):
