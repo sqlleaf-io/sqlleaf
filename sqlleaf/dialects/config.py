@@ -31,7 +31,7 @@ class DialectConfig:
     # Metadata fields, keyed by their suffix (e.g. '$files' in 'my_table$files'), mapped to their column names and types
     METADATA_FIELDS: dict[str, dict[str, str]] = {}
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, **kwargs) -> None:
         """Automatically registers subclasses when they are defined."""
         super().__init_subclass__(**kwargs)
         if cls.DIALECT:
