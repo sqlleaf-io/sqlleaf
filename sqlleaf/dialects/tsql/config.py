@@ -1,4 +1,4 @@
-from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.config import DialectConfig
 
 
 class TSQLConfig(DialectConfig):

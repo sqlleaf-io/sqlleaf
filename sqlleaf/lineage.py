@@ -7,7 +7,7 @@ from networkx import MultiDiGraph
 from sqlleaf import exception, mappings, path
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import EdgeAttributes, GraphAttributes, NodeAttributes
-from sqlleaf.models.query import Query
+from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.collector import collector
 from sqlleaf.processors.generator import generator
 

@@ -1,7 +1,7 @@
 from sqlglot import exp
 from sqlglot.dialects import athena
 
-from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.config import DialectConfig
 
 
 class AthenaConfig(DialectConfig):

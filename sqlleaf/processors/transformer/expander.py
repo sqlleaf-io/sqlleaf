@@ -7,10 +7,10 @@ from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 
 from sqlleaf import exception, mappings, util
-from sqlleaf.dialects.base import get_dialect_config
+from sqlleaf.dialects.config import get_dialect_config
 
 if t.TYPE_CHECKING:
-    from sqlleaf.models.query.base import Query
+    from sqlleaf.models.query.base_query import Query
 
 logger = logging.getLogger("sqlleaf")
 

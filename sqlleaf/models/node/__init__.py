@@ -1,5 +1,6 @@
 from enum import StrEnum, auto
 
+
 class NodeKind(StrEnum):
     COLUMN = auto()
     DYNAMODB = auto()
@@ -20,30 +21,32 @@ class NodeKind(StrEnum):
     VARIABLE = auto()
     WINDOW = auto()
 
+
 # Base classes
-from sqlleaf.models.node.base import EdgeAttributes as EdgeAttributes
-from sqlleaf.models.node.base import GraphAttributes as GraphAttributes
-from sqlleaf.models.node.base import NodeAttributes as NodeAttributes
+from sqlleaf.models.node.base_node import EdgeAttributes as EdgeAttributes
+from sqlleaf.models.node.base_node import GraphAttributes as GraphAttributes
+from sqlleaf.models.node.base_node import NodeAttributes as NodeAttributes
+
 # Node classes
-from sqlleaf.models.node.column import ColumnNode as ColumnNode
-from sqlleaf.models.node.column import FileColumnNode as FileColumnNode
-from sqlleaf.models.node.column import StageColumnNode as StageColumnNode
-from sqlleaf.models.node.dynamodb import DynamoDbNode as DynamoDbNode
-from sqlleaf.models.node.function import FunctionNode as FunctionNode
-from sqlleaf.models.node.interval import IntervalNode as IntervalNode
-from sqlleaf.models.node.json import JsonPathNode as JsonPathNode
-from sqlleaf.models.node.literal import LiteralNode as LiteralNode
-from sqlleaf.models.node.null import NullNode as NullNode
-from sqlleaf.models.node.pivot import PivotNode as PivotNode
-from sqlleaf.models.node.pivot import UnpivotNode as UnpivotNode
-from sqlleaf.models.node.program import ProgramNode as ProgramNode
-from sqlleaf.models.node.sequence import SequenceNode as SequenceNode
-from sqlleaf.models.node.series import SeriesNode as SeriesNode
-from sqlleaf.models.node.star import StarNode as StarNode
-from sqlleaf.models.node.stream import StreamNode as StreamNode
-from sqlleaf.models.node.user_defined_function import UserDefinedFunctionNode as UserDefinedFunctionNode
-from sqlleaf.models.node.var import VarNode as VarNode
-from sqlleaf.models.node.variable import VariableNode as VariableNode
-from sqlleaf.models.node.window import WindowNode as WindowNode
+from sqlleaf.models.node.column_node import ColumnNode as ColumnNode
+from sqlleaf.models.node.column_node import FileColumnNode as FileColumnNode
+from sqlleaf.models.node.column_node import StageColumnNode as StageColumnNode
+from sqlleaf.models.node.dynamodb_node import DynamoDbNode as DynamoDbNode
+from sqlleaf.models.node.function_node import FunctionNode as FunctionNode
+from sqlleaf.models.node.interval_node import IntervalNode as IntervalNode
+from sqlleaf.models.node.json_node import JsonPathNode as JsonPathNode
+from sqlleaf.models.node.literal_node import LiteralNode as LiteralNode
+from sqlleaf.models.node.null_node import NullNode as NullNode
+from sqlleaf.models.node.pivot_node import PivotNode as PivotNode
+from sqlleaf.models.node.pivot_node import UnpivotNode as UnpivotNode
+from sqlleaf.models.node.program_node import ProgramNode as ProgramNode
+from sqlleaf.models.node.sequence_node import SequenceNode as SequenceNode
+from sqlleaf.models.node.series_node import SeriesNode as SeriesNode
+from sqlleaf.models.node.star_node import StarNode as StarNode
+from sqlleaf.models.node.stream_node import StreamNode as StreamNode
+from sqlleaf.models.node.user_defined_function_node import UserDefinedFunctionNode as UserDefinedFunctionNode
+from sqlleaf.models.node.var_node import VarNode as VarNode
+from sqlleaf.models.node.variable_node import VariableNode as VariableNode
+from sqlleaf.models.node.window_node import WindowNode as WindowNode
 
 TargetNodeType = ColumnNode | DynamoDbNode | FileColumnNode | StageColumnNode | StreamNode | ProgramNode
