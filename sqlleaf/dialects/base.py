@@ -1,24 +1,15 @@
+from __future__ import annotations
+
 import importlib
 import typing as t
+from dataclasses import dataclass
 
 from sqlglot import exp
 
 from sqlleaf.dialects import DIALECT_MODULES
 
-
-# Wrap a function parameter parser so that it also accepts IN, OUT, and INOUT parameter modes
-def with_parameter_modes(parse_function_parameter: t.Callable) -> t.Callable:
-    def _parse_function_parameter(self) -> exp.Expr | None:
-        mode = self._match_texts(("INOUT", "IN", "OUT")) and self._prev.text.upper()
-        parameter = parse_function_parameter(self)
-        if mode and parameter:
-            parameter.append(
-                "constraints",
-                exp.InOutColumnConstraint(input_=mode in ("IN", "INOUT"), output=mode in ("OUT", "INOUT")),
-            )
-        return parameter
-
-    return _parse_function_parameter
+if t.TYPE_CHECKING:
+    from sqlleaf.models.node.base import EdgeSubtype
 
 
 class DialectConfig:
@@ -67,6 +58,14 @@ class DialectConfig:
         """
         return {}
 
+    def get_function_from_registry(self, name: str, arity: int) -> Func | None:
+        """Returns the registry entry for a function call, or None if the dialect has no function registry."""
+        return None
+
+    def has_function(self, name: str, arity: int) -> bool:
+        """Whether the dialect's function registry knows a function with this name and arity."""
+        return False
+
     def get_metadata_field(self, table_name: str) -> str | None:
         """
         Returns the metadata field of a table name (e.g. '$files' for 'my_table$files').
@@ -84,3 +83,17 @@ class DialectConfig:
             exp.ColumnDef(this=exp.to_identifier(name), kind=exp.DataType.build(kind, self.DIALECT))
             for name, kind in self.METADATA_FIELDS[suffix].items()
         ]
+
+
+@dataclass(frozen=True)
+class Func:
+    name: str
+    args: t.Sequence[EdgeSubtype | None]
+
+    def get_arg_for_func(self, arg_index: int) -> EdgeSubtype | None:
+        """Returns the registered argument type of a function at the position of an edge, falling back to TRANSFORM if the position is not registered."""
+        from sqlleaf.models.node.base import EdgeSubtype
+
+        if arg_index >= len(self.args) or self.args[arg_index] is None:
+            return EdgeSubtype.TRANSFORM
+        return self.args[arg_index]

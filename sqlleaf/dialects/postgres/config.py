@@ -1,7 +1,10 @@
 from sqlglot import exp
 from sqlglot.dialects import postgres
 
-from sqlleaf.dialects.base import DialectConfig
+from sqlleaf import exception
+from sqlleaf.dialects.base import DialectConfig, Func
+from sqlleaf.dialects.postgres.functions import FUNCTIONS, TRANSFORM_ONLY, VARIADIC_FUNCTIONS
+from sqlleaf.models.node.base import EdgeSubtype
 
 
 class PostgresConfig(DialectConfig):
@@ -31,7 +34,7 @@ class PostgresConfig(DialectConfig):
     @property
     def SYSTEM_FUNCTIONS(self) -> dict[str, list[str]]:
         """
-        Map function names to their returned column names.
+        Map function names to their returned column names. Used for star expansion.
         """
         return {
             "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
@@ -48,6 +51,27 @@ class PostgresConfig(DialectConfig):
             "ts_stat": ["word", "ndoc", "nentry"],
             "ts_token_type": ["tokid", "alias", "description"],
         }
+
+    # TODO: move to a 'registry' attached to the dialect. Includes function above too
+    def get_function_from_registry(self, name: str, arity: int) -> Func:
+        """Returns the registry entry for a function call, or raises if it is not registered."""
+        if name in TRANSFORM_ONLY:
+            return Func(name=name, args=[EdgeSubtype.TRANSFORM] * arity)
+
+        args = FUNCTIONS.get((name, arity))
+        if args is not None:
+            return Func(name=name, args=args)
+
+        if name in VARIADIC_FUNCTIONS:
+            declared_arity = max(a for n, a in FUNCTIONS if n == name)
+            if arity > declared_arity:
+                declared = FUNCTIONS[(name, declared_arity)]
+                return Func(name=name, args=[*declared, *[declared[-1]] * (arity - declared_arity)])
+
+        raise exception.GeneratorError(message="Could not find function '%s' with %s args in function registry." % (name, arity))
+
+    def has_function(self, name: str, arity: int) -> bool:
+        return (name, arity) in FUNCTIONS
 
 
 # sqlglot is missing pseudocolumns for Postgres

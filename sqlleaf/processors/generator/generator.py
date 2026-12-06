@@ -37,6 +37,7 @@ from sqlleaf.models.query import (
     UpdateQuery,
     ViewQuery,
 )
+from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.processors.generator.dialects.base import BaseGenerator
 from sqlleaf.typing import TableOrScopeType, TableType, SqlObjectType
 from sqlleaf.util.expression import get_column_index, get_expression_for_column
@@ -468,11 +469,44 @@ def add_nodes_with_edge_to_graph(
         )
         if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES):
             edge_attrs.arg_index = arg_index
-        if p_attrs.kind == NodeKind.COLUMN and c_attrs.kind == NodeKind.COLUMN:
-            edge_attrs.type = EdgeType.DIRECT
-            edge_attrs.subtype = EdgeSubtype.IDENTITY
+
+        edge_type, edge_subtype = determine_edge_type_and_subtype(p_attrs, c_attrs, arg_index, query)
+        if edge_type and edge_subtype:
+            edge_attrs.type = edge_type
+            edge_attrs.subtype = edge_subtype
+
         graph.add_edge(p_full_name, c_full_name, attrs=edge_attrs)
         logger.debug(f"Added edge between {p_full_name} [{id(p_attrs)}] -> {c_full_name} [{id(c_attrs)}]")
+
+
+def determine_edge_type_and_subtype(
+    parent_node: NodeAttributes, child_node: NodeAttributes, arg_index: int | None, query: Query
+) -> tuple[EdgeType, EdgeSubtype] | tuple[None, None]:
+    """
+    Determine the type and subtype of an edge based on the kinds of their nodes.
+
+    An edge into a function takes the registered subtype of the argument at the edge's position.
+    Arguments without a registered subtype fall back to TRANSFORM.
+
+    Because sqlleaf models functions as nodes rather than edges, labelling the edges in a path
+    means they receive it based on the child, not the parent.
+
+    For example, given a path [column -> function -> column]:
+    - the [column -> function] receives the edge subtype depending on the column's position in the function
+    - the [function -> column] always receives the 'identity' subtype because a column always receives a value a-is.
+    """
+    if child_node.kind == NodeKind.COLUMN:
+        return EdgeType.DIRECT, EdgeSubtype.IDENTITY
+
+    if child_node.kind == NodeKind.FUNCTION:
+        func = DialectConfig(query.dialect).get_function_from_registry(
+            name=child_node.name.lower(), arity=len(list(child_node.expr.iter_expressions()))
+        )
+        if func is None:
+            return None, None
+        return EdgeType.DIRECT, func.get_arg_for_func(arg_index)
+
+    return None, None
 
 
 def add_node_if_not_exists(node_attrs: NodeAttributes | None, graph: MultiDiGraph) -> tuple[NodeAttributes | None, bool]:
