@@ -244,4 +244,57 @@ def test__system_objects_postgres(holder):
     )
 
 
-# TODO: remove 'pg_catalog' prefix for system functions so that the optimizer can work?
+@pytest.mark.parametrize(
+    "select_expr, function_name, expected_sql",
+    [
+        ("current_user", "CURRENT_USER", "CURRENT_USER"),
+        ("session_user", "SESSION_USER", "SESSION_USER"),
+        ("system_user", "SYSTEM_USER", "system_user"),
+        ("current_schema", "CURRENT_SCHEMA", "CURRENT_SCHEMA"),
+        ("current_catalog", "CURRENT_CATALOG", "CURRENT_CATALOG"),
+        ("current_database()", "CURRENT_DATABASE", "CURRENT_DATABASE()"),
+        ("version()", "VERSION", "VERSION()"),
+        ("now()", "CURRENT_TIMESTAMP", "CURRENT_TIMESTAMP"),
+        ("clock_timestamp()", "CLOCK_TIMESTAMP", "CLOCK_TIMESTAMP()"),
+        ("statement_timestamp()", "STATEMENT_TIMESTAMP", "STATEMENT_TIMESTAMP()"),
+        ("transaction_timestamp()", "TRANSACTION_TIMESTAMP", "TRANSACTION_TIMESTAMP()"),
+        ("timeofday()", "TIMEOFDAY", "TIMEOFDAY()"),
+        ("pi()", "PI", "PI()"),
+        ("random()", "RANDOM", "RANDOM()"),
+        ("gen_random_uuid()", "GEN_RANDOM_UUID", "GEN_RANDOM_UUID()"),
+        ("uuidv4()", "UUIDV4", "UUIDV4()"),
+        ("uuidv7()", "UUIDV7", "UUIDV7()"),
+        ("txid_current()", "TXID_CURRENT", "TXID_CURRENT()"),
+        ("pg_current_xact_id()", "PG_CURRENT_XACT_ID", "PG_CURRENT_XACT_ID()"),
+        ("pg_backend_pid()", "PG_BACKEND_PID", "PG_BACKEND_PID()"),
+        ("pg_postmaster_start_time()", "PG_POSTMASTER_START_TIME", "PG_POSTMASTER_START_TIME()"),
+        ("pg_conf_load_time()", "PG_CONF_LOAD_TIME", "PG_CONF_LOAD_TIME()"),
+        ("pg_is_in_recovery()", "PG_IS_IN_RECOVERY", "PG_IS_IN_RECOVERY()"),
+        ("pg_jit_available()", "PG_JIT_AVAILABLE", "PG_JIT_AVAILABLE()"),
+        ("pg_my_temp_schema()", "PG_MY_TEMP_SCHEMA", "PG_MY_TEMP_SCHEMA()"),
+        ("pg_client_encoding()", "PG_CLIENT_ENCODING", "PG_CLIENT_ENCODING()"),
+        ("getdatabaseencoding()", "GETDATABASEENCODING", "GETDATABASEENCODING()"),
+        ("getpgusername()", "GETPGUSERNAME", "GETPGUSERNAME()"),
+        ("current_query()", "CURRENT_QUERY", "CURRENT_QUERY()"),
+        ("inet_client_addr()", "INET_CLIENT_ADDR", "INET_CLIENT_ADDR()"),
+        ("inet_server_addr()", "INET_SERVER_ADDR", "INET_SERVER_ADDR()"),
+        ("unicode_version()", "UNICODE_VERSION", "UNICODE_VERSION()"),
+        ("icu_unicode_version()", "ICU_UNICODE_VERSION", "ICU_UNICODE_VERSION()"),
+    ],
+)
+def test__system_function_no_args(holder, select_expr, function_name, expected_sql):
+    sql = f"""
+    CREATE TABLE public.target (value VARCHAR);
+
+    INSERT INTO public.target
+    SELECT {select_expr};
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        [f"function[{function_name}]", "column[public.target.value]"],
+    ]
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == f"INSERT INTO public.target (value) SELECT {expected_sql} AS value"
+    )

@@ -32,6 +32,7 @@ from sqlleaf.models.node import (
     WindowNode,
 )
 from sqlleaf.models.query import TableQuery
+from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.typing import SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -447,6 +448,14 @@ class BaseGenerator:
         """
         Var "QUARTER" in: "SELECT EXTRACT(QUARTER FROM <DATE>)"
         """
+        if DialectConfig(gen_ctx.query.dialect).has_function(expr.name.lower(), 0):
+            # A zero-argument function without parentheses, e.g. SELECT system_user.
+            # We re-route it here because some system functions are missing from sqlglot and are
+            # parsed as exp.Column. Rather than patch the parser, we create a temporary Anonymous node instead
+            anonymous = exp.Anonymous(this=expr.name)
+            yield from self.process_anonymous(anonymous, gen_ctx.replace(expr=anonymous), pos_ctx)
+            return
+
         parent = self.create_node(VarNode(name=gen_ctx.expr.name).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
@@ -456,7 +465,7 @@ class BaseGenerator:
     ) -> t.Iterator[EdgeToCreate]:
         scope = gen_ctx.scope
 
-        if scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY) and isinstance(expr, exp.TableColumn):
+        if scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY) and isinstance(expr, exp.TableColumn) and isinstance(scope, Scope):
             # A UDTF such as 'string_agg(my_table)'
             source_table = dict(scope.references).get(expr.name)  # Should be UNNEST()
 

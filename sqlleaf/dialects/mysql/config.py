@@ -1,12 +1,29 @@
+import typing as t
+
 from sqlglot import TokenType, exp
 from sqlglot.dialects.mysql import MySQL
 
-from sqlleaf.dialects.base import DialectConfig, with_parameter_modes
+from sqlleaf.dialects.base import DialectConfig
 
 
 class MySQLConfig(DialectConfig):
     DIALECT = "mysql"
     DEFAULT_PROCEDURE_LANGUAGE = "SQL"
+
+
+# Wrap a function parameter parser so that it also accepts IN, OUT, and INOUT parameter modes
+def with_parameter_modes(parse_function_parameter: t.Callable) -> t.Callable:
+    def _parse_function_parameter(self) -> exp.Expr | None:
+        mode = self._match_texts(("INOUT", "IN", "OUT")) and self._prev.text.upper()
+        parameter = parse_function_parameter(self)
+        if mode and parameter:
+            parameter.append(
+                "constraints",
+                exp.InOutColumnConstraint(input_=mode in ("IN", "INOUT"), output=mode in ("OUT", "INOUT")),
+            )
+        return parameter
+
+    return _parse_function_parameter
 
 
 # Monkeypatch sqlglot's MySQL parser so that MySQL procedure parameters also accept parameter modes

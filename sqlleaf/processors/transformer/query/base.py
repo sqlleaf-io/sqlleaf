@@ -8,6 +8,7 @@ from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf import exception, util
 from sqlleaf.models.query import Query, ViewQuery
+from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander
 from sqlleaf.processors.transformer.expressions import (
@@ -76,6 +77,7 @@ class BaseQueryTransformer:
         self._convert_table_to_select(statement)
         self._convert_exclude_columns_to_except(statement)
         self._convert_identity_type_argument(statement)
+        self._convert_no_paren_function_columns(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
         expander.expand_output_star(self.query, statement)
@@ -181,6 +183,25 @@ class BaseQueryTransformer:
             type_arg = func.expressions[0]
             if isinstance(type_arg, exp.Column):
                 type_arg.replace(exp.DataType.build(type_arg.name))
+
+    def _convert_no_paren_function_columns(self, statement: exp.Expr) -> None:
+        """
+        Convert a bare zero-argument function name in a FROM-less SELECT from a column into a var, so that qualify()
+        does not try to resolve it as a column. The generator emits the var as a function.
+
+        Transforms:
+            SELECT system_user (exp.Column)
+        Into:
+            SELECT system_user (exp.Var)
+        """
+        dialect_config = DialectConfig(self.query.dialect)
+        for column in list(statement.find_all(exp.Column)):
+            if column.table or column.db or column.catalog or not dialect_config.has_function(column.name.lower(), 0):
+                continue
+            select = column.find_ancestor(exp.Select)
+            if select is None or select.args.get("from"):
+                continue
+            column.replace(exp.Var(this=column.name))
 
     def _convert_exclude_columns_to_except(self, statement: exp.Expr) -> None:
         """

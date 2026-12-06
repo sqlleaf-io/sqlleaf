@@ -21,8 +21,8 @@ class EdgeSubtype(StrEnum):
 
     # DIRECT
     IDENTITY = "IDENTITY"  # The value is copied as is
-    TRANSFORMATION = "TRANSFORMATION"  # The value is changed row by row, e.g. by a function or expression
-    AGGREGATION = "AGGREGATION"  # The value is aggregated over multiple input rows
+    TRANSFORM = "TRANSFORMATION"  # The value is changed row by row, e.g. by a function or expression
+    AGG = "AGGREGATION"  # The value is aggregated over multiple input rows
 
     # INDIRECT
     JOIN = "JOIN"  # The input is used in a join condition
@@ -31,6 +31,9 @@ class EdgeSubtype(StrEnum):
     SORT = "SORT"  # The output is ordered by the input
     WINDOW = "WINDOW"  # The input is used in PARTITION BY or ORDER BY of a window
     CONDITIONAL = "CONDITIONAL"  # The input is used in IF, CASE WHEN or COALESCE
+
+    # UNKNOWN
+    UNKNOWN = "UNKNOWN"
 
 
 class NodeAttributes:
