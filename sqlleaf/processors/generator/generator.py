@@ -18,8 +18,10 @@ from sqlleaf.models.node import (
     ColumnNode,
     EdgeAttributes,
     NodeAttributes,
+    NodeKind,
     TargetNodeType,
 )
+from sqlleaf.models.node.base import EdgeSubtype, EdgeType
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
@@ -445,6 +447,9 @@ def add_nodes_with_edge_to_graph(
     """
     Add two node and an edge between them to the graph.
     """
+    # Read the position before the node is swapped for the re-used one, which carries the first-seen position
+    arg_index = parent_node.ctx.function_arg_index if parent_node and parent_node.ctx else None
+
     p_attrs, p_created = add_node_if_not_exists(parent_node, graph)
     c_attrs, c_created = add_node_if_not_exists(child_node, graph)
 
@@ -461,6 +466,11 @@ def add_nodes_with_edge_to_graph(
             query=query,
             path_idx=len(edges),
         )
+        if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES):
+            edge_attrs.arg_index = arg_index
+        if p_attrs.kind == NodeKind.COLUMN and c_attrs.kind == NodeKind.COLUMN:
+            edge_attrs.type = EdgeType.DIRECT
+            edge_attrs.subtype = EdgeSubtype.IDENTITY
         graph.add_edge(p_full_name, c_full_name, attrs=edge_attrs)
         logger.debug(f"Added edge between {p_full_name} [{id(p_attrs)}] -> {c_full_name} [{id(c_attrs)}]")
 

@@ -2,12 +2,35 @@ from __future__ import annotations
 
 import typing as t
 from dataclasses import asdict
+from enum import StrEnum
 
 from sqlglot import exp
 
 from sqlleaf import util
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.query import Query, QueryHolder
+
+
+class EdgeType(StrEnum):
+    DIRECT = "DIRECT"  # The input is part of the output value
+    INDIRECT = "INDIRECT"  # The input affects the output value but isn't part of it
+
+
+class EdgeSubtype(StrEnum):
+    """The subtypes of DIRECT and INDIRECT edges."""
+
+    # DIRECT
+    IDENTITY = "IDENTITY"  # The value is copied as is
+    TRANSFORMATION = "TRANSFORMATION"  # The value is changed row by row, e.g. by a function or expression
+    AGGREGATION = "AGGREGATION"  # The value is aggregated over multiple input rows
+
+    # INDIRECT
+    JOIN = "JOIN"  # The input is used in a join condition
+    FILTER = "FILTER"  # The input is used in WHERE or HAVING
+    GROUP_BY = "GROUP_BY"  # The output is aggregated based on the input
+    SORT = "SORT"  # The output is ordered by the input
+    WINDOW = "WINDOW"  # The input is used in PARTITION BY or ORDER BY of a window
+    CONDITIONAL = "CONDITIONAL"  # The input is used in IF, CASE WHEN or COALESCE
 
 
 class NodeAttributes:
@@ -135,11 +158,19 @@ class EdgeAttributes:
         child: NodeAttributes,
         query: Query,
         path_idx: int,
+        type: EdgeType | None = None,
+        subtype: EdgeSubtype | None = None,
+        arg_index: int | None = None,
     ) -> None:
         self.parent = parent
         self.child = child
         self.query = query
-        self.path_idx = path_idx  # The sequence number if a duplicate path
+        self.path_idx = path_idx  # The sequence number if a duplicate edge
+        self.type = type
+        self.subtype = subtype
+        # The argument position of the parent when the child is a function
+        # e.g. SUBSTRING(a, b, c) has the edge [b -> substring] as position 1
+        self.arg_index = arg_index
 
     @property
     def id(self) -> str:
@@ -161,6 +192,12 @@ class EdgeAttributes:
             "query": self.query.id,
             "path_index": self.path_idx,
         }
+        if self.type is not None:
+            result["type"] = str(self.type)
+        if self.subtype is not None:
+            result["subtype"] = str(self.subtype)
+        if self.arg_index is not None:
+            result["arg_index"] = self.arg_index
         return result
 
 
