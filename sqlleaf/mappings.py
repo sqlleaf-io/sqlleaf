@@ -11,7 +11,7 @@ from sqlglot.schema import nested_set
 from sqlglot.trie import new_trie
 
 from sqlleaf import exception, util
-from sqlleaf.dialects.base import DialectConfig
+from sqlleaf.dialects.base import get_dialect_config
 from sqlleaf.dialects.loader import get_system_objects
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
@@ -179,7 +179,7 @@ class ObjectMapping(MappingSchema):
         self.kind_mapping: dict[str, dict] = {}
         self.kind_mapping_trie: dict = {}
         self.dialect_name: str = dialect
-        self.dialect_config = DialectConfig(dialect)
+        self.dialect_config = get_dialect_config(dialect)
         # The catalog that user objects belong to, the schema that unqualified user objects are created in, and the schema holding system objects
         self.current_catalog: str = self.dialect_config.DEFAULT_CATALOG
         self.current_user_schema: str = self.dialect_config.DEFAULT_USER_SCHEMA

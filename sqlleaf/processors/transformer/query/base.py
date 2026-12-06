@@ -8,7 +8,6 @@ from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf import exception, util
 from sqlleaf.models.query import Query, ViewQuery
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander
 from sqlleaf.processors.transformer.expressions import (
@@ -194,7 +193,7 @@ class BaseQueryTransformer:
         Into:
             SELECT system_user (exp.Var)
         """
-        dialect_config = DialectConfig(self.query.dialect)
+        dialect_config = self.query.object_mapping.dialect_config
         for column in list(statement.find_all(exp.Column)):
             if column.table or column.db or column.catalog or not dialect_config.has_function(column.name.lower(), 0):
                 continue

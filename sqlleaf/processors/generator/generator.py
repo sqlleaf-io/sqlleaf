@@ -37,7 +37,6 @@ from sqlleaf.models.query import (
     UpdateQuery,
     ViewQuery,
 )
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.processors.generator.dialects.base import BaseGenerator
 from sqlleaf.typing import TableOrScopeType, TableType, SqlObjectType
 from sqlleaf.util.expression import get_column_index, get_expression_for_column
@@ -499,7 +498,7 @@ def determine_edge_type_and_subtype(
         return EdgeType.DIRECT, EdgeSubtype.IDENTITY
 
     if child_node.kind == NodeKind.FUNCTION:
-        func = DialectConfig(query.dialect).get_function_from_registry(
+        func = query.object_mapping.dialect_config.get_function_from_registry(
             name=child_node.name.lower(), arity=len(list(child_node.expr.iter_expressions()))
         )
         if func is None:

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlleaf import exception, mappings, util
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 from sqlleaf.processors.transformer import expander
 from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo
@@ -127,7 +126,7 @@ class TableQuery(Query):
 
         self.column_defs = [col_def for col_def in all_columns if not self._is_invisible(col_def)]
         self.invisible_column_defs = [col_def for col_def in all_columns if self._is_invisible(col_def)]
-        self.system_column_defs = DialectConfig(self.dialect).SYSTEM_COLUMNS
+        self.system_column_defs = self.object_mapping.dialect_config.SYSTEM_COLUMNS
 
     def _collect_inherited_columns(
         self, inherits_properties: list[exp.InheritsProperty]

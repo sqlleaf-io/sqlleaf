@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlleaf import mappings, util
-from sqlleaf.dialects.base import DialectConfig
 from sqlleaf.models.query.base import Query
 from sqlleaf.models.query.user_defined_function import FunctionParam, _extract_function_info
 from sqlleaf.typing import TargetInfo
@@ -32,7 +31,7 @@ class ProcedureQueryProperties:
         signature = str(expr.this)
 
         dialect = object_mapping.dialect
-        language = util.get_language_property(expr) or DialectConfig(dialect).DEFAULT_PROCEDURE_LANGUAGE
+        language = util.get_language_property(expr) or object_mapping.dialect_config.DEFAULT_PROCEDURE_LANGUAGE
         _, _, parameters = _extract_function_info(expr)
 
         args = [{"name": p.name, "type": str(p.type)} for p in parameters]
