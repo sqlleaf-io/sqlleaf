@@ -1,7 +1,7 @@
 import logging
 import typing as t
 
-from sqlleaf.models.node.base_node import EdgeSubtype
+from sqlleaf.models.node.edges import EdgeSubtype
 
 logger = logging.getLogger("sqlleaf")
 

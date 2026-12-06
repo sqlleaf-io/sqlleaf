@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import importlib
 import typing as t
-from dataclasses import dataclass
 
 from sqlglot import exp
 
 from sqlleaf.dialects import DIALECT_MODULES
 
 if t.TYPE_CHECKING:
-    from sqlleaf.models.node.base_node import EdgeSubtype
+    from sqlleaf.models.node.edges import FunctionToEdgeMap
 
 
 class DialectConfig:
@@ -52,7 +51,7 @@ class DialectConfig:
         """
         return {}
 
-    def get_function_from_registry(self, name: str, arity: int) -> Func | None:
+    def get_function_from_registry(self, name: str, arity: int) -> FunctionToEdgeMap | None:
         """Returns the registry entry for a function call, or None if the dialect has no function registry."""
         return None
 
@@ -77,20 +76,6 @@ class DialectConfig:
             exp.ColumnDef(this=exp.to_identifier(name), kind=exp.DataType.build(kind, self.DIALECT))
             for name, kind in self.METADATA_FIELDS[suffix].items()
         ]
-
-
-@dataclass(frozen=True)
-class Func:
-    name: str
-    args: t.Sequence[EdgeSubtype | None]
-
-    def get_arg_for_func(self, arg_index: int) -> EdgeSubtype | None:
-        """Returns the registered argument type of a function at the position of an edge, falling back to TRANSFORM if the position is not registered."""
-        from sqlleaf.models.node.base_node import EdgeSubtype
-
-        if arg_index >= len(self.args) or self.args[arg_index] is None:
-            return EdgeSubtype.TRANSFORM
-        return self.args[arg_index]
 
 
 def get_dialect_config(dialect: str) -> DialectConfig:

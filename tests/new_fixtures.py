@@ -15,8 +15,9 @@ import logging
 from sqlglot import exp
 
 import sqlleaf
+from sqlleaf import exception
 
-sqlleaf.exception.set_print_full_exception(True)
+exception.set_print_full_exception(True)
 
 logging.basicConfig(level=logging.NOTSET)
 logger = logging.getLogger("sqlleaf")

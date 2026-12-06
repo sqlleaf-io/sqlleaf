@@ -2,9 +2,9 @@ from sqlglot import exp
 from sqlglot.dialects import postgres
 
 from sqlleaf import exception
-from sqlleaf.dialects.config import DialectConfig, Func
+from sqlleaf.dialects.config import DialectConfig
 from sqlleaf.dialects.postgres.functions import FUNCTIONS, TRANSFORM_ONLY, VARIADIC_FUNCTIONS
-from sqlleaf.models.node.base_node import EdgeSubtype
+from sqlleaf.models.node.edges import EdgeSubtype, FunctionToEdgeMap
 
 
 class PostgresConfig(DialectConfig):
@@ -53,20 +53,20 @@ class PostgresConfig(DialectConfig):
         }
 
     # TODO: move to a 'registry' attached to the dialect. Includes function above too
-    def get_function_from_registry(self, name: str, arity: int) -> Func:
+    def get_function_from_registry(self, name: str, arity: int) -> FunctionToEdgeMap | None:
         """Returns the registry entry for a function call, or raises if it is not registered."""
         if name in TRANSFORM_ONLY:
-            return Func(name=name, args=[EdgeSubtype.TRANSFORM] * arity)
+            return FunctionToEdgeMap(name=name, args=[EdgeSubtype.TRANSFORM] * arity)
 
         args = FUNCTIONS.get((name, arity))
         if args is not None:
-            return Func(name=name, args=args)
+            return FunctionToEdgeMap(name=name, args=args)
 
         if name in VARIADIC_FUNCTIONS:
             declared_arity = max(a for n, a in FUNCTIONS if n == name)
             if arity > declared_arity:
                 declared = FUNCTIONS[(name, declared_arity)]
-                return Func(name=name, args=[*declared, *[declared[-1]] * (arity - declared_arity)])
+                return FunctionToEdgeMap(name=name, args=[*declared, *[declared[-1]] * (arity - declared_arity)])
 
         raise exception.GeneratorError(message="Could not find function '%s' with %s args in function registry." % (name, arity))
 
