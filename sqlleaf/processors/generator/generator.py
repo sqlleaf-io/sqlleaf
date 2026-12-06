@@ -21,7 +21,7 @@ from sqlleaf.models.node import (
     NodeKind,
     TargetNodeType,
 )
-from sqlleaf.models.node.base_node import EdgeSubtype, EdgeType
+from sqlleaf.models.node.edges import EdgeSubtype, EdgeType
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
@@ -503,7 +503,7 @@ def determine_edge_type_and_subtype(
         )
         if func is None:
             return None, None
-        return EdgeType.DIRECT, func.get_arg_for_func(arg_index)
+        return EdgeType.DIRECT, func.get_arg(arg_index)
 
     return None, None
 

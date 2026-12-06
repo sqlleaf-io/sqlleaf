@@ -2,38 +2,13 @@ from __future__ import annotations
 
 import typing as t
 from dataclasses import asdict
-from enum import StrEnum
 
 from sqlglot import exp
 
 from sqlleaf import util
 from sqlleaf.models.context import GeneratorContext, PositionContext
+from sqlleaf.models.node.edges import EdgeSubtype, EdgeType
 from sqlleaf.models.query import Query, QueryHolder
-
-
-class EdgeType(StrEnum):
-    DIRECT = "DIRECT"  # The input is part of the output value
-    INDIRECT = "INDIRECT"  # The input affects the output value but isn't part of it
-
-
-class EdgeSubtype(StrEnum):
-    """The subtypes of DIRECT and INDIRECT edges."""
-
-    # DIRECT
-    IDENTITY = "IDENTITY"  # The value is copied as is
-    TRANSFORM = "TRANSFORMATION"  # The value is changed row by row, e.g. by a function or expression
-    AGG = "AGGREGATION"  # The value is aggregated over multiple input rows
-
-    # INDIRECT
-    JOIN = "JOIN"  # The input is used in a join condition
-    FILTER = "FILTER"  # The input is used in WHERE or HAVING
-    GROUP_BY = "GROUP_BY"  # The output is aggregated based on the input
-    SORT = "SORT"  # The output is ordered by the input
-    WINDOW = "WINDOW"  # The input is used in PARTITION BY or ORDER BY of a window
-    CONDITIONAL = "CONDITIONAL"  # The input is used in IF, CASE WHEN or COALESCE
-
-    # UNKNOWN
-    UNKNOWN = "UNKNOWN"
 
 
 class NodeAttributes:
