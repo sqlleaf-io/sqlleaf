@@ -73,7 +73,8 @@ class NodeAttributes:
     ) -> str:
         """Build a formatted name with fields."""
         fields_dict = fields_dict.copy()
-        main_parts = [f"name={name or self.get_name()}"]
+        node_name = name or self.get_name()
+        main_parts = [f"name={node_name}"] if node_name else []
 
         type_val = fields_dict.pop("type", None)
         if type_val:

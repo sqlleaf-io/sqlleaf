@@ -30,7 +30,7 @@ def test__select_pivot_no_alias(holder):
         ["column[source.amount]", "column[_0.amount]", "function[SUM]", "pivot[]", "column[target.john_total]"]
     ]
     assert h.nodes_full == [
-        "pivot[name= properties=[target=john statement=2]]",
+        "pivot[properties=[target=john statement=2]]",
         "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
         "column[name=amount type=INT properties=[kind=derived_table table=_0] position=[statement=2]]",
         "column[name=amount type=INT properties=[kind=table table=source]]",
@@ -64,10 +64,10 @@ def test__select_pivot_alias(holder):
         ["column[source.age]", "column[_0.age]", "function[AVG]", "pivot[]", "column[target.mary_average]"],
     ]
     assert h.nodes_full == [
-        "pivot[name= properties=[source=total target=john_total statement=2]]",
-        "pivot[name= properties=[source=average target=john_average statement=2]]",
-        "pivot[name= properties=[source=total target=mary_total statement=2]]",
-        "pivot[name= properties=[source=average target=mary_average statement=2]]",
+        "pivot[properties=[source=total target=john_total statement=2]]",
+        "pivot[properties=[source=average target=john_average statement=2]]",
+        "pivot[properties=[source=total target=mary_total statement=2]]",
+        "pivot[properties=[source=average target=mary_average statement=2]]",
         "function[name=AVG type=DOUBLE position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=0 func_arg=0]]",
         "function[name=AVG type=DOUBLE position=[query_depth=0 query_width=0 statement=2 select=3 func_depth=0 func_arg=0]]",
         "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
@@ -103,8 +103,8 @@ def test__select_unpivot(holder):
         ["column[source.john_total]", "unpivot[]", "column[target.amount]"],
     ]
     assert h.nodes_full == [
-        "unpivot[name= properties=[target=name statement=2]]",
-        "unpivot[name= properties=[source=john_total target=amount statement=2]]",
+        "unpivot[properties=[target=name statement=2]]",
+        "unpivot[properties=[source=john_total target=amount statement=2]]",
         'literal[name="john" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]',
         "column[name=john_total type=INT properties=[kind=table table=source]]",
         "column[name=amount type=INT properties=[kind=table table=target]]",
