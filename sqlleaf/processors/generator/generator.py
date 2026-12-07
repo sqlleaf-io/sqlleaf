@@ -470,6 +470,7 @@ def add_nodes_with_edge_to_graph(
             edge_attrs.arg_index = arg_index
 
         edge_type, edge_subtype = determine_edge_type_and_subtype(p_attrs, c_attrs, arg_index, query)
+        logger.debug(f"Got edge subtype: {edge_subtype}")
         if edge_type and edge_subtype:
             edge_attrs.type = edge_type
             edge_attrs.subtype = edge_subtype
@@ -493,16 +494,39 @@ def determine_edge_type_and_subtype(
     For example, given a path [column -> function -> column]:
     - the [column -> function] receives the edge subtype depending on the column's position in the function
     - the [function -> column] always receives the 'identity' subtype because a column always receives a value a-is.
+
+    sqlleaf's representation has another advantage: we can assign different edge types to different functions.
+    For example, given the query `SELECT SUM(UPPER(col))`, we have:
+    - [column[col] -> function[UPPER]], a transformation
+    - [function[UPPER] -> function[SUM]], an aggregation
+    Thus we need a rule to combine different edge types when they are chained.
     """
-    if child_node.kind == NodeKind.COLUMN:
+    if child_node.kind in [NodeKind.COLUMN, NodeKind.JSONPATH, NodeKind.STREAM, NodeKind.UNPIVOT]:
         return EdgeType.DIRECT, EdgeSubtype.IDENTITY
 
-    if child_node.kind == NodeKind.FUNCTION:
+    if child_node.kind in [NodeKind.PROGRAM]:
+        return EdgeType.DIRECT, EdgeSubtype.TRANSFORM
+
+    if child_node.kind in [NodeKind.PIVOT]:
+        return EdgeType.DIRECT, EdgeSubtype.AGG
+
+    if query.dialect != "postgres":
+        # Other dialects require their function lists first
+        return None, None
+
+    arity = len(list(child_node.expr.iter_expressions()))
+    if child_node.kind == NodeKind.WINDOW:
+        # A window expression contains the aggregate expression plus the conditions.
+        # We pass only the aggregate expression to the registry.
+        arity -= 1
+
+    if child_node.kind in [NodeKind.FUNCTION, NodeKind.WINDOW]:
         func = query.object_mapping.dialect_config.get_function_from_registry(
-            name=child_node.name.lower(), arity=len(list(child_node.expr.iter_expressions()))
+            name=child_node.name.lower(), arity=arity
         )
+        logger.debug(f"Got function from registry: {func.name}")
         if func is None:
-            return None, None
+            return EdgeType.DIRECT, EdgeSubtype.TRANSFORM
         return EdgeType.DIRECT, func.get_arg(arg_index)
 
     return None, None

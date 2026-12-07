@@ -435,7 +435,7 @@ def test__select_unnest_sequence_dates(holder):
         [
             'literal["2026-11-01"]',
             "function[CAST]",
-            "series[]",
+            "function[SEQUENCE]",
             "function[UNNEST]",
             "column[t.d]",
             "column[awsdatacatalog.default.target.calendar_day]",
@@ -443,14 +443,14 @@ def test__select_unnest_sequence_dates(holder):
         [
             'literal["2026-11-21"]',
             "function[CAST]",
-            "series[]",
+            "function[SEQUENCE]",
             "function[UNNEST]",
             "column[t.d]",
             "column[awsdatacatalog.default.target.calendar_day]",
         ],
         [
             'interval["1 DAY"]',
-            "series[]",
+            "function[SEQUENCE]",
             "function[UNNEST]",
             "column[t.d]",
             "column[awsdatacatalog.default.target.calendar_day]",

@@ -302,8 +302,8 @@ def test__expression_generate_series_table_function(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [
-        ["literal[1]", "series[]", "column[value.value]", "column[master.dbo.target.value]"],
-        ["literal[10]", "series[]", "column[value.value]", "column[master.dbo.target.value]"],
+        ["literal[1]", "function[GENERATE_SERIES]", "column[value.value]", "column[master.dbo.target.value]"],
+        ["literal[10]", "function[GENERATE_SERIES]", "column[value.value]", "column[master.dbo.target.value]"],
     ]
 
 
@@ -318,8 +318,8 @@ def test__expression_cross_apply_generate_series(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [
-        ["literal[1]", "series[]", "column[g.value]", "column[master.dbo.target.value]"],
-        ["column[master.dbo.source.id]", "series[]", "column[g.value]", "column[master.dbo.target.value]"],
+        ["literal[1]", "function[GENERATE_SERIES]", "column[g.value]", "column[master.dbo.target.value]"],
+        ["column[master.dbo.source.id]", "function[GENERATE_SERIES]", "column[g.value]", "column[master.dbo.target.value]"],
     ]
 
 

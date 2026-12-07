@@ -20,6 +20,7 @@ from sqlleaf.models.node import (
     IntervalNode,
     JsonPathNode,
     LiteralNode,
+    NodeAttributes,
     NullNode,
     ProgramNode,
     SeriesNode,
@@ -115,7 +116,7 @@ class BaseGenerator:
     def do_grandparents(
         self,
         grandparents: list[exp.Expr],
-        parent: N | None,
+        parent: NodeAttributes | None,
         gen_ctx: GeneratorContext,
         pos_ctx: PositionContext,
     ) -> t.Iterator[EdgeToCreate]:
@@ -143,7 +144,7 @@ class BaseGenerator:
             yield from self.process(gen_ctx.expr, gen_ctx=gen_ctx, pos_ctx=pos_ctx)
             pos_ctx = pos_ctx.replace(function_arg_index=pos_ctx.function_arg_index + 1)
 
-    def create_node(self, node: N) -> N | None:
+    def create_node[N: NodeAttributes](self, node: N) -> N | None:
         # Run against the hooks
         hook = self.hooks.get(type(node))
         if hook:
@@ -161,20 +162,6 @@ class BaseGenerator:
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         grandparents = util.get_function_args(expr=expr)
-        yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
-
-    @process.register
-    def process_generate_series(
-        self, expr: exp.GenerateSeries, gen_ctx: GeneratorContext, pos_ctx: PositionContext
-    ) -> t.Iterator[EdgeToCreate]:
-        """
-        SELECT d FROM UNNEST(SEQUENCE(DATE '2026-11-01', DATE '2026-11-21', INTERVAL '1' DAY)) AS t(d)
-        SELECT * FROM GENERATE_SERIES(1, 3)
-        """
-        parent = self.create_node(SeriesNode().with_context(gen_ctx).with_positions(pos_ctx))
-        yield EdgeToCreate(parent, gen_ctx.child_node)
-
-        grandparents = [expr.args[key] for key in ("start", "end", "step") if expr.args.get(key)]
         yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
     @process.register
