@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import typing as t
 from dataclasses import asdict
+from enum import StrEnum
 
 from sqlglot import exp
 
@@ -130,6 +131,14 @@ class NodeAttributes:
         return result
 
 
+class EdgeCategory(StrEnum):
+    # A regular edge connecting two nodes
+    REGULAR = "REGULAR"
+
+    # An edge created from two or more edges
+    MERGED = "MERGED"
+
+
 class EdgeAttributes:
     def __init__(
         self,
@@ -140,6 +149,8 @@ class EdgeAttributes:
         type: EdgeType | None = None,
         subtype: EdgeSubtype | None = None,
         arg_index: int | None = None,
+        # TODO: ACTIVE | INACTIVE (if the edge was part of a deleted query)
+        category: EdgeCategory = EdgeCategory.REGULAR,
     ) -> None:
         self.parent = parent
         self.child = child
