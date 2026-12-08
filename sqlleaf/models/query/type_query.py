@@ -13,7 +13,7 @@ class TypeQuery(Query):
 
     def __init__(
         self, statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-    ):
+    ) -> None:
         source = None
         target = util.get_table(statement)
         expander.qualify_target_schema(target, statement, object_mapping)

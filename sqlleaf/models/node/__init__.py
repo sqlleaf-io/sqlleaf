@@ -23,7 +23,7 @@ class NodeKind(StrEnum):
 
 
 # Base classes
-from sqlleaf.models.node.base_node import EdgeCategory as EdgeCategory # TODO: move to a dedicated edge class
+from sqlleaf.models.node.edges import EdgeCategory as EdgeCategory
 from sqlleaf.models.node.base_node import EdgeAttributes as EdgeAttributes
 from sqlleaf.models.node.base_node import GraphAttributes as GraphAttributes
 from sqlleaf.models.node.base_node import NodeAttributes as NodeAttributes

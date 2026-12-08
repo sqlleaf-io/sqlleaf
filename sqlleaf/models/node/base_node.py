@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import typing as t
 from dataclasses import asdict
-from enum import StrEnum
+from functools import cached_property
 
 from sqlglot import exp
 
 from sqlleaf import util
 from sqlleaf.models.context import GeneratorContext, PositionContext
-from sqlleaf.models.node.edges import EdgeSubtype, EdgeType
+from sqlleaf.models.node import EdgeCategory
+from sqlleaf.models.node.edges import EdgeState, EdgeSubtype, EdgeType
 from sqlleaf.models.query import Query, QueryHolder
 
 
@@ -113,7 +114,7 @@ class NodeAttributes:
         content = " ".join(parts)
         return self.wrap(content)
 
-    @property
+    @cached_property
     def id(self) -> str:
         name = "node:" + util.short_sha256_hash(self.full_name)
         return name
@@ -131,14 +132,6 @@ class NodeAttributes:
         return result
 
 
-class EdgeCategory(StrEnum):
-    # A regular edge connecting two nodes
-    REGULAR = "REGULAR"
-
-    # An edge created from two or more edges
-    MERGED = "MERGED"
-
-
 class EdgeAttributes:
     def __init__(
         self,
@@ -146,11 +139,11 @@ class EdgeAttributes:
         child: NodeAttributes,
         query: Query,
         path_idx: int,
-        type: EdgeType | None = None,
-        subtype: EdgeSubtype | None = None,
+        type: EdgeType,
+        subtype: EdgeSubtype,
         arg_index: int | None = None,
-        # TODO: ACTIVE | INACTIVE (if the edge was part of a deleted query)
         category: EdgeCategory = EdgeCategory.REGULAR,
+        state: EdgeState = EdgeState.ACTIVE,
     ) -> None:
         self.parent = parent
         self.child = child
@@ -158,11 +151,13 @@ class EdgeAttributes:
         self.path_idx = path_idx  # The sequence number if a duplicate edge
         self.type = type
         self.subtype = subtype
+        self.category = category
+        self.state = state
         # The argument position of the parent when the child is a function
         # e.g. SUBSTRING(a, b, c) has the edge [b -> substring] as position 1
         self.arg_index = arg_index
 
-    @property
+    @cached_property
     def id(self) -> str:
         edge_id = ":".join([
             str(s)
@@ -181,11 +176,11 @@ class EdgeAttributes:
             "target": self.child.id,
             "query": self.query.id,
             "path_index": self.path_idx,
+            "type": str(self.type),
+            "subtype": str(self.subtype),
+            "catgory": str(self.category),
+            "state": str(self.state),
         }
-        if self.type is not None:
-            result["type"] = str(self.type)
-        if self.subtype is not None:
-            result["subtype"] = str(self.subtype)
         if self.arg_index is not None:
             result["arg_index"] = self.arg_index
         return result

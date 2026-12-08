@@ -3,14 +3,13 @@ from __future__ import annotations
 import dataclasses
 import logging
 import typing as t
-
-if t.TYPE_CHECKING:
-    from sqlleaf.models.query.base_query import QueryHolder
+from functools import cached_property
 
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception, mappings, util
+from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
 
 logger = logging.getLogger("sqlleaf")
@@ -288,7 +287,7 @@ class Query:
         }
         return columns
 
-    @property
+    @cached_property
     def id(self) -> str:
         return "query:" + util.short_sha256_hash(
             self.statement.sql(dialect=self.dialect) + ":" + str(self.statement_index)

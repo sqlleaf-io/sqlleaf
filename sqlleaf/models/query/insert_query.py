@@ -18,7 +18,7 @@ class InsertQuery(Query):
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
         table: exp.Table | None = None,
-    ):
+    ) -> None:
         if not table:
             table = util.get_table(statement)
 

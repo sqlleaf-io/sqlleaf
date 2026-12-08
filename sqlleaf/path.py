@@ -3,11 +3,13 @@ from __future__ import annotations
 import logging
 import typing as t
 from collections import defaultdict
+from functools import cached_property
 
 from networkx import MultiDiGraph, descendants_at_distance
 
 from sqlleaf import exception, util
 from sqlleaf.models.node import EdgeCategory, EdgeAttributes, NodeAttributes
+from sqlleaf.models.node.edges import EdgeType, resolve_subtype
 
 logger = logging.getLogger("sqlleaf")
 
@@ -17,7 +19,7 @@ class LineagePath:
         self.hops = hops
         self.length = len(hops)
 
-    @property
+    @cached_property
     def id(self) -> str:
         return "path:" + util.short_sha256_hash(":".join(self.get_edge_ids()))
 
@@ -231,6 +233,8 @@ def _merge_path(
                         child=data["attrs"].child,
                         query=hop.query,
                         path_idx=hop.path_idx,
+                        type=EdgeType.DIRECT,
+                        subtype=resolve_subtype(hop.subtype, data["attrs"].subtype),
                         category=EdgeCategory.MERGED,
                     )
                     yield from _merge_path(g, child, bridge, path, seen.union([node]), filters, unique)
