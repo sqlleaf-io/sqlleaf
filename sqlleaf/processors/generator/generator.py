@@ -458,30 +458,28 @@ def add_nodes_with_edge_to_graph(
         c_full_name = c_attrs.full_name
 
         edges = graph.get_edge_data(p_full_name, c_full_name) or {}
-        if edges:
-            pass
+
+        edge_type, edge_subtype = determine_edge_type_and_subtype(c_attrs, arg_index, query)
+        logger.debug(f"Got edge subtype: {edge_subtype}")
+
         edge_attrs = EdgeAttributes(
             parent=p_attrs,
             child=c_attrs,
             query=query,
             path_idx=len(edges),
+            type=edge_type,
+            subtype=edge_subtype
         )
         if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES):
             edge_attrs.arg_index = arg_index
-
-        edge_type, edge_subtype = determine_edge_type_and_subtype(p_attrs, c_attrs, arg_index, query)
-        logger.debug(f"Got edge subtype: {edge_subtype}")
-        if edge_type and edge_subtype:
-            edge_attrs.type = edge_type
-            edge_attrs.subtype = edge_subtype
 
         graph.add_edge(p_full_name, c_full_name, attrs=edge_attrs)
         logger.debug(f"Added edge between {p_full_name} [{id(p_attrs)}] -> {c_full_name} [{id(c_attrs)}]")
 
 
 def determine_edge_type_and_subtype(
-    parent_node: NodeAttributes, child_node: NodeAttributes, arg_index: int | None, query: Query
-) -> tuple[EdgeType, EdgeSubtype] | tuple[None, None]:
+    child_node: NodeAttributes, arg_index: int | None, query: Query
+) -> tuple[EdgeType, EdgeSubtype]:
     """
     Determine the type and subtype of an edge based on the kinds of their nodes.
 
@@ -508,11 +506,11 @@ def determine_edge_type_and_subtype(
         return EdgeType.DIRECT, EdgeSubtype.TRANSFORM
 
     if child_node.kind in [NodeKind.PIVOT]:
-        return EdgeType.DIRECT, EdgeSubtype.AGG
+        return EdgeType.DIRECT, EdgeSubtype.AGGREGATE
 
     if query.dialect != "postgres":
         # Other dialects require their function lists first
-        return None, None
+        return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
 
     arity = len(list(child_node.expr.iter_expressions()))
     if child_node.kind == NodeKind.WINDOW:
@@ -529,7 +527,7 @@ def determine_edge_type_and_subtype(
             return EdgeType.DIRECT, EdgeSubtype.TRANSFORM
         return EdgeType.DIRECT, func.get_arg(arg_index)
 
-    return None, None
+    return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
 
 
 def add_node_if_not_exists(node_attrs: NodeAttributes | None, graph: MultiDiGraph) -> tuple[NodeAttributes | None, bool]:

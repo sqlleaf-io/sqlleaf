@@ -1,4 +1,4 @@
-
+from sqlleaf.models.node.edges import EdgeSubtype, resolve_subtype
 from tests.new_fixtures import holder as holder
 
 DIALECT = "postgres"
@@ -18,7 +18,7 @@ def edge_structure(h) -> list[dict]:
         if e.arg_index is not None:
             entry["arg_index"] = e.arg_index
         structure.append(entry)
-    return sorted(structure, key=lambda d: (d["source"], d["target"]))
+    return structure
 
 
 def test__edge_to_dict(holder):
@@ -32,21 +32,21 @@ def test__edge_to_dict(holder):
         {
             "source": "column[fruit.raw.kind]",
             "target": "function[UPPER]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "transform",
             "arg_index": 0,
         },
         {
             "source": "column[fruit.raw.name]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "function[UPPER]",
             "target": "column[fruit.processed.kind]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -62,8 +62,8 @@ def test__column_to_column_edge(holder):
         {
             "source": "column[fruit.raw.name]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -80,15 +80,15 @@ def test__function_edges(holder):
         {
             "source": "column[fruit.raw.name]",
             "target": "function[UPPER]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "transform",
             "arg_index": 0,
         },
         {
             "source": "function[UPPER]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -104,15 +104,15 @@ def test__aggregation_function_argument_edge(holder):
         {
             "source": "column[fruit.raw.age]",
             "target": "function[SUM]",
-            "type": "DIRECT",
-            "subtype": "AGGREGATION",
+            "type": "direct",
+            "subtype": "aggregate",
             "arg_index": 0,
         },
         {
             "source": "function[SUM]",
             "target": "column[fruit.processed.amount]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -126,17 +126,17 @@ def test__aggregation_function_literal_argument_edge(holder):
     structure = edge_structure(h)
     assert structure == [
         {
-            "source": "function[SUM]",
-            "target": "column[fruit.processed.amount]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
-        },
-        {
             "source": "literal[1]",
             "target": "function[SUM]",
-            "type": "DIRECT",
-            "subtype": "AGGREGATION",
+            "type": "direct",
+            "subtype": "aggregate",
             "arg_index": 0,
+        },
+        {
+            "source": "function[SUM]",
+            "target": "column[fruit.processed.amount]",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -153,36 +153,37 @@ def test__repeated_aggregation_function_edges(holder):
         {
             "source": "column[fruit.raw.age]",
             "target": "function[SUM]",
-            "type": "DIRECT",
-            "subtype": "AGGREGATION",
+            "type": "direct",
+            "subtype": "aggregate",
             "arg_index": 0,
+        },
+        {
+            "source": "function[SUM]",
+            "target": "function[ADD]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "function[SUM]",
+            "target": "function[ADD]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 1,
+        },
+        # TODO: bug in index; inherited, but shouldn't
+        {
+            "source": "literal[1]",
+            "target": "function[SUM]",
+            "type": "direct",
+            "subtype": "unknown",
+            "arg_index": 1,
         },
         {
             "source": "function[ADD]",
             "target": "column[fruit.processed.amount]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
-        },
-        {
-            "source": "function[SUM]",
-            "target": "function[ADD]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
-            "arg_index": 0,
-        },
-        {
-            "source": "function[SUM]",
-            "target": "function[ADD]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
-            "arg_index": 1,
-        },
-        {
-            "source": "literal[1]",
-            "target": "function[SUM]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
-            "arg_index": 1,
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -198,22 +199,22 @@ def test__substring_function_edges(holder):
         {
             "source": "column[fruit.raw.name]",
             "target": "function[SUBSTRING]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "transform",
             "arg_index": 0,
-        },
-        {
-            "source": "function[SUBSTRING]",
-            "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
         },
         {
             "source": "literal[2]",
             "target": "function[SUBSTRING]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "control",
             "arg_index": 1,
+        },
+        {
+            "source": "function[SUBSTRING]",
+            "target": "column[fruit.processed.name]",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -230,8 +231,8 @@ def test__column_node_kind(holder):
         {
             "source": "column[fruit.raw.name]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -248,15 +249,15 @@ def test__function_node_kind(holder):
         {
             "source": "column[fruit.raw.name]",
             "target": "function[UPPER]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "transform",
             "arg_index": 0,
         },
         {
             "source": "function[UPPER]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -273,22 +274,22 @@ def test__interval_node_kind(holder):
         {
             "source": "column[fruit.processed.created_at]",
             "target": "function[ADD]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "transform",
             "arg_index": 0,
-        },
-        {
-            "source": "function[ADD]",
-            "target": "column[fruit.processed.created_at]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
         },
         {
             "source": 'interval["1 DAY"]',
             "target": "function[ADD]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
+            "type": "direct",
+            "subtype": "transform",
             "arg_index": 1,
+        },
+        {
+            "source": "function[ADD]",
+            "target": "column[fruit.processed.created_at]",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -305,14 +306,14 @@ def test__jsonpath_node_kind(holder):
         {
             "source": "column[fruit.raw.jsonblob]",
             "target": "jsonpath[.a]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "jsonpath[.a]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -329,8 +330,8 @@ def test__literal_node_kind(holder):
         {
             "source": 'literal["abc"]',
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -347,8 +348,8 @@ def test__null_node_kind(holder):
         {
             "source": "null[NULL]",
             "target": "column[fruit.processed.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -369,27 +370,27 @@ def test__pivot_node_kind(holder):
         {
             "source": "column[_0.amount]",
             "target": "function[SUM]",
-            "type": None,
-            "subtype": None,
+            "type": "direct",
+            "subtype": "unknown",
             "arg_index": 0,
         },
         {
             "source": "column[source.amount]",
             "target": "column[_0.amount]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "function[SUM]",
             "target": "pivot[]",
-            "type": "DIRECT",
-            "subtype": "AGGREGATION",
+            "type": "direct",
+            "subtype": "aggregate",
         },
         {
             "source": "pivot[]",
             "target": "column[target.john_total]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -410,26 +411,26 @@ def test__unpivot_node_kind(holder):
         {
             "source": "column[source.john_total]",
             "target": "unpivot[]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": 'literal["john"]',
             "target": "unpivot[]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "unpivot[]",
             "target": "column[target.amount]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "unpivot[]",
             "target": "column[target.name]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -447,8 +448,8 @@ def test__program_node_kind(holder):
         {
             "source": "program[echo]",
             "target": "column[public.tgt.a]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -466,8 +467,8 @@ def test__sequence_node_kind(holder):
         {
             "source": "sequence[seq]",
             "target": "column[fruit.processed.number]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -483,35 +484,35 @@ def test__series_node_kind(holder):
 
     assert structure == [
         {
+            "source": "literal[{1,2}]",
+            "target": "function[UNNEST]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
             "source": "column[x.n]",
             "target": "column[public.tgt.n]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "column[x.v]",
             "target": "column[public.tgt.v]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "function[UNNEST]",
             "target": "column[x.v]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
-        },
-        {
-            "source": "literal[{1,2}]",
-            "target": "function[UNNEST]",
-            "type": "DIRECT",
-            "subtype": "TRANSFORMATION",
-            "arg_index": 0,
+            "type": "direct",
+            "subtype": "identity",
         },
         {
             "source": "series[]",
             "target": "column[x.n]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -526,17 +527,17 @@ def test__star_node_kind(holder):
 
     assert structure == [
         {
-            "source": "function[COUNT]",
-            "target": "column[fruit.processed.number]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
-        },
-        {
             "source": "star[*]",
             "target": "function[COUNT]",
-            "type": "DIRECT",
-            "subtype": "AGGREGATION",
+            "type": "direct",
+            "subtype": "aggregate",
             "arg_index": 0,
+        },
+        {
+            "source": "function[COUNT]",
+            "target": "column[fruit.processed.number]",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]
 
@@ -553,7 +554,408 @@ def test__window_node_kind(holder):
         {
             "source": "window[ROW_NUMBER]",
             "target": "column[fruit.processed.number]",
-            "type": "DIRECT",
-            "subtype": "IDENTITY",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__substring_three_argument_edges(holder):
+    sql = """
+    INSERT INTO fruit.processed (name) SELECT substring(name, 2, 3) FROM fruit.raw;
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[fruit.raw.name]",
+            "target": "function[SUBSTRING]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "literal[2]",
+            "target": "function[SUBSTRING]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 1,
+        },
+        {
+            "source": "literal[3]",
+            "target": "function[SUBSTRING]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 2,
+        },
+        {
+            "source": "function[SUBSTRING]",
+            "target": "column[fruit.processed.name]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__column_in_control_position_edge(holder):
+    sql = """
+    CREATE TABLE src(a TEXT, b INT);
+    CREATE TABLE tgt(s TEXT);
+    INSERT INTO tgt SELECT substring(a, b, 1) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[SUBSTRING]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "column[public.src.b]",
+            "target": "function[SUBSTRING]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 1,
+        },
+        {
+            "source": "literal[1]",
+            "target": "function[SUBSTRING]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 2,
+        },
+        {
+            "source": "function[SUBSTRING]",
+            "target": "column[public.tgt.s]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__to_char_format_edges(holder):
+    sql = """
+    CREATE TABLE src(d DATE);
+    CREATE TABLE tgt(s TEXT);
+    INSERT INTO tgt SELECT to_char(d, 'YYYY') FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.d]",
+            "target": "function[TO_CHAR]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": 'literal["%Y"]',
+            "target": "function[TO_CHAR]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 1,
+        },
+        {
+            "source": "function[TO_CHAR]",
+            "target": "column[public.tgt.s]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__round_digits_edges(holder):
+    sql = """
+    CREATE TABLE src(a NUMERIC);
+    CREATE TABLE tgt(r NUMERIC);
+    INSERT INTO tgt SELECT round(a, 2) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[ROUND]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "literal[2]",
+            "target": "function[ROUND]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 1,
+        },
+        {
+            "source": "function[ROUND]",
+            "target": "column[public.tgt.r]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__replace_search_and_replacement_edges(holder):
+    sql = """
+    CREATE TABLE src(a TEXT);
+    CREATE TABLE tgt(s TEXT);
+    INSERT INTO tgt SELECT replace(a, 'x', 'y') FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[REPLACE]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": 'literal["x"]',
+            "target": "function[REPLACE]",
+            "type": "direct",
+            "subtype": "control",
+            "arg_index": 1,
+        },
+        {
+            "source": 'literal["y"]',
+            "target": "function[REPLACE]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 2,
+        },
+        {
+            "source": "function[REPLACE]",
+            "target": "column[public.tgt.s]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__coalesce_arguments_are_transformation(holder):
+    sql = """
+    CREATE TABLE src(a INT, b INT);
+    CREATE TABLE tgt(v INT);
+    INSERT INTO tgt SELECT coalesce(a, b) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[COALESCE]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "column[public.src.b]",
+            "target": "function[COALESCE]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 1,
+        },
+        {
+            "source": "function[COALESCE]",
+            "target": "column[public.tgt.v]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__greatest_arguments_are_transformation(holder):
+    sql = """
+    CREATE TABLE src(a INT, b INT);
+    CREATE TABLE tgt(v INT);
+    INSERT INTO tgt SELECT greatest(a, b) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[GREATEST]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "column[public.src.b]",
+            "target": "function[GREATEST]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 1,
+        },
+        {
+            "source": "function[GREATEST]",
+            "target": "column[public.tgt.v]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__length_argument_is_transformation(holder):
+    sql = """
+    CREATE TABLE src(a TEXT);
+    CREATE TABLE tgt(n INT);
+    INSERT INTO tgt SELECT length(a) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[LENGTH]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "function[LENGTH]",
+            "target": "column[public.tgt.n]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__strpos_arguments_are_transformation(holder):
+    sql = """
+    CREATE TABLE src(a TEXT);
+    CREATE TABLE tgt(p INT);
+    INSERT INTO tgt SELECT strpos(a, 'b') FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[POSITION]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": 'literal["b"]',
+            "target": "function[POSITION]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 1,
+        },
+        {
+            "source": "function[POSITION]",
+            "target": "column[public.tgt.p]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__concat_ws_separator_and_arguments_are_transformation(holder):
+    sql = """
+    CREATE TABLE src(a TEXT, b TEXT);
+    CREATE TABLE tgt(s TEXT);
+    INSERT INTO tgt SELECT concat_ws(',', a, b) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": 'literal[","]',
+            "target": "function[CONCAT_WS]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "column[public.src.a]",
+            "target": "function[CONCAT_WS]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 1,
+        },
+        {
+            "source": "column[public.src.b]",
+            "target": "function[CONCAT_WS]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 2,
+        },
+        {
+            "source": "function[CONCAT_WS]",
+            "target": "column[public.tgt.s]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__sum_argument_is_aggregation(holder):
+    sql = """
+    CREATE TABLE src(a INT);
+    CREATE TABLE tgt(s INT);
+    INSERT INTO tgt SELECT sum(a) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[SUM]",
+            "type": "direct",
+            "subtype": "aggregate",
+            "arg_index": 0,
+        },
+        {
+            "source": "function[SUM]",
+            "target": "column[public.tgt.s]",
+            "type": "direct",
+            "subtype": "identity",
+        },
+    ]
+
+
+def test__cast_type_argument_is_not_an_edge(holder):
+    sql = """
+    CREATE TABLE src(a TEXT);
+    CREATE TABLE tgt(n INT);
+    INSERT INTO tgt SELECT CAST(a AS INT) FROM src;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    structure = edge_structure(h)
+    assert structure == [
+        {
+            "source": "column[public.src.a]",
+            "target": "function[CAST]",
+            "type": "direct",
+            "subtype": "transform",
+            "arg_index": 0,
+        },
+        {
+            "source": "function[CAST]",
+            "target": "column[public.tgt.n]",
+            "type": "direct",
+            "subtype": "identity",
         },
     ]

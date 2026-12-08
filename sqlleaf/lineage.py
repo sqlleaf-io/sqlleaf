@@ -80,8 +80,9 @@ class Lineage:
         self.graph.add_edges_from(subgraph.edges(data=True))
 
     def get_edges(self) -> list[EdgeAttributes]:
+        # TODO: use find_all_paths instead? so we can use a generator
         edges: list[EdgeAttributes] = [data["attrs"] for par, chi, data in self.graph.edges(data=True)]
-        edges = sorted(edges, key=lambda e: (e.parent.full_name, e.child.full_name))
+        edges = sorted(edges, key=lambda e: (e.arg_index is None, e.arg_index or 0, e.parent.full_name, e.child.full_name))
         for edge in edges:
             logger.debug(f"Found edge: {edge.parent.friendly_name} -> {edge.child.friendly_name}")
         return edges

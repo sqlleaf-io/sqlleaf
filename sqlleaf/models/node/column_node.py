@@ -32,7 +32,7 @@ class ColumnNode(NodeAttributes):
         subkind: str = "",
         data_type: str = "",
         source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None = None,
-    ):
+    ) -> None:
         super().__init__(name=column, data_type=data_type)
         self.catalog = catalog
         self.schema = schema
@@ -274,22 +274,16 @@ class ColumnNode(NodeAttributes):
         if query and query.kind == "table":
             self.metadata_field = query.metadata_field
 
-    @property
-    def friendly_name(self) -> str:
+    def is_object(self) -> bool:
+        """
+        Whether the column belongs to an actual object, not a derived one.
+        """
+        return self.parent_kind in (TableType.TABLE, TableType.VIEW)
+
+    def get_name(self):
         tokens = [self.catalog, self.schema, self.table, self.name]
         name = ".".join([_quote_if_spaced(tok) for tok in tokens if tok])
-        fields = self.friendly_fields()
-
-        parts = []
-        if name:
-            parts.append(name)
-
-        for k, v in fields.items():
-            if v:
-                parts.append(f"{k}={v}")
-
-        content = " ".join(parts)
-        return self.wrap(content)
+        return name
 
     @property
     def full_name(self) -> str:

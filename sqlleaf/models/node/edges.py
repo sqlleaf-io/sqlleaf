@@ -3,34 +3,65 @@ from __future__ import annotations
 import logging
 import typing as t
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import StrEnum, auto
 
 logger = logging.getLogger("sqlleaf")
 
 
 class EdgeType(StrEnum):
-    DIRECT = "DIRECT"  # The input is part of the output value
-    INDIRECT = "INDIRECT"  # The input affects the output value but isn't part of it
+    """
+    The types of edges between nodes.
+    """
+
+    DIRECT = auto()  # The input is part of the output value
+    UNKNOWN = auto()
 
 
 class EdgeSubtype(StrEnum):
-    """The subtypes of DIRECT and INDIRECT edges."""
+    """
+    The subtypes of edges.
 
-    # DIRECT
-    IDENTITY = "IDENTITY"  # The value is copied as is
-    TRANSFORM = "TRANSFORMATION"  # The value is changed row by row, e.g. by a function or expression
-    AGG = "AGGREGATION"  # The value is aggregated over multiple input rows
+    Examples:
+    1. Given `SELECT SUBSTRING(a, b, c)`:
+    we have a=TRANSFORM, b=CONTROL, c=CONTROL
 
-    # INDIRECT
-    JOIN = "JOIN"  # The input is used in a join condition
-    FILTER = "FILTER"  # The input is used in WHERE or HAVING
-    GROUP_BY = "GROUP_BY"  # The output is aggregated based on the input
-    SORT = "SORT"  # The output is ordered by the input
-    WINDOW = "WINDOW"  # The input is used in PARTITION BY or ORDER BY of a window
-    CONDITIONAL = "CONDITIONAL"  # The input is used in IF, CASE WHEN or COALESCE
+    2. Given `SELECT a, MAX(b)
+    we have a=IDENTITY, b=AGGREGATE
+    """
 
-    # UNKNOWN
-    UNKNOWN = "UNKNOWN"
+    IDENTITY = auto()  # The value is copied as is
+    TRANSFORM = auto()  # The value is changed row by row, e.g. by a function or expression
+    AGGREGATE = auto()  # The value is aggregated over multiple input rows
+    CONTROL = auto()  # The argument shapes the output but its content is not part of it
+    UNKNOWN = auto()
+
+
+class EdgeCategory(StrEnum):
+    REGULAR = auto()  # A regular edge connecting two nodes
+    MERGED = auto()  # An edge created from two or more edges
+
+
+class EdgeState(StrEnum):
+    ACTIVE = auto()  # Data flows across the edge normally
+    INACTIVE = auto()  # Data can no longer travel across it (e.g. from a DROP TABLE)
+
+
+def resolve_subtype(*subtypes: EdgeSubtype | None) -> EdgeSubtype:
+    """
+    Combines the subtypes of chained edges into one subtype.
+    Precedence: CONTROL > AGGREGATE > TRANSFORM > IDENTITY.
+    None counts as TRANSFORM, like an unlabelled edge. Returns UNKNOWN if no subtype is known.
+    """
+    resolved = [EdgeSubtype.TRANSFORM if subtype is None else subtype for subtype in subtypes]
+    for subtype in (
+        EdgeSubtype.CONTROL,
+        EdgeSubtype.AGGREGATE,
+        EdgeSubtype.TRANSFORM,
+        EdgeSubtype.IDENTITY,
+    ):
+        if subtype in resolved:
+            return subtype
+    return EdgeSubtype.UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -41,16 +72,16 @@ class FunctionToEdgeMap:
     """
 
     name: str
-    args: t.Sequence[EdgeSubtype | None]
+    args: t.Sequence[EdgeSubtype]
 
-    def get_arg(self, arg_index: int) -> EdgeSubtype | None:
+    def get_arg(self, arg_index: int) -> EdgeSubtype:
         """
         Returns the registered argument type (edge type) of a function at the position of an edge.
         """
-        if arg_index >= len(self.args) or self.args[arg_index] is None:
+        if arg_index >= len(self.args):
             logger.debug(
-                "Falling back to edge=TRANSFORM for function '%s' (requested arg=%s, max arg=%s)"
+                "Falling back to edge=UNKNOWN for function '%s' (requested arg=%s, max arg=%s)"
                 % (self.name, arg_index, len(self.args))
             )
-            return EdgeSubtype.TRANSFORM
+            return EdgeSubtype.UNKNOWN
         return self.args[arg_index]
