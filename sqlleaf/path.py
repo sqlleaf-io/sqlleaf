@@ -7,7 +7,7 @@ from collections import defaultdict
 from networkx import MultiDiGraph, descendants_at_distance
 
 from sqlleaf import exception, util
-from sqlleaf.models.node import EdgeAttributes, NodeAttributes
+from sqlleaf.models.node import EdgeCategory, EdgeAttributes, NodeAttributes
 
 logger = logging.getLogger("sqlleaf")
 
@@ -46,13 +46,20 @@ class LineagePath:
         }
 
 
-def find_all_paths(graph: MultiDiGraph) -> t.Generator[LineagePath]:
+def find_all_paths(
+    graph: MultiDiGraph, filters: dict[str, str] | None = None, unique: bool = False
+) -> t.Generator[LineagePath]:
     """
-    Find all the unique paths in the graph.
+    Find all the paths in a graph.
+
+    Nodes matching all of the `filters` (e.g. {'kind': 'column', 'parent_kind': 'cte'}) are skipped: the hop
+    into such a node is replaced by new edges from its parent to the node's children, so the path stays connected.
 
     There are two algorithms depending on the graph's structure:
     - one for those containing root node (a Rooted graph)
     - one for those containing only cycles (a Circuit graph)
+
+    If `unique` is True, only the first edge between each pair of nodes is traversed, skipping duplicate edges.
     """
     cycles = []
     cycle_errors = 0
@@ -72,7 +79,7 @@ def find_all_paths(graph: MultiDiGraph) -> t.Generator[LineagePath]:
     if root_columns:
         logger.debug(f"Found root columns in graph: {root_columns}")
         for i, root in enumerate(root_columns):
-            for path in find_edges_from_root(graph, root):
+            for path in find_edges_from_root(graph, root, filters=filters, unique=unique):
                 if not path:
                     continue
 
@@ -90,7 +97,7 @@ def find_all_paths(graph: MultiDiGraph) -> t.Generator[LineagePath]:
 
     # Check for selfloops (e.g. a column that goes through another node, such as a function)
     for cycle in cycles:
-        for path in _find_edges_along_cycle_path(graph, cycle):
+        for path in _find_edges_along_cycle_path(graph, cycle, unique=unique):
             logger.debug(
                 "Found edge path from cycle: %s --- %s",
                 [e.id for e in path],
@@ -101,7 +108,7 @@ def find_all_paths(graph: MultiDiGraph) -> t.Generator[LineagePath]:
 
 
 def _find_edges_along_cycle_path(
-    g: MultiDiGraph, cycle: list[str], path: list[EdgeAttributes] | None = None
+    g: MultiDiGraph, cycle: list[str], path: list[EdgeAttributes] | None = None, unique: bool = False
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Given a cycle, find all the edges along it and return these as the new path.
@@ -117,13 +124,18 @@ def _find_edges_along_cycle_path(
         node_src = cycle[depth]
         node_dst = cycle[depth + 1]
         edges = g.get_edge_data(node_src, node_dst)
-        for idx, data in edges.items():
+        for idx, data in _edges(edges, unique).items():
             hop = data["attrs"]
-            yield from _find_edges_along_cycle_path(g, cycle, path + [hop])
+            yield from _find_edges_along_cycle_path(g, cycle, path + [hop], unique)
 
 
 def find_edges_from_root(
-    g: MultiDiGraph, node: str, path: list[EdgeAttributes] | None = None, seen: set[str] | None = None
+    g: MultiDiGraph,
+    node: str,
+    path: list[EdgeAttributes] | None = None,
+    seen: set[str] | None = None,
+    filters: dict[str, str] | None = None,
+    unique: bool = False,
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Find all the complete paths in a graph by traversing the descendants of a node until we find
@@ -156,7 +168,7 @@ def find_edges_from_root(
     else:
         # If there's a loop [.., X, .., X], discard everything outside of the Xs as the path.
         if selfloop_edges := g.get_edge_data(node, node):
-            for idx, data in selfloop_edges.items():
+            for idx, data in _edges(selfloop_edges, unique).items():
                 hop = data["attrs"]
                 yield [hop]
 
@@ -167,11 +179,17 @@ def find_edges_from_root(
         else:
             desc = sorted(desc)  # nx.desc() above is non-deterministic
             for n in desc:
-                yield from _traverse_path_along_edges(g, node, n, path, seen)
+                yield from _traverse_path_along_edges(g, node, n, path, seen, filters, unique)
 
 
 def _traverse_path_along_edges(
-    g: MultiDiGraph, node_src: str, node_dst: str, path: list | None = None, seen: set | None = None
+    g: MultiDiGraph,
+    node_src: str,
+    node_dst: str,
+    path: list | None = None,
+    seen: set | None = None,
+    filters: dict[str, str] | None = None,
+    unique: bool = False,
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Get the list of edges between two node, and find the paths for each of them.
@@ -182,9 +200,56 @@ def _traverse_path_along_edges(
         seen = set()
 
     edges = g.get_edge_data(node_src, node_dst)
-    for idx, data in edges.items():
+    for idx, data in _edges(edges, unique).items():
         hop = data["attrs"]
-        yield from find_edges_from_root(g, node_dst, path + [hop], seen.union([node_src]))
+        yield from _merge_path(g, node_dst, hop, path, seen.union([node_src]), filters, unique)
+
+
+def _merge_path(
+    g: MultiDiGraph,
+    node: str,
+    hop: EdgeAttributes,
+    path: list[EdgeAttributes],
+    seen: set[str],
+    filters: dict[str, str] | None,
+    unique: bool = False,
+) -> t.Generator[list[EdgeAttributes]]:
+    """
+    Append the hop to the path and continue from its node. If the node matches the filters, the hop is skipped
+    and is replaced by a new edge from the hop's parent to each of the node's children, with the same query and
+    path_idx, and the traversal continues from there. Filters are applied in the graph's edge direction.
+
+    For example, given a path [a -> b -> c], if 'b' is skipped, then we create a path [a -> c] with a 'MERGED' edge.
+    """
+    if filters and _matches_filters(hop.child, filters) and node not in seen:
+        children = descendants_at_distance(g, node, 1)
+        if children:
+            for child in sorted(children):
+                for data in _edges(g.get_edge_data(node, child), unique).values():
+                    bridge = EdgeAttributes(
+                        parent=hop.parent,
+                        child=data["attrs"].child,
+                        query=hop.query,
+                        path_idx=hop.path_idx,
+                        category=EdgeCategory.MERGED,
+                    )
+                    yield from _merge_path(g, child, bridge, path, seen.union([node]), filters, unique)
+            return
+
+    yield from find_edges_from_root(g, node, path + [hop], seen, filters, unique)
+
+
+def _matches_filters(node: NodeAttributes, filters: dict[str, str]) -> bool:
+    return all(getattr(node, key, None) == value for key, value in filters.items())
+
+
+def _edges(edges: dict | None, unique: bool) -> dict:
+    """
+    Keep only the first edge between two nodes when `unique` is set, otherwise keep all of them.
+    """
+    if unique and edges:
+        return dict([next(iter(edges.items()))])
+    return edges
 
 
 def _get_cycles(graph: MultiDiGraph) -> t.Generator:
@@ -267,6 +332,3 @@ def get_root_nodes(graph: MultiDiGraph) -> list[str]:
     if selfloops:
         logger.debug(f"Found selfloops: {selfloops}")
     return roots
-
-
-# TODO: add a function called 'find_unique_paths' to prevent traversal of duplicate edges
