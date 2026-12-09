@@ -79,7 +79,7 @@ def test__array_subscript_function_result(holder):
         ["column[public.source.a]", "function[ARRAY_FUNCTION]", "column[public.target.first]"],
     ]
     assert h.nodes_full == [
-        "function[name=ARRAY_FUNCTION type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        "function[name=ARRAY_FUNCTION type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "column[name=a type=INT properties=[kind=table table=source schema=public]]",
         "column[name=first type=INT properties=[kind=table table=target schema=public]]",
     ]

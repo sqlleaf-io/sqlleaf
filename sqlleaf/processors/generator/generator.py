@@ -522,9 +522,9 @@ def determine_edge_type_and_subtype(
         func = query.object_mapping.dialect_config.get_function_from_registry(
             name=child_node.name.lower(), arity=arity
         )
-        logger.debug(f"Got function from registry: {func.name}")
+        logger.debug(f"Got function from registry: {func.name if func else func}")
         if func is None:
-            return EdgeType.DIRECT, EdgeSubtype.TRANSFORM
+            return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
         return EdgeType.DIRECT, func.get_arg(arg_index)
 
     return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
