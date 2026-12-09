@@ -30,9 +30,9 @@ def test_type_composite(holder, case: str):
         ["literal[5]", "function[ROW]", "column[public.target.name]"],
     ]
     assert h.nodes_full == [
-        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=1 func_arg=0]]',
-        "literal[name=5 type=INT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=1 func_arg=1]]",
-        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]',
+        "literal[name=5 type=INT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=1]]",
+        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0]]",
         f"column[name=name type={case}fruit properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.nodes) == 4
@@ -58,11 +58,11 @@ def test_type_composite_nested(holder):
         ['literal["new"]', "function[ROW]", "function[ROW]", "function[CAST]", "column[public.target.some]"],
     ]
     assert h.nodes_full == [
-        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=2 func_arg=0]]',
-        'literal[name="new" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=3 func_arg=1]]',
-        "function[name=CAST type=fruit position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0 func_arg=0]]",
-        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=1 func_arg=0]]",
-        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=2 func_arg=1]]",
+        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:0 func_arg=0]]',
+        'literal[name="new" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:0:1 func_arg=0]]',
+        "function[name=CAST type=fruit position=[query_depth=0 query_width=0 statement=3 select=0]]",
+        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0 func_arg=0]]",
+        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:0 func_arg=1]]",
         "column[name=some type=fruit properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 5
@@ -78,7 +78,7 @@ def test_type_enum(holder):
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [['literal["apple"]', "column[public.target.name]"]]
     assert h.nodes_full == [
-        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0]]',
         "column[name=name type=fruit_enum properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 1
@@ -129,8 +129,8 @@ def test_type_usage_in_table_and_insert(holder):
 
     assert h.paths == [['literal["apple"]', "function[CAST]", "column[public.recipe.food]"]]
     assert h.nodes_full == [
-        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=1 func_arg=0]]',
-        "function[name=CAST type=fruit position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]',
+        "function[name=CAST type=fruit position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "column[name=food type=fruit properties=[kind=table table=recipe schema=public]]",
     ]
     assert len(h.edges) == 2

@@ -23,10 +23,10 @@ DIALECT = "mysql"
 #     h.lineage.print_tree()
 #
 #     assert h.nodes_full == [
-#          'literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
-#          'literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]',
+#          'literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0]]',
+#          'literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=1]]',
 #          'literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=1 func_arg=1]]',
-#          'function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]',
+#          'function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=0 select=0]]',
 #          'column[name=count type=INT properties=[kind=table table=stats]]',
 #          'column[name=id type=INT properties=[kind=table table=stats]]',
 #      ]

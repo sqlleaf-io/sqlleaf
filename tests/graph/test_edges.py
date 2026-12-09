@@ -165,18 +165,17 @@ def test__repeated_aggregation_function_edges(holder):
             "arg_index": 0,
         },
         {
+            "source": "literal[1]",
+            "target": "function[SUM]",
+            "type": "direct",
+            "subtype": "aggregate",
+            "arg_index": 0,
+        },
+        {
             "source": "function[SUM]",
             "target": "function[ADD]",
             "type": "direct",
             "subtype": "transform",
-            "arg_index": 1,
-        },
-        # TODO: bug in index; inherited, but shouldn't
-        {
-            "source": "literal[1]",
-            "target": "function[SUM]",
-            "type": "direct",
-            "subtype": "unknown",
             "arg_index": 1,
         },
         {

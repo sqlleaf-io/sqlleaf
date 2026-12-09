@@ -48,7 +48,7 @@ def test__procedure(holder):
 
     assert h.paths == [['literal["world"]', "column[public.target.name]"]]
     assert h.nodes_full == [
-        'literal[name="world" type=VARCHAR position=[query_depth=0 query_width=0 statement=2:0 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="world" type=VARCHAR position=[query_depth=0 query_width=0 statement=2:0 select=0]]',
         "column[name=name type=TEXT properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 1
@@ -74,7 +74,7 @@ def test__procedure_schema(holder):
 
     assert h.paths == [['literal["world"]', "column[public.target.name]"]]
     assert h.nodes_full == [
-        'literal[name="world" type=VARCHAR position=[query_depth=0 query_width=0 statement=2:0 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="world" type=VARCHAR position=[query_depth=0 query_width=0 statement=2:0 select=0]]',
         "column[name=name type=TEXT properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 1
@@ -164,7 +164,7 @@ def test__procedure_multi(holder):
 
     assert h.paths == [['literal["world"]', "column[public.target.name]"]]
     assert h.nodes_full == [
-        'literal[name="world" type=VARCHAR position=[query_depth=0 query_width=0 statement=2:1 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="world" type=VARCHAR position=[query_depth=0 query_width=0 statement=2:1 select=0]]',
         "column[name=name type=TEXT properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 1

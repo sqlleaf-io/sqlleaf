@@ -31,7 +31,7 @@ def test__select_pivot_no_alias(holder):
     ]
     assert h.nodes_full == [
         "pivot[properties=[target=john statement=2]]",
-        "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "column[name=amount type=INT properties=[kind=derived_table table=_0] position=[statement=2]]",
         "column[name=amount type=INT properties=[kind=table table=source]]",
         "column[name=john_total type=INT properties=[kind=table table=target]]",
@@ -68,10 +68,10 @@ def test__select_pivot_alias(holder):
         "pivot[properties=[source=average target=john_average statement=2]]",
         "pivot[properties=[source=total target=mary_total statement=2]]",
         "pivot[properties=[source=average target=mary_average statement=2]]",
-        "function[name=AVG type=DOUBLE position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=0 func_arg=0]]",
-        "function[name=AVG type=DOUBLE position=[query_depth=0 query_width=0 statement=2 select=3 func_depth=0 func_arg=0]]",
-        "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
-        "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=2 func_depth=0 func_arg=0]]",
+        "function[name=AVG type=DOUBLE position=[query_depth=0 query_width=0 statement=2 select=1]]",
+        "function[name=AVG type=DOUBLE position=[query_depth=0 query_width=0 statement=2 select=3]]",
+        "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0]]",
+        "function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=2]]",
         "column[name=age type=INT properties=[kind=derived_table table=_0] position=[statement=2]]",
         "column[name=amount type=INT properties=[kind=derived_table table=_0] position=[statement=2]]",
         "column[name=age type=INT properties=[kind=table table=source]]",
@@ -105,7 +105,7 @@ def test__select_unpivot(holder):
     assert h.nodes_full == [
         "unpivot[properties=[target=name statement=2]]",
         "unpivot[properties=[source=john_total target=amount statement=2]]",
-        'literal[name="john" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="john" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0]]',
         "column[name=john_total type=INT properties=[kind=table table=source]]",
         "column[name=amount type=INT properties=[kind=table table=target]]",
         "column[name=name type=VARCHAR properties=[kind=table table=target]]",

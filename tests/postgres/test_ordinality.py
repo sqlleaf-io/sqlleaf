@@ -18,9 +18,9 @@ def test__ordinality_counter_source(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "series[position[query_depth=0 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]",
-        "function[name=UNNEST type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "literal[name={'a'} type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
+        "series[position[query_depth=0 query_width=0 statement=1 select=1]]",
+        "function[name=UNNEST type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0]]",
+        "literal[name={'a'} type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "column[name=age type=BIGINT properties=[kind=udtf table=src]]",
         "column[name=name type=VARCHAR properties=[kind=udtf table=src]]",
         "column[name=age type=INT properties=[kind=table table=target schema=public]]",

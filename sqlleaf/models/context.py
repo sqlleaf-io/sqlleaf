@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import typing as t
-from dataclasses import InitVar, dataclass
+from dataclasses import InitVar, dataclass, field
 
 from networkx import MultiDiGraph
 from sqlglot import exp
@@ -135,8 +135,9 @@ class PositionContext:
     # The position of this column inside a set of selected columns (e.g. SELECT 'a', 'b') -> a=0, b=1
     select_index: int = 0
 
-    # The depth of the function: e.g. SELECT UPPER(LOWER('a')) -> LOWER=0, UPPER=1
-    function_depth: int = 0
+    # The positions of the enclosing functions, outermost first, plus the current function's position
+    # e.g. SELECT UPPER(LOWER('a')) -> UPPER=[], LOWER=[0], a=[0, 0]
+    function_depth: list[int] = field(default_factory=list)
 
     # The argument of a function: e.g. SELECT my.func('a', 'b') -> a=0, b=1
     function_arg_index: int = 0
@@ -153,9 +154,10 @@ class PositionContext:
             f"query_width={self.query_width}",
             f"statement={self.statement_index}",
             f"select={self.select_index}",
-            f"func_depth={self.function_depth}",
-            f"func_arg={self.function_arg_index}",
         ]
+        if self.function_depth:
+            parts.append(f"func_depth={':'.join(str(d) for d in self.function_depth)}")
+            parts.append(f"func_arg={self.function_arg_index}")
         return " ".join(parts)
 
     def replace(self, **args) -> PositionContext:

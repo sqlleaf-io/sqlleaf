@@ -137,8 +137,10 @@ class BaseGenerator:
             parent = gen_ctx.child_node
 
         if parent.kind in ["function", "udf", "series"]:
-            pos_ctx = pos_ctx.replace(function_depth=pos_ctx.function_depth + 1)
+            pos_ctx = pos_ctx.replace(function_depth=[*pos_ctx.function_depth, pos_ctx.function_arg_index])
 
+        # Arguments are indexed relative to their parent, so reset rather than inherit the parent's own position
+        pos_ctx = pos_ctx.replace(function_arg_index=0)
         for grand_expr in grandparents:
             gen_ctx = gen_ctx.replace(expr=grand_expr, child_node=parent)
             yield from self.process(gen_ctx.expr, gen_ctx=gen_ctx, pos_ctx=pos_ctx)

@@ -59,7 +59,7 @@ def test__table_types(holder):
 
     assert h.paths == [["literal[1]", "column[fruit.new.age]"]]
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table subkind=temporary table=new schema=fruit]]",
     ]
     assert len(h.nodes) == 2

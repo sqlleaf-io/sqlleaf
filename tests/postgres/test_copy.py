@@ -367,7 +367,7 @@ def test_copy_select_join_to_stream(holder):
         ["column[fruit.extra.color]", "stream[stdout]"],
     ]
     assert h.nodes_full == [
-        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "stream[name=stdout]",
         "column[name=color type=VARCHAR properties=[kind=table table=extra schema=fruit]]",
         "column[name=age type=INT properties=[kind=table table=simple schema=fruit]]",
@@ -394,7 +394,7 @@ def test_copy_into_program_from_table(holder):
         ["column[fruit.simple.age]", "program[gzip]"],
     ]
     assert h.nodes_full == [
-        "program[name=gzip properties=[args='> /tmp/data.csv.gz'] position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "program[name=gzip properties=[args='> /tmp/data.csv.gz'] position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table table=simple schema=fruit]]",
         "column[name=name type=VARCHAR properties=[kind=table table=simple schema=fruit]]",
     ]
@@ -419,7 +419,7 @@ def test_copy_table_program_from_program(holder):
         ["program[cat]", "column[fruit.simple.name]"],
     ]
     assert h.nodes_full == [
-        "program[name=cat properties=[args='/tmp/data.csv'] position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "program[name=cat properties=[args='/tmp/data.csv'] position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table table=simple schema=fruit]]",
         "column[name=name type=VARCHAR properties=[kind=table table=simple schema=fruit]]",
     ]

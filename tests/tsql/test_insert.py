@@ -199,7 +199,7 @@ def test__insert_unicode_literal(holder):
 
     assert h.paths == [['literal["Alice"]', "column[master.dbo.target.name]"]]
     assert h.nodes_full == [
-        'literal[name="Alice" type=UNKNOWN position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="Alice" type=UNKNOWN position=[query_depth=0 query_width=0 statement=1 select=0]]',
         "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=dbo catalog=master]]",
     ]
     assert len(h.edges) == 1
