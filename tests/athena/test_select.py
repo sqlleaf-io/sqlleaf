@@ -54,9 +54,9 @@ def test__cte_struct_one_column(holder):
         ]
     ]
     assert h.nodes_full == [
-        'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=0]]',
-        "function[name=CAST type=STRUCT<first VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "function[name=ROW type=STRUCT<VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
+        'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=0]]',
+        "function[name=CAST type=STRUCT<first VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0]]",
+        "function[name=ROW type=STRUCT<VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "column[name=users type=STRUCT<first VARCHAR> properties=[kind=cte table=dataset] position=[statement=1]]",
         "column[name=name type=STRUCT<first VARCHAR> properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
     ]
@@ -97,10 +97,10 @@ def test__cte_struct_two_columns(holder):
         ],
     ]
     assert h.nodes_full == [
-        'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=0]]',
-        'literal[name="Smith" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=1]]',
-        "function[name=CAST type=STRUCT<first VARCHAR, last VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "function[name=ROW type=STRUCT<VARCHAR, VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
+        'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=0]]',
+        'literal[name="Smith" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=1]]',
+        "function[name=CAST type=STRUCT<first VARCHAR, last VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0]]",
+        "function[name=ROW type=STRUCT<VARCHAR, VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "column[name=users type=STRUCT<first VARCHAR, last VARCHAR> properties=[kind=cte table=dataset] position=[statement=1]]",
         "column[name=name type=STRUCT<first VARCHAR, last VARCHAR> properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
     ]
@@ -161,11 +161,11 @@ def test__cte_with_row_complex(holder):
         ],
     ]
     assert h.nodes_full == [
-        'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=0]]',
-        'literal[name="Smith" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=3 func_arg=1]]',
-        "function[name=CAST type=STRUCT<first_name VARCHAR, other STRUCT<last_name VARCHAR>> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "function[name=ROW type=STRUCT<VARCHAR, STRUCT<VARCHAR>> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
-        "function[name=ROW type=STRUCT<VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=2 func_arg=1]]",
+        'literal[name="Bob" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=0]]',
+        'literal[name="Smith" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0:0:1 func_arg=0]]',
+        "function[name=CAST type=STRUCT<first_name VARCHAR, other STRUCT<last_name VARCHAR>> position=[query_depth=1 query_width=0 statement=1 select=0]]",
+        "function[name=ROW type=STRUCT<VARCHAR, STRUCT<VARCHAR>> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "function[name=ROW type=STRUCT<VARCHAR> position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=1]]",
         "column[name=people type=STRUCT<first_name VARCHAR, other STRUCT<last_name VARCHAR>> properties=[kind=cte table=dataset] position=[statement=1]]",
         "column[name=first type=VARCHAR properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
         "column[name=last type=VARCHAR properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
@@ -662,9 +662,9 @@ def test__select_uuid_literal_and_function(holder):
         ],
     ]
     assert h.nodes_full == [
-        'literal[name="12151fd2-7586-11e9-8f9e-2a86e4085a59" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]',
-        "function[name=CAST type=UUID position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "function[name=UUID type=UNKNOWN position=[query_depth=0 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]",
+        'literal[name="12151fd2-7586-11e9-8f9e-2a86e4085a59" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
+        "function[name=CAST type=UUID position=[query_depth=0 query_width=0 statement=1 select=0]]",
+        "function[name=UUID type=UNKNOWN position=[query_depth=0 query_width=0 statement=1 select=1]]",
         "column[name=name1 type=UUID properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
         "column[name=name2 type=UUID properties=[kind=table table=target schema=default catalog=awsdatacatalog]]",
     ]

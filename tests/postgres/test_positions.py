@@ -33,7 +33,7 @@ def test__subquery(holder, substr):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table table=person schema=public]]",
     ]
     assert h.paths == [["literal[1]", "column[public.person.age]"]]
@@ -73,28 +73,28 @@ def test__positions_values(holder):
     )
 
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]",
-        "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=1 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=1]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=1]]",
         "column[name=a type=INT properties=[kind=table table=num schema=public]]",
         "column[name=b type=INT properties=[kind=table table=num schema=public]]",
     ]
     assert h.paths_full == [
         [
-            "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+            "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0]]",
             "column[name=a type=INT properties=[kind=table table=num schema=public]]",
         ],
         [
-            "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=0 func_depth=0 func_arg=0]]",
+            "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=0]]",
             "column[name=a type=INT properties=[kind=table table=num schema=public]]",
         ],
         [
-            "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]",
+            "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=1]]",
             "column[name=b type=INT properties=[kind=table table=num schema=public]]",
         ],
         [
-            "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=1 func_depth=0 func_arg=0]]",
+            "literal[name=1 type=INT position=[query_depth=1 query_width=1 statement=1 select=1]]",
             "column[name=b type=INT properties=[kind=table table=num schema=public]]",
         ],
     ]
@@ -118,9 +118,9 @@ def test__positions_cte_swapped(holder):
         == "WITH cte AS (SELECT 'a' AS a, 'a' AS b) INSERT INTO public.num (a, b, c) SELECT 'a' AS a, cte.b AS b, cte.a AS c FROM cte AS cte"
     )
     assert h.nodes_full == [
-        'literal[name="a" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
-        'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]',
-        'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="a" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0]]',
+        'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=1]]',
+        'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0]]',
         "column[name=a type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
         "column[name=b type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
         "column[name=a type=INT properties=[kind=table table=num schema=public]]",
@@ -129,16 +129,16 @@ def test__positions_cte_swapped(holder):
     ]
     assert h.paths_full == [
         [
-            'literal[name="a" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
+            'literal[name="a" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0]]',
             "column[name=a type=INT properties=[kind=table table=num schema=public]]",
         ],
         [
-            'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]',
+            'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=1]]',
             "column[name=b type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
             "column[name=b type=INT properties=[kind=table table=num schema=public]]",
         ],
         [
-            'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]',
+            'literal[name="a" type=VARCHAR position=[query_depth=1 query_width=0 statement=1 select=0]]',
             "column[name=a type=VARCHAR properties=[kind=cte table=cte] position=[statement=1]]",
             "column[name=c type=INT properties=[kind=table table=num schema=public]]",
         ],
@@ -156,7 +156,7 @@ def test__subquery_function(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "function[name=COUNT type=BIGINT position=[query_depth=1 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        "function[name=COUNT type=BIGINT position=[query_depth=1 query_width=0 statement=2 select=0]]",
         "column[name=age type=INT properties=[kind=table table=person schema=public]]",
         "column[name=num type=INT properties=[kind=table table=person2 schema=public]]",
     ]
@@ -188,9 +188,9 @@ def test__subquery_as_function_argument(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
-        "literal[name=2 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=1 func_arg=1]]",
-        "function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=2 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=1]]",
+        "function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table table=person schema=public]]",
     ]
     assert h.paths == [
@@ -213,6 +213,29 @@ def test__subquery_fails_more_than_one_column(holder):
     assert e.value.args[0] == "A subquery must return only one column"
 
 
+def test__positions_duplicate_functions(holder):
+    sql = """
+    CREATE TABLE names (name VARCHAR);
+
+    INSERT INTO names (name)
+    SELECT current_user || current_user;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.nodes_full == [
+        "function[name=CURRENT_USER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "function[name=CURRENT_USER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=1]]",
+        "function[name=DPIPE type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0]]",
+        "column[name=name type=VARCHAR properties=[kind=table table=names schema=public]]",
+    ]
+    assert h.paths == [
+        ["function[CURRENT_USER]", "function[DPIPE]", "column[public.names.name]"],
+        ["function[CURRENT_USER]", "function[DPIPE]", "column[public.names.name]"],
+    ]
+    assert len(h.nodes) == 4
+    assert len(h.edges) == 3
+
+
 def test__positions_duplicate_nested_functions(holder):
     sql = """
     CREATE TABLE names (name VARCHAR);
@@ -220,14 +243,14 @@ def test__positions_duplicate_nested_functions(holder):
     INSERT INTO names (name)
     SELECT upper(current_user) || upper(current_user);
     """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+    h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "function[name=CURRENT_USER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=2 func_arg=0]]",
-        "function[name=CURRENT_USER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=2 func_arg=1]]",
-        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=1 func_arg=0]]",
-        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=1 func_arg=1]]",
-        "function[name=DPIPE type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "function[name=CURRENT_USER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=0]]",
+        "function[name=CURRENT_USER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0:1 func_arg=0]]",
+        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=1]]",
+        "function[name=DPIPE type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=name type=VARCHAR properties=[kind=table table=names schema=public]]",
     ]
     assert h.paths == [

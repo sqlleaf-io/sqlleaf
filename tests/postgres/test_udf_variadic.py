@@ -122,9 +122,9 @@ def test__udf_mleast_variadic_parameter_cte(holder):
         ]
     ]
     assert h.nodes_full == [
-        "function[name=CAST type=ARRAY<DECIMAL> position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0 func_arg=0]]",
-        "function[name=MIN type=DECIMAL position=[query_depth=1 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
-        "literal[name={10,-1,5,4.4} type=ARRAY<DOUBLE> position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=1 func_arg=0]]",
+        "function[name=CAST type=ARRAY<DECIMAL> position=[query_depth=1 query_width=1 statement=2 select=0]]",
+        "function[name=MIN type=DECIMAL position=[query_depth=1 query_width=0 statement=2 select=0]]",
+        "literal[name={10,-1,5,4.4} type=ARRAY<DOUBLE> position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0 func_arg=0]]",
         "column[name=my_array type=ARRAY<DECIMAL> properties=[kind=cte table=data_source] position=[statement=2]]",
         "column[name=age type=INT properties=[kind=table table=target schema=public]]",
     ]

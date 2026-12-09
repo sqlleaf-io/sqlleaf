@@ -391,20 +391,20 @@ def test__cte_insert_and_update_inside_select(holder):
 #
 #     assert h.paths == [
 #         [
-#             "literal[1 type=INT query_depth=1 statement=0 select=0 func_depth=0 func_arg=0]",
+#             "literal[1 type=INT query_depth=1 statement=0 select=0]",
 #             "column[numbers.n type=INT kind=cte member=anchor statement=0]",
 #             "column[fruit.processed.age type=INT ]",
 #         ],
 #         [
-#             "literal[1 type=INT query_depth=1 statement=0 select=0 func_depth=0 func_arg=0]",
+#             "literal[1 type=INT query_depth=1 statement=0 select=0]",
 #             "column[numbers.n type=INT kind=cte member=anchor statement=0]",
-#             "function[ADD type=INT query_depth=1 statement=0 select=0 func_depth=0 func_arg=0]",
+#             "function[ADD type=INT query_depth=1 statement=0 select=0]",
 #             "column[numbers.n type=INT kind=cte member=recursive statement=0]",
 #             "column[fruit.processed.age type=INT ]",
 #         ],
 #         [
 #             "literal[1 type=INT query_depth=1 statement=0 select=0 func_depth=1 func_arg=1]",
-#             "function[ADD type=INT query_depth=1 statement=0 select=0 func_depth=0 func_arg=0]",
+#             "function[ADD type=INT query_depth=1 statement=0 select=0]",
 #             "column[numbers.n type=INT kind=cte member=recursive statement=0]",
 #             "column[fruit.processed.age type=INT ]",
 #         ],
@@ -429,7 +429,7 @@ def test__cte_materialized(holder):
 
     assert h.paths == [["literal[1]", "column[cte.n]", "column[fruit.processed.age]"]]
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=0 select=0]]",
         "column[name=n type=INT properties=[kind=cte subkind=materialized table=cte] position=[statement=0]]",
         "column[name=age type=INT properties=[kind=table table=processed schema=fruit]]",
     ]
@@ -562,8 +562,8 @@ def test__cte_duplicate_columns(holder):
         ["literal[1]", "column[cte_names.number]", "function[ADD]", "column[fruit.processed.age]"],
     ]
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
-        "function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=0 select=0]]",
+        "function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=0 select=0]]",
         "column[name=number type=INT properties=[kind=cte table=cte_names] position=[statement=0]]",
         "column[name=age type=INT properties=[kind=table table=processed schema=fruit]]",
     ]
@@ -686,8 +686,8 @@ def test__cte_two_same_name_different_query(holder):
         ["literal[2]", "column[cte1.name]", "column[fruit.raw.name]"],
     ]
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
-        "literal[name=2 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=0 select=0]]",
+        "literal[name=2 type=INT position=[query_depth=1 query_width=0 statement=1 select=0]]",
         "column[name=name type=INT properties=[kind=cte table=cte1] position=[statement=0]]",
         "column[name=name type=INT properties=[kind=cte table=cte1] position=[statement=1]]",
         "column[name=name type=VARCHAR properties=[kind=table table=processed schema=fruit]]",

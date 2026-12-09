@@ -63,13 +63,13 @@ def test__print_tree_full_name_shows_full_names(holder, capsys):
     assert lines == [
         ".",
         "├── column[name=total type=INT properties=[kind=table table=summary schema=fruit]]",
-        "│   └── function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]",
+        "│   └── function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "│       └── column[name=price type=INT properties=[kind=table table=raw schema=fruit]]",
         "└── column[name=other type=INT properties=[kind=table table=summary schema=fruit]]",
-        "    └── function[name=ADD type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=0 func_arg=0]]",
-        "        ├── function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=1 func_arg=0]]",
+        "    └── function[name=ADD type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=1]]",
+        "        ├── function[name=SUM type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=0 func_arg=0]]",
         "        │   └── column[name=qty type=INT properties=[kind=table table=raw schema=fruit]]",
-        "        └── literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=1 func_arg=1]]",
+        "        └── literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=2 select=1 func_depth=0 func_arg=1]]",
     ]
 
 

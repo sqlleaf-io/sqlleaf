@@ -425,7 +425,7 @@ def test__update_multiple_columns_from_select(holder):
         ["column[fruit.raw.age]", "column[fruit.processed.age]"],
     ]
     assert h.nodes_full == [
-        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
+        "function[name=UPPER type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0]]",
         "column[name=age type=INT properties=[kind=table table=processed schema=fruit]]",
         "column[name=name type=VARCHAR properties=[kind=table table=processed schema=fruit]]",
         "column[name=age type=INT properties=[kind=table table=raw schema=fruit]]",
@@ -449,6 +449,6 @@ def test__update_single_column_tuple(holder):
 
     assert h.paths == [['literal["foo"]', "column[fruit.raw.name]"]]
     assert h.nodes_full == [
-        'literal[name="foo" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="foo" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0]]',
         "column[name=name type=VARCHAR properties=[kind=table table=raw schema=fruit]]",
     ]
