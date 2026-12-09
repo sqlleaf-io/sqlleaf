@@ -33,11 +33,11 @@ def test__ctas_appended_column(holder):
         ["null[NULL]", "column[bar.m]"],
         ["literal[2]", "column[bar.n]"],
     ]
-    assert "column[name=n type=INT properties=[kind=table table=bar]]" in h.nodes_full
+    assert "column[name=n type=BIGINT properties=[kind=table table=bar]]" in h.nodes_full
     assert h.queries_original[0].KIND == "ctas"
     assert (
         h.queries_transformed[0].statement.sql(dialect="mysql")
-        == "CREATE TABLE bar (m INT, n INT) AS SELECT NULL AS m, 2 AS n"
+        == "CREATE TABLE bar (m INT, n BIGINT) AS SELECT NULL AS m, 2 AS n"
     )
 
 
@@ -66,7 +66,7 @@ def test__ctas_with_columns(holder):
     assert h.queries_original[0].KIND == "ctas"
     assert (
         h.queries_transformed[0].statement.sql(dialect="mysql")
-        == "CREATE TABLE t1 (id INT, name TEXT, `1` INT, Alice TEXT) AS SELECT NULL AS id, NULL AS name, 1 AS `1`, 'Alice' AS Alice"
+        == "CREATE TABLE t1 (id INT, name TEXT, `1` BIGINT, Alice TEXT) AS SELECT NULL AS id, NULL AS name, 1 AS `1`, 'Alice' AS Alice"
     )
 
 
@@ -149,9 +149,9 @@ def test__ctas_values_default_column_names(holder):
         h.queries_transformed[0].statement.sql(dialect=DIALECT)
         == "CREATE TABLE tv1 AS SELECT 1 AS column_0, 3 AS column_1, 5 AS column_2 UNION ALL SELECT 2 AS column_0, 4 AS column_1, 6 AS column_2"
     )
-    assert "column[name=column_0 type=INT properties=[kind=table table=tv1]]" in h.nodes_full
-    assert "column[name=column_1 type=INT properties=[kind=table table=tv1]]" in h.nodes_full
-    assert "column[name=column_2 type=INT properties=[kind=table table=tv1]]" in h.nodes_full
+    assert "column[name=column_0 type=BIGINT properties=[kind=table table=tv1]]" in h.nodes_full
+    assert "column[name=column_1 type=BIGINT properties=[kind=table table=tv1]]" in h.nodes_full
+    assert "column[name=column_2 type=BIGINT properties=[kind=table table=tv1]]" in h.nodes_full
 
 
 def test__ctas_table_with_columns_appended(holder):
@@ -203,7 +203,7 @@ def test__ctas_table_with_columns_from_values_alias_mismatch(holder):
     assert h.queries_original[0].KIND == "ctas"
     assert (
         h.queries_transformed[0].statement.sql(dialect=DIALECT)
-        == "CREATE TABLE t1 (a INT, b INT, c INT, x INT, y INT, z INT) AS SELECT NULL AS a, NULL AS b, NULL AS c, v.x AS x, v.y AS y, v.z AS z FROM (SELECT 1 AS x, 3 AS y, 5 AS z UNION ALL SELECT 2 AS x, 4 AS y, 6 AS z) AS v"
+        == "CREATE TABLE t1 (a INT, b INT, c INT, x BIGINT, y BIGINT, z BIGINT) AS SELECT NULL AS a, NULL AS b, NULL AS c, v.x AS x, v.y AS y, v.z AS z FROM (SELECT 1 AS x, 3 AS y, 5 AS z UNION ALL SELECT 2 AS x, 4 AS y, 6 AS z) AS v"
     )
     assert h.paths == [
         ["null[NULL]", "column[t1.a]"],

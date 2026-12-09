@@ -53,13 +53,13 @@ def test__udf_variadic_parameter(holder):
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
     assert sorted(h.paths) == [
-        ['literal[" and "]', "function[GROUP_CONCAT]", "function[DPIPE]", "column[public.target.name1]"],
+        ['literal[" and "]', "function[STRING_AGG]", "function[DPIPE]", "column[public.target.name1]"],
         ['literal["Hi "]', "function[DPIPE]", "column[public.target.name1]"],
         [
             "literal[{'Alice','Bob','Charlie'}]",
             "function[UNNEST]",
             "column[unpacked_name.unpacked_name]",
-            "function[GROUP_CONCAT]",
+            "function[STRING_AGG]",
             "function[DPIPE]",
             "column[public.target.name1]",
         ],
@@ -67,7 +67,7 @@ def test__udf_variadic_parameter(holder):
             "literal[{'Alice','Bob','Charlie'}]",
             "function[UNNEST]",
             "column[unpacked_name.unpacked_name]",
-            "function[GROUP_CONCAT]",
+            "function[STRING_AGG]",
             "function[DPIPE]",
             "column[public.target.name1]",
         ],

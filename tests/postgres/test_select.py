@@ -648,8 +648,8 @@ def test__select_order_by_in_string_add(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [
-        ["column[public.t1.name1]", "function[GROUP_CONCAT]", "column[public.t2.name1]"],
-        ['literal[","]', "function[GROUP_CONCAT]", "column[public.t2.name1]"],
+        ["column[public.t1.name1]", "function[STRING_AGG]", "column[public.t2.name1]"],
+        ['literal[","]', "function[STRING_AGG]", "column[public.t2.name1]"],
     ]
     assert len(h.nodes) == 4
     assert len(h.edges) == 3
