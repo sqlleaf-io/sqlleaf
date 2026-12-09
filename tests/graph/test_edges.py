@@ -1,4 +1,3 @@
-from sqlleaf.models.node.edges import EdgeSubtype, resolve_subtype
 from tests.new_fixtures import holder as holder
 
 DIALECT = "postgres"
