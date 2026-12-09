@@ -1,6 +1,6 @@
 [project]
 name = "sqlleaf"
-version = "0.0.10"
+version = "0.0.11"
 authors = [
     {name = "zac", email = "zac@sqlleaf.io"}
 ]
