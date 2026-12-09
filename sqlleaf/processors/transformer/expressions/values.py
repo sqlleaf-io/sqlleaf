@@ -12,7 +12,7 @@ from sqlleaf.util import default_column_index_iterator
 logger = logging.getLogger("sqlleaf")
 
 
-def unnest_values_inside_select(statement: E, dialect: str) -> E:
+def unnest_values_inside_select(statement: E, dialect: str) -> None:
     """
     Replace `SELECT * FROM (VALUES ())` with `VALUES ()`.
     This prevents sqlglot from assigning its own aliases.
@@ -31,8 +31,6 @@ def unnest_values_inside_select(statement: E, dialect: str) -> E:
                     return statement
                 alias.pop()
             parent.replace(values_expr)
-
-    return statement
 
 
 def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:

@@ -1,10 +1,13 @@
+import logging
+
 from sqlglot import exp
 from sqlglot.dialects import postgres
 
-from sqlleaf import exception
 from sqlleaf.dialects.config import DialectConfig
 from sqlleaf.dialects.postgres.functions import FUNCTIONS, TRANSFORM_ONLY, VARIADIC_FUNCTIONS
 from sqlleaf.models.node.edges import EdgeSubtype, FunctionToEdgeMap
+
+logger = logging.getLogger("sqlleaf")
 
 
 class PostgresConfig(DialectConfig):
@@ -52,7 +55,6 @@ class PostgresConfig(DialectConfig):
             "ts_token_type": ["tokid", "alias", "description"],
         }
 
-    # TODO: move to a 'registry' attached to the dialect. Includes function above too
     def get_function_from_registry(self, name: str, arity: int) -> FunctionToEdgeMap | None:
         """Returns the registry entry for a function call, or raises if it is not registered."""
         if name in TRANSFORM_ONLY:
@@ -68,7 +70,8 @@ class PostgresConfig(DialectConfig):
                 declared = FUNCTIONS[(name, declared_arity)]
                 return FunctionToEdgeMap(name=name, args=[*declared, *[declared[-1]] * (arity - declared_arity)])
 
-        raise exception.GeneratorError(message="Could not find function '%s' with %s args in function registry." % (name, arity))
+        logger.warning("Could not find function '%s' with %s args in function registry." % (name, arity))
+        return None
 
     def has_function(self, name: str, arity: int) -> bool:
         return (name, arity) in FUNCTIONS
