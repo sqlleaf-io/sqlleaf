@@ -518,7 +518,7 @@ def determine_edge_type_and_subtype(
         # We pass only the aggregate expression to the registry.
         arity -= 1
 
-    if child_node.kind in [NodeKind.FUNCTION, NodeKind.WINDOW]:
+    if child_node.kind in [NodeKind.FUNCTION, NodeKind.UDF, NodeKind.WINDOW]:
         func = query.object_mapping.dialect_config.get_function_from_registry(
             name=child_node.name.lower(), arity=arity
         )
