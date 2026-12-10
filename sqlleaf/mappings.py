@@ -210,9 +210,7 @@ class ObjectMapping(MappingSchema):
         return self.current_catalog
 
     def add_query(self, query: Query, column_mapping: ColumnMapping | None = None) -> None:
-        if isinstance(query, SelectIntoQuery):
-            self._add_table_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
-        elif isinstance(query, (TableQuery, ViewQuery, CTASQuery)):
+        if isinstance(query, (TableQuery, ViewQuery, CTASQuery)):
             self._add_table_query(query=query, column_mapping=column_mapping)
         else:
             self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect)
@@ -229,11 +227,6 @@ class ObjectMapping(MappingSchema):
                         exception.MappingError,
                         f"Table '{table.sql()}' already exists.",
                     )
-                return
-        elif isinstance(query, SelectIntoQuery):
-            table = query.get_target_as_table()
-            if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
-                # 'SELECT INTO' loads an existing table, so the table's original definition is kept
                 return
         elif isinstance(query, ViewQuery) and not query.statement.args.get("replace"):
             table = query.get_target_as_table()
@@ -789,15 +782,7 @@ def set_variables_in_scope(query: Query) -> None:
         original_stmt = query.holder.original.statement
         original_parent = original_stmt.parent
 
-        into = original_stmt.args.get("into")
-        if into and isinstance(into.this, exp.Table) and isinstance(into.this.this, exp.Parameter):
-            # TODO: remove this as SelectIntoQuery replaces it?
-            # `SELECT expr INTO @var`
-            name = into.this.this.this.name
-            value = query.statement.expressions[0].unalias()
-            query.object_mapping.variables.set_variable(name=name, value=value, declare=True)
-
-        elif isinstance(original_parent, pgexp.PGForIn) and original_parent.args["query"] == original_stmt:
+        if isinstance(original_parent, pgexp.PGForIn) and original_parent.args["query"] == original_stmt:
             # `FOR .. IN SELECT ..`
             name = original_parent.this.name
             value = query.statement
@@ -808,6 +793,13 @@ def set_variables_in_scope(query: Query) -> None:
             name = original_parent.this.name
             value = query.statement
             query.object_mapping.variables.set_variable(name=name, value=value)
+
+    elif isinstance(query, SelectIntoQuery):
+        # `SELECT expr INTO @var`
+        original_stmt = query.holder.original.statement
+        name = original_stmt.args["into"].this.this.this.name
+        value = query.statement.expressions[0].unalias()
+        query.object_mapping.variables.set_variable(name=name, value=value, declare=True)
 
     elif isinstance(query, FetchQuery):
         # FETCH <source> INTO <target>;
