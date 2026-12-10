@@ -87,10 +87,10 @@ def is_ctas_expression(expression: exp.Expr | None) -> bool:
 
 def is_select_into(expr: exp.Select) -> bool:
     """
-    Return the table of a 'SELECT .. INTO <table>'. A MySQL 'INTO @var' assigns a variable, not a table.
+    Return whether a 'SELECT .. INTO @var' assigns a variable. A SELECT INTO only handles variable targets, not tables.
     """
     into = expr.args.get("into")
-    return into and isinstance(into.this, exp.Table) and not isinstance(into.this.this, exp.Parameter)
+    return bool(into) and isinstance(into.this, exp.Table) and isinstance(into.this.this, exp.Parameter)
 
 
 def _is_search_path_command(stmt: exp.Command) -> bool:
