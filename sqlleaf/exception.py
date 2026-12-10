@@ -1,8 +1,10 @@
 import logging
+import os
 import sys
 from enum import StrEnum, auto
 
 logger = logging.getLogger("sqlleaf")
+
 
 class ErrorLevel(StrEnum):
     ERROR = auto()
@@ -72,6 +74,7 @@ class GeneratorError(SqlLeafException):
 class GraphError(SqlLeafException):
     pass
 
+
 PRINT_FULL_EXCEPTION = False
 
 
@@ -83,12 +86,30 @@ def set_print_full_exception(enabled: bool) -> None:
     PRINT_FULL_EXCEPTION = enabled
 
 
+# ANSI escape codes for colored output
+ANSI_RED = "\033[31m"
+ANSI_RESET = "\033[0m"
+
+
+def red_text(text: str) -> str:
+    """
+    Wrap text in ANSI red codes when stdout is a terminal.
+    """
+    if not sys.stdout.isatty():
+        return text
+    if os.name == "nt":
+        # An empty shell command enables ANSI escape processing in Windows consoles
+        os.system("")
+    return f"{ANSI_RED}{text}{ANSI_RESET}"
+
+
 def suppress_exception_message(kind, message, traceback):
     if not PRINT_FULL_EXCEPTION and SqlLeafException in kind.__bases__:
         # Short form
-        print('{0}: {1}'.format(kind.__name__, message))
+        print(red_text("{0}: {1}".format(kind.__name__, message)))
     else:
         # Regular form
         sys.__excepthook__(kind, message, traceback)
+
 
 sys.excepthook = suppress_exception_message
