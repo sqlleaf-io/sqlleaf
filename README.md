@@ -68,6 +68,9 @@ You can trace lineage across variables and complex, dynamically constructed stat
 
 For example, given a query to calculate the row count of an arbitrary table:
 ```sql
+CREATE TABLE target (my_value INT);
+CREATE TABLE users (id INT);
+
 -- Define a PL/pgSQL procedure in Postgres
 CREATE PROCEDURE get_maximum_id(schema_name TEXT, table_name TEXT)
 AS $$
@@ -79,7 +82,7 @@ $$ LANGUAGE plpgsql;
 -- Call it
 CALL get_maximum_id('public', 'users');
 ```
-sqlleaf extracts and transforms this into the statement:
+sqlleaf extracts, qualifies and transforms this into the statement:
 ```sql
 INSERT INTO target (my_value) SELECT MAX(id) FROM public.users;
 ```
@@ -102,10 +105,10 @@ INSERT INTO dst (my_name) SELECT hello();
 ```
 This will perform inline transformations to produce a new query:
 ```sql
-INSERT INTO dst (my_name) SELECT (SELECT 'hello') AS name;
+INSERT INTO public.dst (my_name) SELECT (SELECT 'Hello' AS hello) AS my_name;
 ```
 with lineage:
-`literal['Hello'] -> column[dst.name]`
+`literal["Hello"] -> column[public.dst.my_name]`
 
 If there are multiple functions that are overloaded (same name but different types), sqlleaf will resolve the correct one based on type arguments.
 
@@ -150,21 +153,18 @@ UNPIVOT (
 );
 ```
 produces lineage: \
-`literal["john"] -> unpivot[] -> column[target.name]` \
-`column[source.john_total] -> unpivot[] -> column[target.amount]`
-
-### Iceberg tables
-
+`literal["john"] -> column[dst.name]` \
+`column[src.john_total] -> column[dst.amount]`
 
 ## Integrations
 ### OpenLineage
-sqlleaf integrates with OpenLineage. It currently produces the facets `LineageFacet`, `SQLJobFacet` and `SchemaDatasetFacet`.
+sqlleaf integrates with OpenLineage. It currently produces the facets `LineageJobFacet`, `LineageDatasetFacet`, `SQLJobFacet` and `SchemaDatasetFacet`.
 
 It can be generated as follows:
 ```python
 import sqlleaf
 lineage = sqlleaf.Lineage()
-lineage.generate(sql=sql, dialect="postgres")
+lineage.generate(sql="...", dialect="postgres")
 
 from sqlleaf.integrations import openlineage
 print(openlineage.lineage_job_facet(lineage, namespace="postgres"))
@@ -180,11 +180,13 @@ CREATE TABLE target (name VARCHAR); --   <-- this must be provided
 INSERT INTO target SELECT 1;
 ```
 
-Note that you can control the error-handling behaviour by passing a flag to `lineage.generate(on_error="warn")`:
-<TODO example>
+Note that you can control the error-handling behaviour by passing a flag:
+```python
+lineage = sqlleaf.Lineage()
+lineage.generate(..., on_error="warn")
+```
 
-Caveat 2:
-- Objects must be _used_ in order to be included in lineage. For example, the inner statements of a `CREATE PROCEDURE x` query are not included until the procedure is invoked via `CALL` statement.
+Objects must be _used_ in order to be included in lineage. For example, the inner statements of a `CREATE PROCEDURE` query are not included until the procedure is invoked via `CALL` statement.
 
 ## Customization
 You can bring your own logic for processing SQL expressions and their nodes. 
@@ -194,11 +196,11 @@ For example, let's say you only want to include certain functions inside the lin
 import sqlleaf
 lineage = sqlleaf.Lineage()
 
-from sqlleaf.lineage import Hook
+from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import FunctionNode
 
 # Register a hook that only collects certain functions
-hook = Hook(name="only_sum", kind=FunctionNode, func=lambda n: n.name == "SUM")
+hook = Hook(name="only_sum", kind=FunctionNode, func=lambda n: n if n.name == "SUM" else None)
 lineage.register_hooks(hooks=[hook])
 ```
 When you run `lineage.generate()`, the only functions that are included as nodes are those named `SUM`.
@@ -216,7 +218,7 @@ INSERT INTO dst (name) VALUES (3);
 ```sql
 INSERT INTO dst SELECT jsonblob ->> 'fruits' -> 'apple' AS name FROM src;
 ```
-`column[src.name] → jsonpath[.fruits.apple] → column[dst.name]`
+`column[src.jsonblob] → jsonpath[.fruits.apple] → column[dst.name]`
 
 #### 3. Using variables via SET
 ```snowflake
@@ -312,19 +314,13 @@ This is achieved by including the position of each node within its name when cal
 ### Node identities
 A node can be represented using two forms:
 - its friendly name: `function[ADD]`
-- its full name: `function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=0 select=0]]"`
+- its full name: `function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=0 select=0]]`
 
-Each of the numbers inside the `position` structure define a coordinate that makes it unique within a single query and across many queries. More information can be found inside the [context class](sqlleaf/models/context.py)
+Each of the numbers inside the `position` structure define a coordinate that makes it unique within a single query and across many queries. For more information, see [Context classes](sqlleaf/models/context.py).
 
 ### Node types
-There are currently 20+ node types. These include `ColumnNode`, `LiteralNode`, and `FunctionNode`. For the full list, see [Node types](sqlleaf/models/node/__init__.py)
-
-## Dialect support
-- Postgres: Supported features include: table inheritance, writable CTEs, updatable views, <TODO>
-- MySQL: Invisible columns, <TODO>
-- T-SQL: <TOOD>
+There are currently 20+ node types. These include `ColumnNode`, `LiteralNode`, and `FunctionNode`. For the full list, see [Node types](sqlleaf/models/node/__init__.py).
 
 ## Limitations
-- Many of the dialects are incomplete. Postgres and PL/pgSQL have been mapped out extensively (see the test cases in [tests/postgres](tests/postgres/__init__.py), but most of the dialects do not have their own specific features parsed into graphs yet. Dialects that do have features are Athena, Redshift, MySQL and Snowflake; the others have not been implemented at all yet.
-
-- sqlleaf does not support data deletion. Statements like `DELETE`, `TRUNCATE` or `DROP TABLE` currently have no effect. They will in the future.
+- Many of the dialects are incomplete. Postgres, PL/pgSQL, MySQL, Redshift and Athena have been mapped out extensively, but most of the dialects do not have their own specific features parsed into graphs yet.
+- sqlleaf does not yet support data deletion. Statements like `DELETE`, `TRUNCATE` or `DROP TABLE` currently have no effect. They will in the future.
