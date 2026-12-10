@@ -76,6 +76,7 @@ class BaseQueryTransformer:
         self._convert_exclude_columns_to_except(statement)
         self._convert_identity_type_argument(statement)
         self._convert_no_paren_function_columns(statement)
+        self._convert_match_recognize_to_subquery(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
         expander.expand_output_star(self.query, statement)
@@ -111,7 +112,7 @@ class BaseQueryTransformer:
         self._add_aliases_to_udfs(statement)
         expander.qualify_function_columns(statement, self.query.dialect)
         expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
-        rewrite_functional_notation_columns(statement)
+        rewrite_functional_notation_columns(statement, self.query.dialect)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
@@ -167,6 +168,39 @@ class BaseQueryTransformer:
             if source:
                 table = source.pop()
                 statement.set("expression", exp.select("*").from_(table))
+
+    def _convert_match_recognize_to_subquery(self, statement: exp.Expr) -> None:
+        """
+        Transform a MATCH_RECOGNIZE() into a subquery over the outputs and columns it exposes.
+
+        Example:
+        Transforms:
+            FROM events MATCH_RECOGNIZE (PARTITION BY user_id MEASURES FIRST(A.ts) AS start_ts ...) AS mr
+        Into:
+            FROM (SELECT user_id, ts AS start_ts FROM events) AS mr
+
+        Trino docs:
+        - `ONE ROW PER MATCH`. Output consists of PARTITION BY columns and measures. Default option.
+        - `ALL ROWS PER MATCH`. Output consists of PARTITION BY columns, ORDER BY columns, MEASURE and remaining columns from the input table.
+        """
+        for match_recognize in list(statement.find_all(exp.MatchRecognize)):
+            rows = match_recognize.args.get("rows")
+            if rows and rows.name.upper().startswith("ALL ROWS"):
+                selections = [exp.Star()]
+            else:
+                selections = [column.copy() for column in match_recognize.args.get("partition_by") or []]
+
+            for measure in match_recognize.args.get("measures") or []:
+                measure_expr = measure.this.copy()
+                for column in measure_expr.find_all(exp.Column):
+                    column.set("table", None)
+                for navigation in list(measure_expr.find_all(exp.First, exp.Last)):
+                    navigation.replace(navigation.this)
+                selections.append(measure_expr)
+
+            alias = match_recognize.args.get("alias")
+            select = exp.select(*selections).from_(match_recognize.this.copy())
+            match_recognize.replace(select.subquery(alias=alias.name if alias else None))
 
     def _convert_identity_type_argument(self, statement: exp.Expr) -> None:
         """
