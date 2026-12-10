@@ -27,9 +27,9 @@ def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, s
             kind = (statement.kind or "").lower()
     elif statement.key == "select" and "into" in statement.args:
         # 'SELECT ... INTO ...'
-        if dialect in ["postgres", "mysql"]:
+        if dialect == "mysql":
             kind = "select_into" if is_select_into(statement) else "select"
-        elif dialect in ["redshift", "tsql"]:
+        elif dialect in ["postgres", "redshift", "tsql"]:
             # Convert the statement into a CTAS for simplicity TODO: find a way to do in transformer?
             if dialect == "tsql":
                 statement = restore_temporary_prefix(statement.copy())
