@@ -758,6 +758,211 @@ def test__select_natural_join_visible_columns_only(holder):
     ]
 
 
+@pytest.mark.parametrize("row", ["u.*", "ROW(u.first_name, u.last_name)"])
+def test__select_star_of_unnest_array_of_rows(holder, row: str):
+    sql = f"""
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT (unnest(ARRAY[{row}]::users[])).* FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT UNNEST(ARRAY[u.first_name]) AS first_name, "
+        "UNNEST(ARRAY[u.last_name]) AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[ARRAY]", "function[UNNEST]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "function[ARRAY]", "function[UNNEST]", "column[public.target.last_name]"],
+    ]
+
+
+def test__select_star_of_unnest_array_of_many_rows(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT (unnest(ARRAY[ROW(u.first_name, 'x'), ROW('y', u.last_name)]::users[])).* FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT UNNEST(ARRAY[u.first_name, 'y']) AS first_name, "
+        "UNNEST(ARRAY['x', u.last_name]) AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[ARRAY]", "function[UNNEST]", "column[public.target.first_name]"],
+        ['literal["y"]', "function[ARRAY]", "function[UNNEST]", "column[public.target.first_name]"],
+        ['literal["x"]', "function[ARRAY]", "function[UNNEST]", "column[public.target.last_name]"],
+        ["column[public.users.last_name]", "function[ARRAY]", "function[UNNEST]", "column[public.target.last_name]"],
+    ]
+
+
+def test__select_field_of_unnest_array_of_rows(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text);
+
+    INSERT INTO target (first_name)
+    SELECT (unnest(ARRAY[u.*]::users[])).last_name FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name) SELECT UNNEST(ARRAY[u.last_name]) AS first_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.last_name]", "function[ARRAY]", "function[UNNEST]", "column[public.target.first_name]"]
+    ]
+
+
+@pytest.mark.parametrize("alias", ["", " AS first_name"])
+def test__select_field_of_array_agg_element_of_whole_row(holder, alias: str):
+    sql = f"""
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT ((array_agg(u.*))[1]).first_name{alias}, ((array_agg(u.*))[1]).last_name AS last_name FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT (ARRAY_AGG(u.first_name))[1] AS first_name, "
+        "(ARRAY_AGG(u.last_name))[1] AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[ARRAY_AGG]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "function[ARRAY_AGG]", "column[public.target.last_name]"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "expression, expected_expression, functions",
+    [
+        ("((ARRAY[u.*])[1]).first_name", "(ARRAY[u.first_name])[1]", ["function[ARRAY]"]),
+        (
+            "(unnest(array_agg(u.*))).first_name",
+            "UNNEST(ARRAY_AGG(u.first_name))",
+            ["function[ARRAY_AGG]", "function[UNNEST]"],
+        ),
+        (
+            "(first_value(u.*) OVER (ORDER BY u.first_name)).first_name",
+            "FIRST_VALUE(u.first_name) OVER (ORDER BY u.first_name)",
+            ["window[FIRST_VALUE]"],
+        ),
+        (
+            "(lag(u.*) OVER (ORDER BY u.first_name)).first_name",
+            "LAG(u.first_name) OVER (ORDER BY u.first_name)",
+            ["window[LAG]"],
+        ),
+        (
+            "((array_agg(u.*) FILTER (WHERE u.last_name <> 'x'))[1]).first_name",
+            "(ARRAY_AGG(u.first_name))[1]",
+            ["function[ARRAY_AGG]"],
+        ),
+        (
+            "((SELECT array_agg(m.*) FROM users m)[1]).first_name",
+            "(SELECT ARRAY_AGG(m.first_name) AS _col_0 FROM public.users AS m)[1]",
+            ["function[ARRAY_AGG]"],
+        ),
+    ],
+)
+def test__select_field_of_function_of_whole_row(holder, expression: str, expected_expression: str, functions: list[str]):
+    sql = f"""
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text);
+
+    INSERT INTO target (first_name)
+    SELECT {expression} FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        f"INSERT INTO public.target (first_name) SELECT {expected_expression} AS first_name FROM public.users AS u"
+    )
+    assert h.paths == [["column[public.users.first_name]", *functions, "column[public.target.first_name]"]]
+
+
+def test__select_field_of_coalesce_of_whole_rows(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text);
+
+    INSERT INTO target (first_name)
+    SELECT (coalesce(u.*, u.*)).first_name FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name) SELECT COALESCE(u.first_name, u.first_name) AS first_name "
+        "FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[COALESCE]", "column[public.target.first_name]"],
+        ["column[public.users.first_name]", "function[COALESCE]", "column[public.target.first_name]"],
+    ]
+
+
+def test__select_field_of_array_remove_of_whole_rows(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text);
+
+    INSERT INTO target (first_name)
+    SELECT ((array_remove(array_agg(u.*), NULL))[1]).first_name FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name) SELECT (ARRAY_REMOVE(ARRAY_AGG(u.first_name), NULL))[1] AS first_name "
+        "FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[ARRAY_AGG]", "function[ARRAY_REMOVE]", "column[public.target.first_name]"],
+        ["null[NULL]", "function[ARRAY_REMOVE]", "column[public.target.first_name]"],
+    ]
+
+
+def test__select_field_of_case_of_whole_row(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text);
+
+    INSERT INTO target (first_name)
+    SELECT (CASE WHEN true THEN u.* END).first_name FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name) SELECT u.first_name AS first_name FROM public.users AS u"
+    )
+    assert h.paths == [["column[public.users.first_name]", "column[public.target.first_name]"]]
+
+
+def test__select_star_of_unnest_array_agg_of_whole_row(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT (unnest(array_agg(u.*))).* FROM users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT UNNEST(ARRAY_AGG(u.first_name)) AS first_name, "
+        "UNNEST(ARRAY_AGG(u.last_name)) AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[ARRAY_AGG]", "function[UNNEST]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "function[ARRAY_AGG]", "function[UNNEST]", "column[public.target.last_name]"],
+    ]
+
+
 # TODO:
 #  CREATE TABLE a.b;
 #  -- works, but should not; problem with trie

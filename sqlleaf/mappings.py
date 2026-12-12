@@ -173,13 +173,15 @@ class ObjectMapping(MappingSchema):
     """
 
     def __init__(self, dialect: str):
+        # Load the dialect config first to register custom dialects
+        dialect_config = get_dialect_config(dialect)
         super().__init__(
             dialect=dialect, normalize=False
         )  # Set `normalize=False` to prevent an unnecessary second parse.
         self.kind_mapping: dict[str, dict] = {}
         self.kind_mapping_trie: dict = {}
         self.dialect_name: str = dialect
-        self.dialect_config = get_dialect_config(dialect)
+        self.dialect_config = dialect_config
         # The catalog that user objects belong to, the schema that unqualified user objects are created in, and the schema holding system objects
         self.current_catalog: str = self.dialect_config.DEFAULT_CATALOG
         self.current_user_schema: str = self.dialect_config.DEFAULT_USER_SCHEMA

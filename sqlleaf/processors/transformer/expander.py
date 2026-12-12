@@ -457,19 +457,19 @@ def expand_star_of_subquery_row(statement: exp.Expr, dialect: str) -> None:
 
 def narrow_subquery_field_access(statement: exp.Expr, dialect: str) -> None:
     """
-    Rewrite a field access of a multi-column subquery [(<subquery>).<field>] into a subquery that selects only that field.
+    Rewrite a field access of a subquery [(<subquery>).<field>] into a subquery that selects only that field.
     Postgres rejects a scalar subquery that returns more than one column.
 
     Example:
         `SELECT (SELECT a, b FROM t LIMIT 1).a` -> `SELECT (SELECT a FROM t LIMIT 1)`
     """
     for dot in list(statement.find_all(exp.Dot)):
-        subquery = dot.this.unnest()
+        subquery = dot.this if isinstance(dot.this, exp.Subquery) else dot.this.unnest()
         if not isinstance(subquery, exp.Subquery) or not isinstance(dot.expression, exp.Identifier):
             continue
 
         base = subquery.unnest()
-        if not isinstance(base, exp.Select) or len(base.selects) < 2:
+        if not isinstance(base, exp.Select):
             continue
 
         selected = next((select for select in base.selects if select.alias_or_name == dot.expression.name), None)
@@ -482,7 +482,7 @@ def narrow_subquery_field_access(statement: exp.Expr, dialect: str) -> None:
 
 
 def expand_whole_row_references(
-    statement: exp.Expr, tables: dict[str, exp.Table], cte_names: set[str], object_mapping: mappings.ObjectMapping
+    statement: exp.Expr, tables: dict[str, exp.Table], object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Expand a whole-row reference of a table, passed to a function that is not a UDF or cast, into the ROW of its columns.
@@ -490,11 +490,14 @@ def expand_whole_row_references(
     Examples:
         `row_to_json(u.*)`, `row_to_json(u)`, `count(u.*)`  -> `row_to_json(ROW(u.a, u.b))`, `count(ROW(u.a, u.b))`
         `(u.*)::text`                                      -> `CAST(ROW(u.a, u.b) AS TEXT)`
+
+    A row whose field is accessed is cast to the type of the table, so that the field access can be resolved later:
+        `((array_agg(u.*))[1]).a`                          -> `((array_agg(CAST(ROW(u.a, u.b) AS users)))[1]).a`
     """
     for node in list(statement.find_all(exp.Column, exp.TableColumn)):
         alias = _get_whole_row_table_alias(node, tables, object_mapping)
         table = tables.get(alias) if alias else None
-        if table is None or table.name in cte_names:
+        if table is None:
             continue
         table_query = object_mapping.lookup_table_query(table=table, raise_on_missing=False)
         if table_query is None:
@@ -506,8 +509,32 @@ def expand_whole_row_references(
         if isinstance(node, exp.Column) and not node.is_star and _is_column_in_scope(node.name, tables, object_mapping):
             continue
 
-        row = exp.Anonymous(this="ROW", expressions=[exp.column(name, table=alias) for name in names])
+        row: exp.Expr = exp.Anonymous(this="ROW", expressions=[exp.column(name, table=alias) for name in names])
+        if _is_row_field_accessed(node):
+            # An anonymous ROW has no field names, so give it the composite type of the table to resolve the field access
+            row = exp.Cast(
+                this=row, to=exp.DataType(this=exp.DataType.Type.USERDEFINED, kind=exp.to_identifier(table.name))
+            )
         _outermost_paren(node).replace(row)
+
+
+def _is_row_field_accessed(node: exp.Expr) -> bool:
+    """
+    Whether a field of the row is accessed [(<expr>).<field>] by an expression that the row is part of. The search stops at
+    a function that is not known, as it may return a different row, and at the query that the row is selected in.
+
+    Examples:
+        `(u.*).a`, `((array_agg(u.*))[1]).a`, `(unnest(array_agg(u.*))).*` -> True
+        `row_to_json(u.*)`, `count(u.*)`                                   -> False
+    """
+    child, parent = node, node.parent
+    while parent is not None and not isinstance(parent, exp.Anonymous):
+        if isinstance(parent, exp.Dot):
+            return parent.this is child
+        if isinstance(parent, exp.Select) and not isinstance(parent.parent, exp.Subquery):
+            return False
+        child, parent = parent, parent.parent
+    return False
 
 
 def _get_whole_row_table_alias(
@@ -545,9 +572,6 @@ def _get_whole_row_table_alias(
         return None
     if isinstance(parent, exp.Anonymous):
         if is_udf(parent.name, object_mapping):
-            return None
-        # A function with the name of a column of the table is the functional notation of that column
-        if (table := tables.get(alias)) is not None and parent.name.lower() in _lower_column_names(table, object_mapping):
             return None
     return alias
 

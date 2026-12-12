@@ -103,10 +103,9 @@ def test_procedure_for_in_select(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     insert_query = h.holders[3].downstream_holders[0].downstream_holders[1].downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT source.name AS name, source.age AS age FROM source AS source).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT source.name AS name FROM source AS source) AS name"
     )
     assert h.paths == [["column[source.name]", "column[target.name]"]]
 
@@ -316,10 +315,9 @@ def test_procedure_for_in_execute(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     insert_query = h.holders[3].downstream_holders[0].downstream_holders[1].downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT source.name AS name, source.age AS age FROM source AS source).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT source.name AS name FROM source AS source) AS name"
     )
     assert h.paths == [["column[source.name]", "column[target.name]"]]
 
@@ -356,10 +354,9 @@ def test_procedure_open_cursor_bound(holder):
     )
 
     insert_query: InsertQuery = block_holder.downstream_holders[3].downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT source.name AS name, source.age AS age FROM source AS source).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT source.name AS name FROM source AS source) AS name"
     )
     assert h.paths == [["column[source.name]", "column[target.name]"]]
 
@@ -397,10 +394,9 @@ def test_procedure_open_cursor_unbound(holder):
 
     loop_holder: QueryHolder = block_holder.downstream_holders[3]
     insert_query: InsertQuery = loop_holder.downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT source.name AS name, source.age AS age FROM source AS source).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT source.name AS name FROM source AS source) AS name"
     )
     assert h.paths == [["column[source.name]", "column[target.name]"]]
 
@@ -437,10 +433,9 @@ def test_procedure_open_cursor_execute(holder):
 
     loop_holder: QueryHolder = block_holder.downstream_holders[3]
     insert_query: InsertQuery = loop_holder.downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT source.name AS name, source.age AS age FROM source AS source).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT source.name AS name FROM source AS source) AS name"
     )
     assert h.paths == [["column[source.name]", "column[target.name]"]]
 
@@ -478,10 +473,9 @@ def test_procedure_open_cursor_bound_parameters(holder):
 
     loop_holder: QueryHolder = block_holder.downstream_holders[3]
     insert_query: InsertQuery = loop_holder.downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT UPPER('abc') AS name).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT UPPER('abc') AS name) AS name"
     )
     assert h.paths == [['literal["abc"]', "function[UPPER]", "column[target.name]"]]
 
@@ -521,10 +515,9 @@ def test_procedure_open_cursor_bound_parameters_with_variable(holder):
 
     loop_holder: QueryHolder = block_holder.downstream_holders[5]
     insert_query: InsertQuery = loop_holder.downstream_holders[1].transformed
-    # TODO: this a bug - only one column should be returned in the subquery
     assert (
         insert_query.statement.sql(dialect=DIALECT)
-        == "INSERT INTO target (name) SELECT (SELECT UPPER('abc') AS name).name AS name"
+        == "INSERT INTO target (name) SELECT (SELECT UPPER('abc') AS name) AS name"
     )
     assert h.paths == [['literal["abc"]', "function[UPPER]", "column[target.name]"]]
 
@@ -632,7 +625,7 @@ def test_procedure_fetch_multiple_targets(holder):
     loop_holder: QueryHolder = block_holder.downstream_holders[5]
     insert_query: InsertQuery = loop_holder.downstream_holders[1].transformed
 
-    assert insert_query.statement.sql(dialect=DIALECT) == "INSERT INTO target (a, b, c) SELECT (SELECT source.a AS a, source.b AS b, source.c AS c FROM source AS source).a AS a, (SELECT source.a AS a, source.b AS b, source.c AS c FROM source AS source).b AS b, (SELECT source.a AS a, source.b AS b, source.c AS c FROM source AS source).c AS c"
+    assert insert_query.statement.sql(dialect=DIALECT) == "INSERT INTO target (a, b, c) SELECT (SELECT source.a AS a FROM source AS source) AS a, (SELECT source.b AS b FROM source AS source) AS b, (SELECT source.c AS c FROM source AS source) AS c"
     assert h.paths == [
         ["column[source.a]", "column[target.a]"],
         ["column[source.b]", "column[target.b]"],

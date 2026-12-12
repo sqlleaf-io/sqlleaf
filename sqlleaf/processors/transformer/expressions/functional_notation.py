@@ -7,7 +7,7 @@ from sqlglot.optimizer.scope import Scope, build_scope
 
 from sqlleaf import exception, mappings
 from sqlleaf.processors.transformer import expander
-from sqlleaf.processors.transformer.expressions.row import rewrite_row_cast_function_calls
+from sqlleaf.processors.transformer.expressions.row import is_row_cast_to_table
 
 _POSTGRES_DIALECTS = expander.POSTGRES_DIALECTS
 _NON_SCALAR_TYPES = (exp.DataType.Type.UNKNOWN, exp.DataType.Type.STRUCT, exp.DataType.Type.USERDEFINED)
@@ -25,18 +25,23 @@ def rewrite_dot_function_columns(statement: exp.Expr, dialect: str, object_mappi
     if dialect not in _POSTGRES_DIALECTS:
         return
 
-    tables = {table.alias_or_name: table for table in statement.find_all(exp.Table)}
-    ctes = {cte.alias: cte for cte in statement.find_all(exp.CTE)}
-    subqueries = {sq.alias: sq for sq in statement.find_all(exp.Subquery) if sq.alias}
-    rewrite_row_cast_function_calls(statement, object_mapping)
-    _normalize_row_references(statement, set(tables) | set(subqueries), object_mapping)
+    cte_names = {cte.alias for cte in statement.find_all(exp.CTE)}
+    all_tables = {table.alias_or_name: table for table in statement.find_all(exp.Table)}
+    subquery_names = {sq.alias for sq in statement.find_all(exp.Subquery) if sq.alias}
+    _normalize_row_references(statement, set(all_tables) | subquery_names, object_mapping)
+    tables = {alias: table for alias, table in all_tables.items() if table.name not in cte_names}
 
     scopes = _scopes_by_expression(statement)
-    for column in list(statement.find_all(exp.Column)):
+    for node in list(statement.find_all(exp.Column, exp.Anonymous)):
+        if isinstance(node, exp.Anonymous):
+            _rewrite_functional_notation_column(node, statement, scopes, object_mapping)
+            continue
+
+        column = node
         if not column.table or column.catalog or column.is_star:
             continue
 
-        source = _resolve_source(column, statement, scopes)
+        source = _resolve_source(column, column.table, statement, scopes)
         column_names = _source_column_names(column, source, object_mapping)
         if column_names is None or column.name.lower() in column_names or not expander.is_udf(column.name, object_mapping):
             continue
@@ -47,8 +52,41 @@ def rewrite_dot_function_columns(statement: exp.Expr, dialect: str, object_mappi
 
         column.replace(exp.Anonymous(this=column.name, expressions=[exp.TableColumn(this=column.args["table"].copy())]))
 
-    expander.expand_whole_row_references(statement, tables, set(ctes), object_mapping)
-    _annotate_row_arguments(statement, tables, set(ctes))
+    expander.expand_whole_row_references(statement, tables, object_mapping)
+    _annotate_row_arguments(statement, tables)
+
+
+def _rewrite_functional_notation_column(
+    anon: exp.Anonymous, statement: exp.Expr, scopes: dict[int, Scope], object_mapping: mappings.ObjectMapping
+) -> None:
+    """
+    Rewrite the functional notation of a column [<column>(<table>)] into the regular dot-notation [<table>.<column>], when
+    the name is a column of the table, CTE or subquery. Otherwise it is a function call and is left alone.
+
+    Examples:
+        `SELECT name(s) FROM source s`                           -> `SELECT s.name FROM source s`
+        `WITH c AS (SELECT 1 AS x) SELECT row_to_json(c) FROM c` -> unchanged
+    """
+    if len(anon.expressions) != 1 or not isinstance(anon.this, str):
+        return
+    arg = anon.expressions[0]
+    if not isinstance(arg, exp.Column) or arg.table or arg.is_star or not isinstance(arg.this, exp.Identifier):
+        return
+
+    source = _resolve_source(arg, arg.name, statement, scopes)
+    column_names = _source_column_names(arg, source, object_mapping)
+    if column_names is None:
+        return
+
+    if anon.this.lower() not in column_names:
+        if isinstance(source, Scope) and not expander.is_udf(anon.this, object_mapping):
+            # A whole-row reference of a CTE or subquery passed to a function, e.g. `row_to_json(c)`
+            names = _ordered_derived_column_names(source)
+            if names:
+                arg.replace(exp.Anonymous(this="ROW", expressions=[exp.column(name, table=arg.name) for name in names]))
+        return
+
+    anon.replace(exp.Column(this=exp.to_identifier(anon.this), table=arg.this.copy()))
 
 
 def _row_type_of_type(table: exp.Table) -> exp.DataType:
@@ -108,25 +146,6 @@ def rewrite_dot_function_scalars(statement: exp.Expr, dialect: str, object_mappi
         rewritten.append(func)
 
 
-def rewrite_functional_notation_columns(statement: exp.Expr, dialect: str) -> None:
-    """
-    Rewrite Postgres functional-notation column references to the regular dot-notation.
-    In other words, convert an exp.TableColumn [<column>(<table>)] into an exp.Column [<table>.<column>]
-
-    Examples:
-        SELECT name(source) FROM source      -> SELECT source.name FROM source
-        SELECT name(s) AS n FROM source s    -> SELECT s.name AS n FROM source s
-    """
-    # Convert Anonymous(name)(TableColumn(this=<table ident>)) -> Column(table.name)
-    if dialect not in _POSTGRES_DIALECTS:
-        return
-
-    for anon in statement.find_all(exp.Anonymous):
-        if len(args := anon.expressions) == 1:
-            arg = args[0]
-            if isinstance(arg, exp.TableColumn):
-                new_col = exp.Column(this=anon.this, table=arg.this)
-                anon.replace(new_col)
 
 
 def _scopes_by_expression(statement: exp.Expr) -> dict[int, Scope]:
@@ -138,7 +157,9 @@ def _scopes_by_expression(statement: exp.Expr) -> dict[int, Scope]:
     return {id(scope.expression): scope for scope in root.traverse()} if root is not None else {}
 
 
-def _resolve_source(column: exp.Column, statement: exp.Expr, scopes: dict[int, Scope]) -> exp.Table | Scope | None:
+def _resolve_source(
+    column: exp.Expr, table_name: str, statement: exp.Expr, scopes: dict[int, Scope]
+) -> exp.Table | Scope | None:
     """
     The table, or the scope of the CTE or subquery, that the table qualifier of the column refers to. The qualifier is looked
     up in the scope of the column first and then in each of its parent scopes, as correlated subqueries can refer to the
@@ -150,11 +171,11 @@ def _resolve_source(column: exp.Column, statement: exp.Expr, scopes: dict[int, S
 
     scope = scopes[id(parent)] if parent is not None else None
     while scope is not None:
-        if column.table in scope.sources:
-            return scope.sources[column.table]
+        if table_name in scope.sources:
+            return scope.sources[table_name]
         scope = scope.parent
 
-    return _get_dml_sources(statement).get(column.table)
+    return _get_dml_sources(statement).get(table_name)
 
 
 def _get_dml_sources(statement: exp.Expr) -> dict[str, exp.Table]:
@@ -214,7 +235,19 @@ def _derived_column_names(scope: Scope, object_mapping: mappings.ObjectMapping) 
     return names
 
 
-def _annotate_row_arguments(statement: exp.Expr, tables: dict[str, exp.Table], cte_names: set[str]) -> None:
+def _ordered_derived_column_names(scope: Scope) -> list[str]:
+    """
+    The output column names of the scope of a CTE or subquery, in order. Empty when it has a star.
+    """
+    if scope.set_operation_scopes:
+        return _ordered_derived_column_names(scope.set_operation_scopes[0])
+    selects = scope.expression.selects if isinstance(scope.expression, exp.Query) else []
+    if any(select.is_star for select in selects):
+        return []
+    return [select.alias_or_name for select in selects]
+
+
+def _annotate_row_arguments(statement: exp.Expr, tables: dict[str, exp.Table]) -> None:
     """
     Give the table-alias arguments of function calls the row type of their table, so that overloaded functions
     taking a row (e.g. `full_name(users)` and `full_name(contractors)`) can be told apart.
@@ -229,7 +262,7 @@ def _annotate_row_arguments(statement: exp.Expr, tables: dict[str, exp.Table], c
                 continue
 
             table = tables.get(alias)
-            if table is not None and table.name not in cte_names:
+            if table is not None:
                 arg.type = exp.DataType(this=exp.DataType.Type.USERDEFINED, kind=exp.to_identifier(table.name))
 
 
@@ -245,6 +278,7 @@ def _normalize_row_references(
         `(u).*`, `(u.*).*`                  -> `u.*`
         `public.full_name(u)`               -> `full_name(u)`  (when the function has no registered schema)
         `(u.address).city_upper`            -> `city_upper(u.address)`
+        `(ROW(1, 'a')::users).full_name`    -> `full_name(ROW(1, 'a')::users)`
     """
     for dot in list(statement.find_all(exp.Dot)):
         replacement = _normalized_row_reference(dot, table_names, object_mapping)
@@ -266,7 +300,11 @@ def _normalized_row_reference(
         return None
     base = dot.this.unnest()
 
-    if isinstance(field, exp.Identifier) and _is_composite_column(base) and expander.is_udf(field.name, object_mapping):
+    if (
+        isinstance(field, exp.Identifier)
+        and (_is_composite_column(base) or is_row_cast_to_table(base, object_mapping))
+        and expander.is_udf(field.name, object_mapping)
+    ):
         return exp.Anonymous(this=field.name, expressions=[base.copy()])
 
     if not isinstance(base, exp.Column):

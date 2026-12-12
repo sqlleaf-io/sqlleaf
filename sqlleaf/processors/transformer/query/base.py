@@ -14,7 +14,6 @@ from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
     normalize_values,
     rewrite_dot_function_scalars,
-    rewrite_functional_notation_columns,
     rewrite_values_statement,
     simplify_operators,
     simplify_row,
@@ -117,7 +116,6 @@ class BaseQueryTransformer:
         expander.expand_star_of_subquery_row(statement, self.query.dialect)
         expander.narrow_subquery_field_access(statement, self.query.dialect)
         rewrite_dot_function_scalars(statement, self.query.dialect, self.query.object_mapping)
-        rewrite_functional_notation_columns(statement, self.query.dialect)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
