@@ -13,7 +13,10 @@ from sqlleaf.models.query import *
 from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import expander, transformer
-from sqlleaf.processors.transformer.expressions import unnest_values_inside_select
+from sqlleaf.processors.transformer.expressions import (
+    rewrite_dot_function_columns,
+    unnest_values_inside_select,
+)
 
 logger = logging.getLogger("sqlleaf")
 
@@ -299,6 +302,7 @@ def _resolve_call_sites(
         return
     else:
         annotate_types(query.statement, dialect=dialect, schema=object_mapping)
+        rewrite_dot_function_columns(query.statement, dialect, object_mapping)
 
         for subst_stmt, stmt_index in substitute.substitute_udf(query):
             process_statement(subst_stmt, dialect, object_mapping, stmt_index, parent_holder=holder)

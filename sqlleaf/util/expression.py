@@ -46,6 +46,10 @@ def calculate_function_name(expr: exp.Expr, dialect: str) -> str:
         # Some dialects (e.g. Redshift) cannot generate an UNNEST without arguments
         return expr.sql_name()
 
+    if isinstance(expr, exp.Array):
+        # An empty array is generated as 'ARRAY[]'
+        return "ARRAY"
+
     try:
         # Get the name without its parameters
         name = expr.__class__().sql(dialect=dialect)

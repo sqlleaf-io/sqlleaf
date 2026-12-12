@@ -19,7 +19,7 @@ TRANSFORM_ONLY: frozenset[str] = frozenset(
     anycompatiblearray_send anycompatiblemultirange_in anycompatiblemultirange_out anycompatiblenonarray_in
     anycompatiblenonarray_out anycompatiblerange_in anycompatiblerange_out anyelement_in anyelement_out anyenum_in
     anyenum_out anymultirange_in anymultirange_out anynonarray_in anynonarray_out anyrange_in anyrange_out anytextcat
-    area areajoinsel areasel array_agg_array_combine array_agg_array_deserialize array_agg_array_finalfn
+    area areajoinsel areasel array array_agg_array_combine array_agg_array_deserialize array_agg_array_finalfn
     array_agg_array_serialize array_agg_array_transfn array_agg_combine array_agg_deserialize array_agg_finalfn
     array_agg_serialize array_agg_transfn array_append array_append_support array_cat array_dims array_eq array_ge
     array_gt array_in array_larger array_le array_lt array_ndims array_ne array_out array_prepend

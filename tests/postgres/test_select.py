@@ -29,6 +29,16 @@ DIALECT = "postgres"
 #  a
 
 
+# TODO:
+#  'SELECT';
+#  'INSERT INTO TARGET SELECT;' [defaults]
+
+# Empty select. Postgres allows it.
+# -- Returns 5 rows, each with 0 columns:
+# SELECT FROM generate_series(1, 5);
+
+
+
 literal_ones = [
     "(1)",
     "((1))",
@@ -723,6 +733,29 @@ def test__select_prefixed_string_literal(holder, case: str, value: str):
         "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 1
+
+
+def test__select_natural_join_visible_columns_only(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT * FROM users u NATURAL JOIN users t;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT COALESCE(u.first_name, t.first_name) AS first_name, "
+        "COALESCE(u.last_name, t.last_name) AS last_name FROM public.users AS u "
+        "JOIN public.users AS t ON t.first_name = u.first_name AND t.last_name = u.last_name"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "function[COALESCE]", "column[public.target.first_name]"],
+        ["column[public.users.first_name]", "function[COALESCE]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "function[COALESCE]", "column[public.target.last_name]"],
+        ["column[public.users.last_name]", "function[COALESCE]", "column[public.target.last_name]"],
+    ]
 
 
 # TODO:

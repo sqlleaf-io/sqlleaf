@@ -282,18 +282,19 @@ def _replace_dot_reference(
         return
 
     # 2. Extract table name from the substituted expression
-    table_name = (
-        sub.table or (sub.this.name if isinstance(sub.this, exp.Identifier) else None)
+    table_ident = (
+        sub.args.get("table") or (sub.this if isinstance(sub.this, exp.Identifier) else None)
         if isinstance(sub, exp.Column)
-        else sub.this.name
-        if isinstance(sub, exp.TableColumn)
-        else sub.name
-        if isinstance(sub, exp.Table)
+        else sub.this
+        if isinstance(sub, (exp.TableColumn, exp.Table))
         else None
     )
 
-    if table_name:
-        node.replace(exp.Column(table=exp.Identifier(this=table_name, quoted=False), this=node.right.copy()))
+    if isinstance(sub, exp.Column) and sub.table and not isinstance(sub.this, exp.Star):
+        # The argument is a column holding a composite value, e.g. `$1.city` -> `(u.address).city`
+        node.replace(exp.Dot(this=exp.Paren(this=sub.copy()), expression=node.right.copy()))
+    elif isinstance(table_ident, exp.Identifier):
+        node.replace(exp.Column(table=table_ident.copy(), this=node.right.copy()))
     elif isinstance(sub, exp.Cast):
         # Wrap cast in parentheses so we can look up fields on it, e.g. (ROW(...)::type).field
         node.set("this", exp.Paren(this=sub.copy()))

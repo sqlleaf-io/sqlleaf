@@ -1,9 +1,15 @@
+from __future__ import annotations
+
 import logging
+from typing import TYPE_CHECKING
 
 from sqlglot import exp
 
 from sqlleaf import exception, util
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
+
+if TYPE_CHECKING:
+    from sqlleaf import mappings
 
 logger = logging.getLogger("sqlleaf")
 
@@ -19,6 +25,29 @@ def add_parens_for_composite_field_access(statement: exp.Expr) -> None:
         left = dot.this
         if isinstance(left, exp.Cast) and util.is_row_function(left.this):
             dot.set("this", exp.Paren(this=left.copy()))
+
+
+def rewrite_row_cast_function_calls(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Rewrite Postgres attribute (dot) notation of a UDF applied to a ROW cast to a table type [(ROW(..)::tbl).<function>]
+    into the function-call form [function(ROW(..)::tbl)]. Names that are not UDFs are field accesses, which are
+    handled later by `simplify_row`.
+
+    Example:
+        `(ROW(1, 'a')::users).full_name` -> `full_name(ROW(1, 'a')::users)`
+    """
+    for dot in list(statement.find_all(exp.Dot)):
+        if not isinstance(dot.this, exp.Paren) or not isinstance(dot.expression, exp.Identifier):
+            continue
+
+        cast = dot.this.unnest()
+        row_type = cast.to.args.get("kind") if _is_row_cast(cast) else None
+        if (
+            isinstance(row_type, exp.Identifier)
+            and object_mapping.lookup_table_query(table=exp.table_(row_type.name), raise_on_missing=False)
+            and object_mapping.lookup_udf_query(table=exp.table_(dot.expression.name), raise_on_missing=False)
+        ):
+            dot.replace(exp.Anonymous(this=dot.expression.name, expressions=[cast.copy()]))
 
 
 def simplify_row(statement: exp.Expr, query: Query) -> None:
@@ -104,8 +133,6 @@ def _simplify_field_access(row_nodes: set[exp.Anonymous], statement: exp.Expr, q
             _simplify_star_of_uncast_row(dot, left)
         elif isinstance(left, exp.Case) and isinstance(right, exp.Identifier):
             _simplify_field_of_case_row(dot, left, right, query, row_nodes)
-        elif isinstance(left, exp.Column) and isinstance(right, exp.Identifier):
-            _simplify_column_field_access(dot, left, right)
 
 
 def _simplify_star_of_uncast_row(dot: exp.Dot, row_node: exp.Anonymous) -> None:
@@ -119,27 +146,6 @@ def _simplify_star_of_uncast_row(dot: exp.Dot, row_node: exp.Anonymous) -> None:
     """
     aliases = [f"f{i + 1}" for i in range(len(row_node.expressions))]
     _expand_to_select_list(dot, row_node.expressions, aliases)
-
-
-def _simplify_column_field_access(dot: exp.Dot, column: exp.Column, field: exp.Identifier) -> None:
-    """
-    Rewrite `(col).field` into a plain `col.field` Column expression.
-
-    In Postgres, `(u).a` is composite field access on a column alias; the parentheses
-    are syntactic and should be removed before qualification so that the optimizer
-    does not double-qualify the table name (e.g. `u.u.a`).
-
-    Examples:
-        `(u).a` -> `u.a`
-        `(sub.r).b` -> `sub.r.b` (handled by sqlglot as Dot)
-    """
-    table = column.args.get("table")
-    if table is not None:
-        # col already has a table qualifier: keep as Dot(column, field)
-        new_col = exp.Dot(this=column.copy(), expression=field.copy())
-    else:
-        new_col = exp.column(field.name, table=column.name)
-    dot.replace(new_col)
 
 
 def _resolve_field_index(cast_node: exp.Cast, field_name: str, query: Query) -> tuple[list[str], int] | None:
@@ -327,7 +333,8 @@ def _is_inside_unnest(node: exp.Expr) -> bool:
 
 def _lookup_type_fields(type_name: str, query: Query) -> list[str]:
     """
-    Return ordered field names for a composite type.
+    Return ordered field names for a composite type, which is either a `CREATE TYPE` or a table (every table is also a
+    composite type in Postgres).
 
     Examples:
         Given a type `my_type` defined as `CREATE TYPE my_type AS (x INT, y TEXT)`:
@@ -335,7 +342,9 @@ def _lookup_type_fields(type_name: str, query: Query) -> list[str]:
         `_lookup_type_fields("unknown_type", query)` -> `[]`
     """
     type_table = exp.Table(this=exp.to_identifier(type_name))
-    type_query = query.object_mapping.lookup_type_query(table=type_table, raise_on_missing=False)
+    type_query = query.object_mapping.lookup_type_query(
+        table=type_table, raise_on_missing=False
+    ) or query.object_mapping.lookup_table_query(table=type_table, raise_on_missing=False)
     if type_query is None:
         return []
     return [c.name for c in type_query.get_column_defs()]

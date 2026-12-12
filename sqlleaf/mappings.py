@@ -363,7 +363,6 @@ class ObjectMapping(MappingSchema):
         query = TableQuery(statement=create, dialect=self.dialect, object_mapping=self, statement_index=0)
         query.set_column_defs()
         self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
-        query.refresh_source_and_target_info()
         return query
 
     def _materialize_metadata_table(self, table: exp.Table) -> TableQuery | None:
@@ -387,7 +386,6 @@ class ObjectMapping(MappingSchema):
         )
         query.set_column_defs()
         self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
-        query.refresh_source_and_target_info()
         return query
 
     def column_names(

@@ -67,8 +67,13 @@ def test__update_from_values(holder):
         ["literal[10]", "column[v.new_age]", "column[fruit.processed.age]"],
         ["literal[20]", "column[v.new_age]", "column[fruit.processed.age]"],
     ]
-    assert "column[name=new_age type=INT properties=[kind=derived_table table=v] position=[statement=0]]" in h.nodes_full
-    assert "column[name=new_name type=VARCHAR properties=[kind=derived_table table=v] position=[statement=0]]" in h.nodes_full
+    assert (
+        "column[name=new_age type=INT properties=[kind=derived_table table=v] position=[statement=0]]" in h.nodes_full
+    )
+    assert (
+        "column[name=new_name type=VARCHAR properties=[kind=derived_table table=v] position=[statement=0]]"
+        in h.nodes_full
+    )
     assert len(h.nodes_full) == 8
     assert len(h.edges) == 6
 
@@ -451,4 +456,21 @@ def test__update_single_column_tuple(holder):
     assert h.nodes_full == [
         'literal[name="foo" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0]]',
         "column[name=name type=VARCHAR properties=[kind=table table=raw schema=fruit]]",
+    ]
+
+
+def test__update_multiple_columns_from_star_subquery(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+    UPDATE target SET (first_name, last_name) = (SELECT u.* FROM users u);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[public.target.last_name]"],
     ]

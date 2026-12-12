@@ -221,7 +221,13 @@ class BaseGenerator:
     ) -> t.Iterator[EdgeToCreate]:
         """
         SELECT ARRAY[1,2,3]
+        SELECT ARRAY[u.first_name, u.last_name] FROM users u
         """
+        if any(e.find(exp.Column) for e in expr.expressions):
+            # An array of columns is a function of its elements
+            yield from self.process_function(expr, gen_ctx, pos_ctx)
+            return
+
         values = [str(e) for e in expr.expressions]
         values = "{" + ",".join(values) + "}"
         parent = self.create_node(LiteralNode(name=values).with_context(gen_ctx).with_positions(pos_ctx))

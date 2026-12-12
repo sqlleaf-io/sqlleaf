@@ -750,3 +750,25 @@ def test__cte_chained_many_to_one(holder):
     ]
     assert len(h.nodes) == 9
     assert len(h.edges) == 8
+
+
+def test__cte_shadows_base_table_in_natural_join(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE target (first_name text, last_name text);
+
+    INSERT INTO target (first_name)
+    WITH users AS (SELECT first_name FROM users)
+    SELECT * FROM users u NATURAL JOIN users t;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    # The CTE takes precedence, so the natural join is over its single column only
+    assert h.queries_transformed[-1].statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name) WITH users AS (SELECT users.first_name AS first_name FROM public.users AS users) "
+        "SELECT COALESCE(u.first_name, t.first_name) AS first_name FROM users AS u JOIN users AS t ON t.first_name = u.first_name"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[users.first_name]", "function[COALESCE]", "column[public.target.first_name]"],
+        ["column[public.users.first_name]", "column[users.first_name]", "function[COALESCE]", "column[public.target.first_name]"],
+    ]

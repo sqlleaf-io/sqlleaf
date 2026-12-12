@@ -13,6 +13,7 @@ from sqlleaf.processors.transformer import expander
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
     normalize_values,
+    rewrite_dot_function_scalars,
     rewrite_functional_notation_columns,
     rewrite_values_statement,
     simplify_operators,
@@ -90,6 +91,7 @@ class BaseQueryTransformer:
             where_expr.pop()
 
         simplify_row(statement, self.query)
+        rewrite_dot_function_scalars(statement, self.query.dialect, self.query.object_mapping)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 
         if isinstance(statement, exp.Insert):
@@ -112,6 +114,8 @@ class BaseQueryTransformer:
         self._add_aliases_to_udfs(statement)
         expander.qualify_function_columns(statement, self.query.dialect)
         expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
+        expander.expand_star_of_subquery_row(statement, self.query.dialect)
+        rewrite_dot_function_scalars(statement, self.query.dialect, self.query.object_mapping)
         rewrite_functional_notation_columns(statement, self.query.dialect)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
@@ -699,10 +703,7 @@ class BaseQueryTransformer:
 
     def _convert_update_to_insert(self, statement: exp.Update) -> exp.Insert:
         """
-        Taken from extract_select_from_update() at datahub/metadata-ingestion/src/datahub/sql_parsing/sqlglotlineage.py
-
-        This transforms an UPDATE statement into an INSERT statement so that it can be processed by the lineage functions.
-        Subclasses (UpdateTransformer) may override this with a more specific implementation.
+        Transforms an UPDATE statement into an INSERT statement so that it can be processed by the Generator.
         """
         query = self.query
         _UPDATE_FROM_TABLE_ARGS_TO_MOVE = {"joins", "laterals", "pivot"}
@@ -726,6 +727,7 @@ class BaseQueryTransformer:
                     # UPDATE x SET (a) = (SELECT a FROM ...)
                     column_names = [expr.left.this]
                     subquery = expr.right.this  # the inner SELECT
+                    expander.expand_set_subquery_stars(self.query, subquery)
                     column_values = []
                     for col_expr in subquery.expressions:
                         column_values.append(col_expr.unalias())
@@ -734,6 +736,7 @@ class BaseQueryTransformer:
                     # UPDATE x SET (a,b) = (SELECT a, b FROM ...)
                     column_names = expr.left.expressions
                     subquery = expr.right.this  # the inner SELECT
+                    expander.expand_set_subquery_stars(self.query, subquery)
                     column_values = []
                     for col_expr in subquery.expressions:
                         column_values.append(col_expr.unalias())

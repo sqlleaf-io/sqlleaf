@@ -40,6 +40,14 @@ class ViewQuery(Query):
 
         self.property: str = util.find_property(statement, self.target_info.expression, dialect)
 
+    @property
+    def is_materialized(self) -> bool:
+        """
+        Whether the view is a materialized view. In Postgres, these have system columns (e.g. ctid) like tables do.
+        """
+        # TODO: move this into a view properties dataclass
+        return bool(self.statement.args.get("properties") and self.statement.args["properties"].find(exp.MaterializedProperty))
+
     def is_automatically_updatable_view(self) -> bool:
         """
         A view is automatically updatable if it selects from exactly one table (or another updatable view),
