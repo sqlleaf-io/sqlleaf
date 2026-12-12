@@ -131,6 +131,10 @@ def _build_parameter_maps(
             arg_expr = param.default
 
         if arg_expr:
+            # Unwrap a parenthesised row argument, e.g. full_name((u.*)) -> full_name(u.*)
+            if isinstance(arg_expr, exp.Paren) and isinstance(arg_expr.unnest(), exp.Column):
+                arg_expr = arg_expr.unnest()
+
             # Normalize people.* to people
             if isinstance(arg_expr, exp.Column) and arg_expr.this.name == "*":
                 arg_expr = exp.column(arg_expr.table)

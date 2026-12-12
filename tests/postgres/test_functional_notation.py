@@ -943,7 +943,7 @@ def test__fn_star_on_function_composite_return(holder):
     h = holder(sql=sql, dialect=DIALECT)
     assert (
         h.holders[3].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO public.target (first_name, last_name) SELECT (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1).first_name AS first_name, (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1).last_name AS last_name FROM public.users AS u"
+        == "INSERT INTO public.target (first_name, last_name) SELECT (SELECT m.first_name AS first_name FROM public.users AS m LIMIT 1) AS first_name, (SELECT m.last_name AS last_name FROM public.users AS m LIMIT 1) AS last_name FROM public.users AS u"
     )
     assert h.paths == [
         ["column[public.users.first_name]", "column[public.target.first_name]"],

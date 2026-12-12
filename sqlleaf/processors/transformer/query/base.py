@@ -115,6 +115,7 @@ class BaseQueryTransformer:
         expander.qualify_function_columns(statement, self.query.dialect)
         expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         expander.expand_star_of_subquery_row(statement, self.query.dialect)
+        expander.narrow_subquery_field_access(statement, self.query.dialect)
         rewrite_dot_function_scalars(statement, self.query.dialect, self.query.object_mapping)
         rewrite_functional_notation_columns(statement, self.query.dialect)
         self._add_aliases_to_pseudocolumns(statement)

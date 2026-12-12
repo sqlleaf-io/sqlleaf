@@ -455,6 +455,32 @@ def expand_star_of_subquery_row(statement: exp.Expr, dialect: str) -> None:
         container.set("expressions", selects[:index] + expanded + selects[index + 1 :])
 
 
+def narrow_subquery_field_access(statement: exp.Expr, dialect: str) -> None:
+    """
+    Rewrite a field access of a multi-column subquery [(<subquery>).<field>] into a subquery that selects only that field.
+    Postgres rejects a scalar subquery that returns more than one column.
+
+    Example:
+        `SELECT (SELECT a, b FROM t LIMIT 1).a` -> `SELECT (SELECT a FROM t LIMIT 1)`
+    """
+    for dot in list(statement.find_all(exp.Dot)):
+        subquery = dot.this.unnest()
+        if not isinstance(subquery, exp.Subquery) or not isinstance(dot.expression, exp.Identifier):
+            continue
+
+        base = subquery.unnest()
+        if not isinstance(base, exp.Select) or len(base.selects) < 2:
+            continue
+
+        selected = next((select for select in base.selects if select.alias_or_name == dot.expression.name), None)
+        if selected is None:
+            continue
+
+        narrowed = subquery.copy()
+        narrowed.unnest().set("expressions", [selected.copy()])
+        dot.replace(narrowed)
+
+
 def expand_whole_row_references(
     statement: exp.Expr, tables: dict[str, exp.Table], cte_names: set[str], object_mapping: mappings.ObjectMapping
 ) -> None:

@@ -176,3 +176,70 @@ def test__udf_values(holder):
     assert h.paths == [['literal["Hello"]', "column[public.target.name]"]]
     assert len(h.nodes) == 2
     assert len(h.edges) == 1
+
+
+def test__udf_composite_return_star(holder):
+    sql = """
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text, last_name text);
+
+    CREATE FUNCTION get_user() RETURNS users AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+
+    INSERT INTO public.target (first_name, last_name) SELECT (get_user()).* FROM public.users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    insert_query = h.holders[3]
+    insert_after = [
+        "INSERT INTO public.target (first_name, last_name) SELECT (SELECT m.first_name AS first_name FROM public.users AS m LIMIT 1) AS first_name, (SELECT m.last_name AS last_name FROM public.users AS m LIMIT 1) AS last_name FROM public.users AS u"
+    ]
+    assert to_sql([insert_query.transformed.statement]) == insert_after
+
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__udf_composite_return_field(holder):
+    sql = """
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text);
+
+    CREATE FUNCTION get_user() RETURNS users AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+
+    INSERT INTO public.target (first_name) SELECT (get_user()).first_name FROM public.users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    insert_query = h.holders[3]
+    insert_after = [
+        "INSERT INTO public.target (first_name) SELECT (SELECT m.first_name AS first_name FROM public.users AS m LIMIT 1) AS first_name FROM public.users AS u"
+    ]
+    assert to_sql([insert_query.transformed.statement]) == insert_after
+
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+    ]
+
+
+def test__udf_returns_table_star(holder):
+    sql = """
+    CREATE TABLE target(first_name text, last_name text);
+
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$ SELECT 'a'::text, 'b'::text $$ LANGUAGE SQL;
+
+    INSERT INTO public.target (first_name, last_name) SELECT (get_pairs()).*;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    insert_query = h.holders[2]
+    insert_after = [
+        "INSERT INTO public.target (first_name, last_name) SELECT (SELECT CAST('a' AS TEXT) AS a) AS first_name, (SELECT CAST('b' AS TEXT) AS b) AS last_name"
+    ]
+    assert to_sql([insert_query.transformed.statement]) == insert_after
+
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "column[public.target.first_name]"],
+        ['literal["b"]', "function[CAST]", "column[public.target.last_name]"],
+    ]

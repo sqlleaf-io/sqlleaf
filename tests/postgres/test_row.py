@@ -267,6 +267,31 @@ def test__row_access_wildcard_expansion(holder):
     ]
 
 
+def test__row_udf_parenthesised_argument(holder):
+    for row_arg in ("u.*", "u"):
+        sql = f"""
+    CREATE TABLE users(first_name text, last_name text);
+
+    CREATE FUNCTION full_name(users) RETURNS text AS $$
+        SELECT $1.first_name || ' ' || $1.last_name;
+    $$ LANGUAGE SQL;
+
+    CREATE TABLE target(full_name text);
+
+    INSERT INTO public.target (full_name) SELECT full_name(({row_arg})) FROM public.users u;
+    """
+        h = holder(sql=sql, dialect=DIALECT)
+        assert (
+            h.holders[3].transformed.statement.sql(dialect=DIALECT)
+            == "INSERT INTO public.target (full_name) SELECT (SELECT u.first_name || ' ' || u.last_name AS _col_0) AS full_name FROM public.users AS u"
+        )
+        assert h.paths == [
+            ["column[public.users.first_name]", "function[DPIPE]", "function[DPIPE]", "column[public.target.full_name]"],
+            ['literal[" "]', "function[DPIPE]", "function[DPIPE]", "column[public.target.full_name]"],
+            ["column[public.users.last_name]", "function[DPIPE]", "column[public.target.full_name]"],
+        ]
+
+
 def test__row_access_case_when(holder):
     sql = f"""
     {COMMON_SQL}
