@@ -4,6 +4,7 @@ import logging
 import typing as t
 
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope
 
 from sqlleaf import exception, util
 from sqlleaf.models.context import GeneratorContext, PositionContext
@@ -11,8 +12,10 @@ from sqlleaf.models.node import (
     ColumnNode,
     SequenceNode,
     SeriesNode,
+    StarNode,
 )
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
+from sqlleaf.processors.transformer.expressions.whole_row import is_null_extended, is_whole_row_argument
 from sqlleaf.typing import SourceInfo, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -167,6 +170,11 @@ class PostgresGenerator(BaseGenerator):
         """
         COPY x FROM/TO y
         """
+        if isinstance(gen_ctx.scope, Scope) and is_whole_row_argument(expr) and is_null_extended(expr.table, gen_ctx.scope):
+            if node := self.create_node(StarNode(source=expr.table).with_context(gen_ctx).with_positions(pos_ctx)):
+                yield EdgeToCreate(node, gen_ctx.child_node)
+            return
+
         # TODO: create a new Node called column[kind=table subkind=function] for table functions
         #  (JSON_EACH_TEXT, UNNEST, UDFs that return sets)
         source_info: SourceInfo = gen_ctx.query.source_info

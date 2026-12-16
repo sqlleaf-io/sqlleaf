@@ -95,6 +95,13 @@ class ColumnNode(NodeAttributes):
         Change the column's source table to be its fully qualified name, not its alias,
         so that the ColumnNode is provided complete information.
         """
+        if isinstance(self.expr, exp.TableColumn):
+            if isinstance(source, exp.Table):
+                self.catalog, self.schema, self.table = source.catalog, source.db, source.name
+                if dialect == "postgres":
+                    self.name = "*"
+            return
+
         column = t.cast(exp.Column, self.expr)
         _c = column.copy()
 

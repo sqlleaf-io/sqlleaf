@@ -24,6 +24,7 @@ from sqlleaf.processors.transformer.expressions.functional_notation import (
     rewrite_whole_row_field_access,
 )
 from sqlleaf.processors.transformer.expressions.row import expand_whole_item_stars
+from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments
 from sqlleaf.typing import E, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -85,6 +86,7 @@ class BaseQueryTransformer:
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
         rewrite_functional_notation_columns(statement, self.query.object_mapping)
+        rewrite_whole_row_arguments(statement, self.query.object_mapping)
         expander.expand_output_star(self.query, statement)
 
         # Remove any FILTER clauses (not used for lineage)
