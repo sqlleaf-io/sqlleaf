@@ -19,6 +19,10 @@ from sqlleaf.processors.transformer.expressions import (
     simplify_row,
     unnest_values_inside_select,
 )
+from sqlleaf.processors.transformer.expressions.functional_notation import (
+    parenthesize_function_stars,
+    rewrite_whole_row_field_access,
+)
 from sqlleaf.typing import E, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -79,6 +83,7 @@ class BaseQueryTransformer:
         self._convert_match_recognize_to_subquery(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
+        rewrite_functional_notation_columns(statement, self.query.object_mapping)
         expander.expand_output_star(self.query, statement)
 
         # Remove any FILTER clauses (not used for lineage)
@@ -103,6 +108,8 @@ class BaseQueryTransformer:
         Run a set of transformations over every statement
         AFTER the type-specific transformations.
         """
+        if self.query.dialect == "postgres":
+            rewrite_whole_row_field_access(statement)
         statement = annotate_types(statement, dialect=self.query.dialect, schema=self.query.object_mapping, overwrite_types=False)
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
@@ -112,10 +119,11 @@ class BaseQueryTransformer:
         self._add_aliases_to_udfs(statement)
         expander.qualify_function_columns(statement, self.query.dialect)
         expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
-        rewrite_functional_notation_columns(statement, self.query.dialect)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
+        if self.query.dialect == "postgres":
+            parenthesize_function_stars(statement)
         # statement = self._add_missing_table_alias_columns(statement)
 
         if statement.find(exp.Values):
