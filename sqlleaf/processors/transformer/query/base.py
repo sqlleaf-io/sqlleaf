@@ -23,6 +23,7 @@ from sqlleaf.processors.transformer.expressions.functional_notation import (
     parenthesize_function_stars,
     rewrite_whole_row_field_access,
 )
+from sqlleaf.processors.transformer.expressions.row import expand_whole_item_stars
 from sqlleaf.typing import E, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -95,6 +96,8 @@ class BaseQueryTransformer:
             where_expr.pop()
 
         simplify_row(statement, self.query)
+        if expand_whole_item_stars(statement, self.query.object_mapping):
+            simplify_row(statement, self.query)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 
         if isinstance(statement, exp.Insert):
@@ -117,7 +120,7 @@ class BaseQueryTransformer:
         expander.qualify_sequence_names(statement, self.query.object_mapping)
         expander.qualify_next_value_for_sequences(statement, self.query.object_mapping)
         self._add_aliases_to_udfs(statement)
-        expander.qualify_function_columns(statement, self.query.dialect)
+        expander.qualify_function_columns(statement, self.query.object_mapping)
         expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
@@ -498,7 +501,7 @@ class BaseQueryTransformer:
         statement = merge_derived_tables(statement)
 
         # Add surrounding parens to some expressions (optimize() removes them)
-        add_parens_for_composite_field_access(statement)
+        add_parens_for_composite_field_access(statement, self.query.dialect)
 
         return statement
 
