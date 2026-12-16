@@ -64,6 +64,24 @@ def test__array_subscript_integer(holder):
     ]
 
 
+def test__array_constructor_element_paths(holder):
+    sql = """
+    CREATE TABLE items (a integer, b integer);
+    CREATE TABLE dest (result integer[]);
+
+    INSERT INTO dest (result)
+    SELECT ARRAY[1, p.a + 2] AS result
+    FROM items p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["literal[1]", "array[]", "column[public.dest.result]"],
+        ["column[public.items.a]", "function[ADD]", "array[]", "column[public.dest.result]"],
+        ["literal[2]", "function[ADD]", "array[]", "column[public.dest.result]"],
+    ]
+
+
 def test__array_subscript_function_result(holder):
     sql = """
     CREATE TABLE source (a integer);
@@ -82,4 +100,42 @@ def test__array_subscript_function_result(holder):
         "function[name=ARRAY_FUNCTION type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "column[name=a type=INT properties=[kind=table table=source schema=public]]",
         "column[name=first type=INT properties=[kind=table table=target schema=public]]",
+    ]
+
+
+def test__array_subquery_table_column(holder):
+    sql = """
+    CREATE TABLE items (a integer);
+    CREATE TABLE dest (result integer[]);
+
+    INSERT INTO dest (result)
+    SELECT ARRAY(SELECT a FROM items) AS result;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+    assert h.paths == [["column[public.items.a]", "array[]", "column[public.dest.result]"]]
+    assert h.nodes_full == [
+        "array[type=ARRAY<INT> position=[query_depth=0 query_width=0 statement=2 select=0]]",
+        "column[name=result type=ARRAY<INT> properties=[kind=table table=dest schema=public]]",
+        "column[name=a type=INT properties=[kind=table table=items schema=public]]",
+    ]
+
+
+def test__array_nested_constructors(holder):
+    sql = """
+    CREATE TABLE dest (first integer[], second integer[][]);
+
+    INSERT INTO dest (first, second)
+    SELECT array[], array[array[]];
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+    assert h.paths == [
+        ["array[]", "column[public.dest.first]"],
+        ["array[]", "array[]", "column[public.dest.second]"],
+    ]
+    assert h.nodes_full == [
+        "array[type=ARRAY<NULL> position=[query_depth=0 query_width=0 statement=1 select=0]]",
+        "array[type=ARRAY<ARRAY<NULL>> position=[query_depth=0 query_width=0 statement=1 select=1]]",
+        "array[type=ARRAY<NULL> position=[query_depth=0 query_width=0 statement=1 select=1 func_depth=0 func_arg=0]]",
+        "column[name=first type=ARRAY<INT> properties=[kind=table table=dest schema=public]]",
+        "column[name=second type=ARRAY<ARRAY<INT>> properties=[kind=table table=dest schema=public]]",
     ]

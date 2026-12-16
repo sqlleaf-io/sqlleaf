@@ -469,7 +469,7 @@ def add_nodes_with_edge_to_graph(
             type=edge_type,
             subtype=edge_subtype
         )
-        if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES):
+        if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES, NodeKind.ARRAY):
             edge_attrs.arg_index = arg_index
 
         graph.add_edge(p_full_name, c_full_name, attrs=edge_attrs)

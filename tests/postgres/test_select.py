@@ -396,15 +396,15 @@ def test__select_assorted(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert (
-        "literal[name={1,2,3} type=ARRAY<INT> position=[query_depth=0 query_width=0 statement=1 select=0]]"
+        "array[type=ARRAY<INT> position=[query_depth=0 query_width=0 statement=1 select=0]]"
         in h.nodes_full
     )
     assert (
         'interval[name="-10.75 MINUTE" type=INTERVAL position=[query_depth=0 query_width=0 statement=1 select=1]]'  # noqa: E501
         in h.nodes_full
     )
-    assert len(h.nodes) == 5
-    assert len(h.edges) == 3
+    assert len(h.nodes) == 8
+    assert len(h.edges) == 6
 
 
 def test__select_rows_from(holder):
@@ -421,7 +421,10 @@ def test__select_rows_from(holder):
     """
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
     assert h.nodes_full == [
+        "array[type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
         'literal[name="[{"a":40,"b":"foo"}]" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="x" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0:0 func_arg=0]]',
+        'literal[name="y" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0:0 func_arg=1]]',
         "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=0 select=3 func_depth=0 func_arg=0]]",
         "literal[name=3 type=INT position=[query_depth=0 query_width=0 statement=0 select=3 func_depth=0 func_arg=1]]",
         "function[name=GENERATE_SERIES type=UNKNOWN position=[query_depth=0 query_width=0 statement=0 select=3]]",
@@ -429,7 +432,6 @@ def test__select_rows_from(holder):
         "column[name=a type=INT properties=[kind=derived_table] position=[statement=0]]",
         "column[name=b type=TEXT properties=[kind=derived_table] position=[statement=0]]",
         "function[name=JSON_TO_RECORDSET type=UNKNOWN position=[query_depth=0 query_width=0 statement=0 select=0]]",
-        "literal[name={'x','y'} type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=0 select=0 func_depth=0 func_arg=0]]",
         "column[name=age type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
         "column[name=amount type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
         "column[name=kind type=UNKNOWN properties=[kind=derived_table table=x] position=[statement=0]]",
@@ -441,7 +443,8 @@ def test__select_rows_from(holder):
     ]
     # TODO: bug in duplicate paths for JSON_TO_RECORDSET?
     assert h.paths == [
-        ["literal[{'x','y'}]", "function[UNNEST]", "column[x.name]", "column[fruit.processed.name]"],
+        ['literal["x"]', "array[]", "function[UNNEST]", "column[x.name]", "column[fruit.processed.name]"],
+        ['literal["y"]', "array[]", "function[UNNEST]", "column[x.name]", "column[fruit.processed.name]"],
         [
             'literal["[{"a":40,"b":"foo"}]"]',
             "function[JSON_TO_RECORDSET]",
@@ -473,8 +476,8 @@ def test__select_rows_from(holder):
         ["literal[1]", "function[GENERATE_SERIES]", "column[x.amount]", "column[fruit.processed.amount]"],
         ["literal[3]", "function[GENERATE_SERIES]", "column[x.amount]", "column[fruit.processed.amount]"],
     ]
-    assert len(h.nodes) == 17
-    assert len(h.edges) == 15
+    assert len(h.nodes) == 19
+    assert len(h.edges) == 17
 
 
 def test__select_lateral(holder):

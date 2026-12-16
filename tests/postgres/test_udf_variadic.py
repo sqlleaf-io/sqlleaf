@@ -54,23 +54,61 @@ def test__udf_variadic_parameter(holder):
 
     assert sorted(h.paths) == [
         ['literal[" and "]', "function[STRING_AGG]", "function[DPIPE]", "column[public.target.name1]"],
+        [
+            'literal["Alice"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Alice"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Bob"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Bob"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Charlie"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Charlie"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
         ['literal["Hi "]', "function[DPIPE]", "column[public.target.name1]"],
-        [
-            "literal[{'Alice','Bob','Charlie'}]",
-            "function[UNNEST]",
-            "column[unpacked_name.unpacked_name]",
-            "function[STRING_AGG]",
-            "function[DPIPE]",
-            "column[public.target.name1]",
-        ],
-        [
-            "literal[{'Alice','Bob','Charlie'}]",
-            "function[UNNEST]",
-            "column[unpacked_name.unpacked_name]",
-            "function[STRING_AGG]",
-            "function[DPIPE]",
-            "column[public.target.name1]",
-        ],
     ]
 
 
@@ -113,18 +151,19 @@ def test__udf_mleast_variadic_parameter_cte(holder):
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
     assert h.paths == [
-        [
-            "literal[{10,-1,5,4.4}]",
-            "function[CAST]",
-            "column[data_source.my_array]",
-            "function[MIN]",
-            "column[public.target.age]",
-        ]
+        ["literal[10]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
+        ["literal[-1]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
+        ["literal[5]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
+        ["literal[4.4]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
     ]
     assert h.nodes_full == [
+        "array[type=ARRAY<DOUBLE> position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0 func_arg=0]]",
+        "literal[name=-1 type=INT position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0:0 func_arg=1]]",
+        "literal[name=10 type=INT position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0:0 func_arg=0]]",
+        "literal[name=4.4 type=DOUBLE position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0:0 func_arg=3]]",
+        "literal[name=5 type=INT position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0:0 func_arg=2]]",
         "function[name=CAST type=ARRAY<DECIMAL> position=[query_depth=1 query_width=1 statement=2 select=0]]",
         "function[name=MIN type=DECIMAL position=[query_depth=1 query_width=0 statement=2 select=0]]",
-        "literal[name={10,-1,5,4.4} type=ARRAY<DOUBLE> position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0 func_arg=0]]",
         "column[name=my_array type=ARRAY<DECIMAL> properties=[kind=cte table=data_source] position=[statement=2]]",
         "column[name=age type=INT properties=[kind=table table=target schema=public]]",
     ]
@@ -146,7 +185,7 @@ def test__udf_mleast_variadic_parameter_empty(holder):
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
-    assert h.paths == [["literal[{}]", "function[CAST]", "function[MIN]", "column[public.target.age]"]]
+    assert h.paths == [["array[]", "function[CAST]", "function[MIN]", "column[public.target.age]"]]
 
 
 def test__udf_mleast_variadic_parameter_array(holder):
@@ -166,7 +205,12 @@ def test__udf_mleast_variadic_parameter_array(holder):
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
-    assert h.paths == [["literal[{10,-1,5,4.4}]", "function[MIN]", "column[public.target.age]"]]
+    assert h.paths == [
+        ["literal[10]", "array[]", "function[MIN]", "column[public.target.age]"],
+        ["literal[-1]", "array[]", "function[MIN]", "column[public.target.age]"],
+        ["literal[5]", "array[]", "function[MIN]", "column[public.target.age]"],
+        ["literal[4.4]", "array[]", "function[MIN]", "column[public.target.age]"],
+    ]
 
 
 def test__udf_mleast_variadic_parameter_args(holder):
@@ -198,4 +242,9 @@ def test__udf_mleast_variadic_parameter_args(holder):
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
-    assert h.paths == [["literal[{10,-1,5,4.4}]", "function[MIN]", "column[public.target.age]"]]
+    assert h.paths == [
+        ["literal[10]", "array[]", "function[MIN]", "column[public.target.age]"],
+        ["literal[-1]", "array[]", "function[MIN]", "column[public.target.age]"],
+        ["literal[5]", "array[]", "function[MIN]", "column[public.target.age]"],
+        ["literal[4.4]", "array[]", "function[MIN]", "column[public.target.age]"],
+    ]

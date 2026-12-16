@@ -13,6 +13,7 @@ from sqlleaf import exception, util
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import (
+    ArrayNode,
     ColumnNode,
     DynamoDbNode,
     FileColumnNode,
@@ -136,7 +137,7 @@ class BaseGenerator:
             # creation of B; thus we set A is the previous node and C as the next, resulting in the path [A -> C].
             parent = gen_ctx.child_node
 
-        if parent.kind in ["function", "udf", "series"]:
+        if parent.kind in ["function", "udf", "series", "array"]:
             pos_ctx = pos_ctx.replace(function_depth=[*pos_ctx.function_depth, pos_ctx.function_arg_index])
 
         # Arguments are indexed relative to their parent, so reset rather than inherit the parent's own position
@@ -220,12 +221,47 @@ class BaseGenerator:
         self, expr: exp.Array, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
         """
-        SELECT ARRAY[1,2,3]
+        SELECT ARRAY[1, p.a + 2] AS result
+        SELECT ARRAY(SELECT p.a FROM items p) AS result
         """
-        values = [str(e) for e in expr.expressions]
-        values = "{" + ",".join(values) + "}"
-        parent = self.create_node(LiteralNode(name=values).with_context(gen_ctx).with_positions(pos_ctx))
+        array_ctx = gen_ctx
+        if gen_ctx.data_type.is_type(exp.DType.UNKNOWN):
+            element_type = self.get_array_element_type(expr)
+            if element_type:
+                array_ctx = gen_ctx.replace(new_data_type=exp.DataType(this=exp.DataType.Type.ARRAY, expressions=[element_type], nested=True))
+
+        parent = self.create_node(ArrayNode().with_context(array_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
+
+        if len(expr.expressions) == 1 and isinstance(expr.expressions[0], exp.Select):
+            # ARRAY(SELECT ...) collects every returned row, so walk the projection inside the inner query's scope
+            query = expr.expressions[0]
+            scope = t.cast(Scope, gen_ctx.scope)
+            subquery_scope = [s for s in scope.subquery_scopes if s.expression == query][0]
+            height, width = gen_ctx.scope_positions.get_position_for_expr(query)
+            child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
+            yield from self.do_grandparents(
+                [query.selects[0]], parent, gen_ctx.replace(scope=subquery_scope), child_ctx
+            )
+            return
+
+        yield from self.do_grandparents(expr.expressions, parent, gen_ctx, pos_ctx)
+
+    @staticmethod
+    def get_array_element_type(expr: exp.Array) -> exp.DataType | None:
+        """
+        Return the first known element type of an array constructor, e.g. ARRAY(SELECT a FROM items) -> INT
+        """
+        if len(expr.expressions) == 1 and isinstance(expr.expressions[0], exp.Select):
+            elements = expr.expressions[0].selects
+        else:
+            elements = expr.expressions
+
+        for element in elements:
+            element_type = element.unalias().type
+            if element_type and not element_type.is_type(exp.DType.UNKNOWN):
+                return element_type
+        return None
 
     @process.register
     def process_window(

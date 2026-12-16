@@ -69,6 +69,24 @@ def is_whole_row_argument(column: exp.Column) -> bool:
     return False
 
 
+def is_array_element_star(column: exp.Column) -> bool:
+    """Check whether a qualified star is one whole-row element of an `ARRAY[...]` constructor.
+
+    PostgreSQL keeps `p.*` inside `ARRAY[...]` as a single element, so it must stay one node.
+    Unlike a `SELECT` list, where `p.*` expands to one output per column, here it is the whole row of `p`
+    as one composite value; a bare `*` has no such value meaning.
+
+    Example:
+        `ARRAY[p.*]` matches; `ARRAY[s.p.*]` and `ARRAY[*]` do not.
+    """
+    return (
+        isinstance(column.this, exp.Star)
+        and bool(column.table)
+        and not (column.db or column.catalog)
+        and isinstance(column.parent, exp.Array)
+    )
+
+
 def is_null_extended(alias: str, scope: Scope) -> bool:
     """Check whether the visible source can be null-extended by an outer join.
 
