@@ -15,7 +15,11 @@ from sqlleaf.models.node import (
     StarNode,
 )
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
-from sqlleaf.processors.transformer.expressions.whole_row import is_null_extended, is_whole_row_argument
+from sqlleaf.processors.transformer.expressions.whole_row import (
+    is_array_element_star,
+    is_null_extended,
+    is_whole_row_argument,
+)
 from sqlleaf.typing import SourceInfo, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -170,7 +174,8 @@ class PostgresGenerator(BaseGenerator):
         """
         COPY x FROM/TO y
         """
-        if isinstance(gen_ctx.scope, Scope) and is_whole_row_argument(expr) and is_null_extended(expr.table, gen_ctx.scope):
+        is_whole_row = is_whole_row_argument(expr) or is_array_element_star(expr)
+        if isinstance(gen_ctx.scope, Scope) and is_whole_row and is_null_extended(expr.table, gen_ctx.scope):
             if node := self.create_node(StarNode(source=expr.table).with_context(gen_ctx).with_positions(pos_ctx)):
                 yield EdgeToCreate(node, gen_ctx.child_node)
             return

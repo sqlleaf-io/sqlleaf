@@ -482,11 +482,25 @@ def test__series_node_kind(holder):
 
     assert structure == [
         {
-            "source": "literal[{1,2}]",
+            "source": "array[]",
             "target": "function[UNNEST]",
             "type": "direct",
             "subtype": "transform",
             "arg_index": 0,
+        },
+        {
+            "source": "literal[1]",
+            "target": "array[]",
+            "type": "direct",
+            "subtype": "unknown",
+            "arg_index": 0,
+        },
+        {
+            "source": "literal[2]",
+            "target": "array[]",
+            "type": "direct",
+            "subtype": "unknown",
+            "arg_index": 1,
         },
         {
             "source": "column[x.n]",

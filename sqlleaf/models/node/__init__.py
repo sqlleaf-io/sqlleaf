@@ -2,6 +2,7 @@ from enum import StrEnum, auto
 
 
 class NodeKind(StrEnum):
+    ARRAY = auto()
     COLUMN = auto()
     DYNAMODB = auto()
     FUNCTION = auto()
@@ -29,6 +30,7 @@ from sqlleaf.models.node.base_node import GraphAttributes as GraphAttributes
 from sqlleaf.models.node.base_node import NodeAttributes as NodeAttributes
 
 # Node classes
+from sqlleaf.models.node.array_node import ArrayNode as ArrayNode
 from sqlleaf.models.node.column_node import ColumnNode as ColumnNode
 from sqlleaf.models.node.column_node import FileColumnNode as FileColumnNode
 from sqlleaf.models.node.column_node import StageColumnNode as StageColumnNode

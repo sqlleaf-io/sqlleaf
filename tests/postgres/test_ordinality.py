@@ -18,16 +18,17 @@ def test__ordinality_counter_source(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
+        "array[type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "series[position[query_depth=0 query_width=0 statement=1 select=1]]",
+        'literal[name="a" type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0:0 func_arg=0]]',
         "function[name=UNNEST type=VARCHAR position=[query_depth=0 query_width=0 statement=1 select=0]]",
-        "literal[name={'a'} type=ARRAY<VARCHAR> position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
         "column[name=age type=BIGINT properties=[kind=udtf table=src]]",
         "column[name=name type=VARCHAR properties=[kind=udtf table=src]]",
         "column[name=age type=INT properties=[kind=table table=target schema=public]]",
         "column[name=name type=TEXT properties=[kind=table table=target schema=public]]",
     ]
     assert h.paths == [
-        ["literal[{'a'}]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
+        ['literal["a"]', "array[]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
         ["series[]", "column[src.age]", "column[public.target.age]"],
     ]
 
@@ -46,24 +47,26 @@ def test__ordinality_counter_unique_per_query(holder):
 
     # TODO: table alias columns should have positions to make them unique
     assert h.nodes == [
+        "array[]",
         "series[]",
+        "array[]",
         "series[]",
+        'literal["a"]',
+        'literal["b"]',
         "function[UNNEST]",
         "function[UNNEST]",
-        "literal[{'a'}]",
-        "literal[{'b'}]",
         "column[src.age]",
         "column[src.name]",
         "column[public.target.age]",
         "column[public.target.name]",
     ]
     assert h.paths == [
-        ["literal[{'a'}]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
-        ["literal[{'a'}]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
+        ['literal["a"]', "array[]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
+        ['literal["a"]', "array[]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
         ["series[]", "column[src.age]", "column[public.target.age]"],
         ["series[]", "column[src.age]", "column[public.target.age]"],
-        ["literal[{'b'}]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
-        ["literal[{'b'}]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
+        ['literal["b"]', "array[]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
+        ['literal["b"]', "array[]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
         ["series[]", "column[src.age]", "column[public.target.age]"],
         ["series[]", "column[src.age]", "column[public.target.age]"],
     ]
@@ -107,15 +110,16 @@ def test__ordinality_non_ordinal_column_has_no_counter(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes == [
+        "array[]",
         "series[]",
+        'literal["a"]',
         "function[UNNEST]",
-        "literal[{'a'}]",
         "column[src.age]",
         "column[src.name]",
         "column[public.target.age]",
         "column[public.target.name]",
     ]
     assert h.paths == [
-        ["literal[{'a'}]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
+        ['literal["a"]', "array[]", "function[UNNEST]", "column[src.name]", "column[public.target.name]"],
         ["series[]", "column[src.age]", "column[public.target.age]"],
     ]

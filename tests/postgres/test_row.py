@@ -256,7 +256,8 @@ def test__row_whole_item_star_from_unnest(holder):
         "FROM UNNEST(ARRAY[1, 2]) WITH ORDINALITY AS f(f, ordinality)"
     )
     assert h.paths == [
-        ["literal[{1,2}]", "function[UNNEST]", "column[f.f]", "function[ROW]", "column[public.dest.result]"],
+        ["literal[1]", "array[]", "function[UNNEST]", "column[f.f]", "function[ROW]", "column[public.dest.result]"],
+        ["literal[2]", "array[]", "function[UNNEST]", "column[f.f]", "function[ROW]", "column[public.dest.result]"],
         ["series[]", "column[f.ordinality]", "function[ROW]", "column[public.dest.result]"],
     ]
 
@@ -289,7 +290,7 @@ def test__row_star_in_array_subquery(holder):
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (result) SELECT ARRAY(SELECT p.a AS a FROM public.items AS p) AS result"
     )
-    assert h.paths == [["literal[{SELECT p.a AS a FROM public.items AS p}]", "column[public.dest.result]"]]
+    assert h.paths == [["column[public.items.a]", "array[]", "column[public.dest.result]"]]
 
 
 # TODO: bug - first inner column is dropped

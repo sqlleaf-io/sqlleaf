@@ -288,13 +288,28 @@ def test__select_transform_lambda(holder):
     assert h.paths == [
         ["literal[2]", "function[MUL]", "function[TRANSFORM]", "column[awsdatacatalog.default.target.doubled]"],
         [
-            "literal[{1,2,3}]",
+            "literal[1]",
+            "array[]",
+            "column[t.numbers]",
+            "function[TRANSFORM]",
+            "column[awsdatacatalog.default.target.doubled]",
+        ],
+        [
+            "literal[2]",
+            "array[]",
+            "column[t.numbers]",
+            "function[TRANSFORM]",
+            "column[awsdatacatalog.default.target.doubled]",
+        ],
+        [
+            "literal[3]",
+            "array[]",
             "column[t.numbers]",
             "function[TRANSFORM]",
             "column[awsdatacatalog.default.target.doubled]",
         ],
     ]
-    assert len(h.edges) == 5
+    assert len(h.edges) == 8
 
 
 def test__select_unnest_with_ordinality(holder):
