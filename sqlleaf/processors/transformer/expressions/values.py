@@ -14,23 +14,36 @@ logger = logging.getLogger("sqlleaf")
 
 def unnest_values_inside_select(statement: E, dialect: str) -> None:
     """
-    Replace `SELECT * FROM (VALUES ())` with `VALUES ()`.
-    This prevents sqlglot from assigning its own aliases.
+    Remove direct `SELECT * FROM (VALUES (...))` wrappers, including nested ones.
+
+    Example:
+        `SELECT 1 UNION SELECT * FROM (VALUES (2)) AS _values` becomes `SELECT 1 UNION VALUES (2)`.
     """
     for values_expr in statement.find_all(exp.Values):
         simplify_row_in_values(values_expr, dialect)
-        parent = values_expr.parent_select
-        while isinstance(parent, exp.Select) and parent.is_star and parent.parent_select:
-            parent = parent.parent_select
+        alias = values_expr.args.get("alias")
+        if alias and alias.name != "_values":
+            continue
 
-        if parent and parent.parent and parent.is_star:
-            # sqlglot converts "SELECT .. UNION VALUES" into "SELECT UNION SELECT * FROM (VALUES ()) AS _values"
-            # We undo that transformation (risky, as actual query may have that alias)
-            if alias := values_expr.args["alias"]:
-                if alias.name != "_values":
-                    return statement
+        wrapper = values_expr
+        while isinstance(wrapper.parent, exp.From):
+            select = wrapper.parent.parent
+            if not (isinstance(select, exp.Select) and select.parent and select.is_star):
+                break
+            if select.args.get("joins") or select.args.get("laterals"):
+                break
+            wrapper = select
+            if isinstance(select.parent, exp.Subquery) and isinstance(select.parent.parent, exp.From):
+                if select.parent.alias_column_names:
+                    break
+                wrapper = select.parent
+
+        if wrapper is not values_expr:
+            if isinstance(wrapper, exp.Subquery):
+                wrapper = wrapper.this
+            if alias:
                 alias.pop()
-            parent.replace(values_expr)
+            wrapper.replace(values_expr)
 
 
 def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
@@ -160,6 +173,9 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
     column_names = None
     if outer_subquery is not None and outer_subquery.this is values and isinstance(outer_subquery.parent, exp.Lateral):
         column_names = outer_subquery.parent.alias_column_names
+        if dialect == "postgres" and column_names:
+            defaults = list(default_column_index_iterator(dialect, values.expressions[0].expressions))
+            column_names = column_names + defaults[len(column_names):]
 
     converted = _values_to_select_expr(
         values=values,
@@ -340,6 +356,8 @@ def _values_to_select_expr(
 ) -> exp.Select | exp.Union | exp.Subquery:
     """
     Convert an exp.Values into an exp.Select or exp.Union.
+
+    PostgreSQL whole-item stars are expanded in preprocess(), before this step assigns column names.
     """
     values_lists: list[exp.Tuple] = values.expressions
     if not column_names:

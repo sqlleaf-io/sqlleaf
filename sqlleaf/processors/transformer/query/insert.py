@@ -55,6 +55,16 @@ class InsertTransformer(BaseQueryTransformer):
 
         # Build a new SELECT
         values = values_lists[0]
+        if self.query.dialect == "postgres" and isinstance(statement.expression, exp.Tuple):
+            defaults = [
+                (column, value) for column, value in zip(insert_columns, values)
+                if isinstance(value, exp.Var) and value.name.upper() == "DEFAULT"
+            ]
+            if defaults and (table := self.query.object_mapping.lookup_table_query(self.query.get_target_as_table())):
+                table_columns = table.get_column_defs()
+                for column, value in defaults:
+                    self._replace_default_with_value(value, column, table_columns)
+                values = statement.expression.expressions
         aliases = [exp.alias_(val, str(col)) for col, val in zip(insert_columns, values)]
         new_select = exp.select(*aliases).from_(using)
 

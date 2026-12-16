@@ -34,6 +34,87 @@ def to_sql(expressions: list[exp.Expr]) -> list[str]:
     return [e.sql(dialect=DIALECT) for e in expressions]
 
 
+def test__values_whole_item_stars_in_lateral_rows(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE other (x INT, y TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest
+    SELECT v.* FROM items p CROSS JOIN other q CROSS JOIN LATERAL (VALUES ((p.*)), (q.*)) v;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT v.column1 AS a, v.column2 AS b "
+        "FROM public.items AS p CROSS JOIN public.other AS q CROSS JOIN LATERAL "
+        "(SELECT p.a AS column1, p.b AS column2 UNION ALL SELECT q.x AS column1, q.y AS column2) AS v"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[v.column1]", "column[public.dest.a]"],
+        ["column[public.other.x]", "column[v.column1]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[v.column2]", "column[public.dest.b]"],
+        ["column[public.other.y]", "column[v.column2]", "column[public.dest.b]"],
+    ]
+
+
+def test__values_star_with_partial_lateral_column_aliases(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT v.* FROM items p CROSS JOIN LATERAL (VALUES (p.*)) v(x);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT v.x AS a, v.column2 AS b FROM public.items AS p "
+        "CROSS JOIN LATERAL (SELECT p.a AS x, p.b AS column2) AS v(x)"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[v.x]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[v.column2]", "column[public.dest.b]"],
+    ]
+
+
+def test__values_star_feeds_outer_row_star(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (result TEXT);
+    INSERT INTO dest SELECT ROW(v.*) FROM items p CROSS JOIN LATERAL (VALUES (p.*)) v(x);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (result) SELECT ROW(v.x, v.column2) AS result FROM public.items AS p "
+        "CROSS JOIN LATERAL (SELECT p.a AS x, p.b AS column2) AS v(x)"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[v.x]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.b]", "column[v.column2]", "function[ROW]", "column[public.dest.result]"],
+    ]
+
+
+def test__values_whole_item_star_before_merge_default(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT, c INT DEFAULT 9);
+    MERGE INTO dest USING items s ON FALSE WHEN NOT MATCHED THEN INSERT VALUES (s.*, DEFAULT);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    merge = h.holders[-1]
+    assert merge.transformed.statement.sql(dialect=DIALECT) == (
+        "MERGE INTO public.dest USING public.items AS s ON FALSE WHEN NOT MATCHED THEN INSERT VALUES (s.a, s.b, DEFAULT)"
+    )
+    assert merge.downstream_holders[0].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b, c) SELECT s.a AS a, s.b AS b, 9 AS c FROM public.items AS s"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[public.dest.b]"],
+        ["literal[9]", "column[public.dest.c]"],
+    ]
+
+
 def test__values_standalone_single(holder):
     sql = """
     VALUES (1);

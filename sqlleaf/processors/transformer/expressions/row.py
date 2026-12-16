@@ -1,23 +1,34 @@
 import logging
+from collections import defaultdict
 
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
 
 from sqlleaf import exception, util
+from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
+from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 
 logger = logging.getLogger("sqlleaf")
 
 
-def add_parens_for_composite_field_access(statement: exp.Expr) -> None:
+def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> None:
     """
     Ensure parentheses surround composite field dereference on expressions used with dot notation.
 
     Example:
         CAST(ROW(2) AS people).age -> (CAST(ROW(2) AS people)).age
+        PostgreSQL's `(p).*` stays distinguishable from the relation star `p.*`.
     """
     for dot in statement.find_all(exp.Dot):
         left = dot.this
-        if isinstance(left, exp.Cast) and util.is_row_function(left.this):
+        is_row_cast = isinstance(left, exp.Cast) and util.is_row_function(left.this)
+        is_expression_star = (
+            dialect == "postgres"
+            and isinstance(left, (exp.Column, exp.TableColumn))
+            and isinstance(dot.expression, exp.Star)
+        )
+        if is_row_cast or is_expression_star:
             dot.set("this", exp.Paren(this=left.copy()))
 
 
@@ -37,6 +48,118 @@ def simplify_row(statement: exp.Expr, query: Query) -> None:
         _simplify_field_access(row_nodes, statement, query)
 
 
+def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> bool:
+    """Expand PostgreSQL relation stars inside rows and VALUES before assigning output names.
+
+    Return whether any row changed, so callers can finish simplifying its field access.
+
+    Example:
+        `SELECT ROW(1, (p.*), 2) FROM items p` becomes `SELECT ROW(1, p.a, p.b, 2) FROM items p`.
+    """
+    if mapping.dialect != "postgres":
+        return False
+
+    rows = [
+        row for row in statement.find_all(exp.Tuple, exp.Anonymous)
+        if (isinstance(row, exp.Tuple) or row.name.upper() == "ROW")
+        and any(_get_relation_star(item) is not None for item in row.expressions)
+    ]
+    if not rows:
+        return False
+
+    scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
+    merge = statement if isinstance(statement, exp.Merge) else statement.find_ancestor(exp.Merge)
+    if merge is not None:
+        dml, source = merge, merge.args["using"]
+    elif isinstance(statement, exp.Update):
+        dml, source = statement, statement.this
+    else:
+        dml = source = None
+
+    if dml is not None:
+        # SQLGlot only scopes the FROM/USING relation, not the assignment or action.
+        probe = exp.select().from_(source.copy(), copy=False)
+        if isinstance(dml, exp.Update) and (from_ := dml.args.get("from_")):
+            probe.set("joins", [exp.Join(this=from_.this.copy())])
+        if with_ := dml.args.get("with_"):
+            probe.set("with_", with_.copy())
+        scopes[id(dml)] = build_scope(probe)
+
+    rows_by_scope = defaultdict(list)
+    for row in rows:
+        ancestor = row.parent
+        while ancestor is not None and id(ancestor) not in scopes:
+            ancestor = ancestor.parent
+        if ancestor is not None:
+            rows_by_scope[id(ancestor)].append(row)
+
+    changed = False
+    for scope_id, scope in scopes.items():
+        columns_by_source = {}
+        for row in rows_by_scope[scope_id]:
+            items = []
+            for item in row.expressions:
+                star = _get_relation_star(item)
+                if star is None:
+                    items.append(item)
+                    continue
+                if star.table not in columns_by_source:
+                    names = resolve_source_columns(star.table, scope, mapping)
+                    columns_by_source[star.table] = names
+                    if names:
+                        _preserve_unnest_columns(scope, star.table, names)
+                columns = columns_by_source[star.table]
+                if columns is None:
+                    items.append(item)
+                    continue
+                for name in columns:
+                    column = star.copy()
+                    column.set("this", exp.to_identifier(name, quoted=True if name != name.lower() else None))
+                    items.append(column)
+
+            if items == row.expressions:
+                continue
+            if isinstance(row, exp.Tuple) and len(items) < 2 and not isinstance(row.parent, (exp.Values, exp.Insert)):
+                row.replace(exp.Anonymous(this="ROW", expressions=items))
+            else:
+                row.set("expressions", items)
+            changed = True
+    return changed
+
+
+def _preserve_unnest_columns(scope: Scope | None, name: str, columns: list[str]) -> None:
+    """Retain inferred UNNEST names after the star that triggered inference is removed.
+
+    Example:
+        `UNNEST(ARRAY[p]) WITH ORDINALITY AS f` retains `f(a, b, ordinality)` after `ROW(f.*)` expands.
+    """
+    while scope is not None and name not in scope.sources:
+        scope = scope.parent
+    source = scope.sources.get(name) if scope else None
+    if not isinstance(source, Scope):
+        return
+    relation = source.expression
+    unnest = relation.this if isinstance(relation, exp.Lateral) else relation
+    if not isinstance(unnest, exp.Unnest):
+        return
+
+    identifiers = [exp.to_identifier(col, quoted=True if col != col.lower() else None) for col in columns]
+    if unnest.args.get("offset"):
+        unnest.set("offset", identifiers.pop())
+    if alias := relation.args.get("alias"):
+        alias.set("columns", identifiers)
+
+
+def _get_relation_star(item: exp.Expr) -> exp.Column | None:
+    """Find a relation star under optional parentheses, but not an expression star.
+
+    Example:
+        `((p.*))` yields `p.*`, while `(p).*` yields no relation star.
+    """
+    item = item.unnest()
+    return item if isinstance(item, exp.Column) and item.is_star and item.table else None
+
+
 def _collect_row_functions(statement: exp.Expr) -> set[exp.Anonymous]:
     """
     Collect all ROW() expressions from the statement.
@@ -53,6 +176,8 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         `SELECT (r).a FROM (SELECT ROW(a, b)::my_type AS r) AS sub` -> `SELECT sub.a AS a FROM (SELECT a AS a, b AS b) AS sub`
     """
     for row_node in row_nodes:
+        if any(item.unnest().is_star for item in row_node.expressions):
+            continue
         cast_node = row_node.parent
         if not isinstance(cast_node, exp.Cast):
             continue
@@ -100,7 +225,9 @@ def _simplify_field_access(row_nodes: set[exp.Anonymous], statement: exp.Expr, q
         cast_node = _get_row_cast(left, row_nodes)
         if cast_node is not None:
             _simplify_field_of_row(dot, cast_node, right, query)
-        elif left in row_nodes and isinstance(right, exp.Star):
+        elif left in row_nodes and isinstance(right, exp.Star) and not any(
+            item.unnest().is_star for item in left.expressions
+        ):
             _simplify_star_of_uncast_row(dot, left)
         elif isinstance(left, exp.Case) and isinstance(right, exp.Identifier):
             _simplify_field_of_case_row(dot, left, right, query, row_nodes)
@@ -312,7 +439,11 @@ def _get_row_cast(inner: exp.Cast, row_node_set: set[exp.Anonymous]) -> exp.Cast
     Examples:
         `(ROW(a, b)::my_type)` -> Cast node
     """
-    return inner if _is_row_cast(inner) and inner.this in row_node_set else None
+    if _is_row_cast(inner) and inner.this in row_node_set and not any(
+        item.unnest().is_star for item in inner.this.expressions
+    ):
+        return inner
+    return None
 
 
 def _is_inside_unnest(node: exp.Expr) -> bool:
