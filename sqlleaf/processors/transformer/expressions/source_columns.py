@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from sqlglot import exp
-from sqlglot.errors import OptimizeError, SchemaError
 from sqlglot.optimizer import normalize_identifiers
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.transformer.expressions.function_columns import qualify_function_columns
+from sqlleaf.util.expression import find_source_scope
 
 
 def resolve_source_columns(alias: str, scope: Scope, object_mapping: ObjectMapping) -> list[str] | None:
@@ -18,52 +19,90 @@ def resolve_source_columns(alias: str, scope: Scope, object_mapping: ObjectMappi
     Example:
         SELECT j.* FROM (t JOIN u USING (a)) j yields ["a"] if both tables only have a.
     """
-    try:
-        while not (source := scope.selected_sources.get(alias)):
-            if not scope.can_be_correlated or scope.parent is None:
-                return None
-            scope = scope.parent
-
-        node, relation = source
-        node = node.parent if isinstance(node.parent, exp.Subquery) else node
-        identifier = node.args.get("alias")
-        identifier = identifier.this if identifier else node.this if isinstance(node, exp.Table) else None
-        identifier = identifier.copy() if isinstance(identifier, exp.Identifier) else exp.to_identifier(alias)
-        probe = exp.select(exp.Column(this=exp.Star(), table=identifier), copy=False)
-        for key in ("from_", "joins", "laterals"):
-            value = scope.expression.args.get(key)
-            if isinstance(value, list):
-                probe.set(key, [item.copy() for item in value])
-            elif value is not None:
-                probe.set(key, value.copy())
-        ctes = [source.expression.parent for source in scope.cte_sources.values()]
-        ctes = [cte for cte in ctes if isinstance(cte, exp.CTE)]
-        if ctes:
-            recursive = any(cte.parent.args.get("recursive") for cte in ctes)
-            probe.set("with_", exp.With(expressions=[cte.copy() for cte in ctes], recursive=recursive))
-
-        dialect = object_mapping.dialect
-        normalize_identifiers.normalize_identifiers(probe, dialect=dialect)
-        _preserve_output_names(probe, dialect)
-        annotate_types(probe, dialect=dialect, schema=object_mapping, overwrite_types=False)
-        expander.qualify_function_columns(probe, object_mapping)
-        expander.apply_qualify(probe, dialect, object_mapping, validate_columns=False)
-    except (OptimizeError, SchemaError, ValueError):
+    scope = find_source_scope(alias, scope)
+    if scope is None:
         return None
 
-    if all(isinstance(projection.unalias(), exp.Column) and not projection.is_star for projection in probe.selects):
-        columns = probe.named_selects
-        if len(columns) == len(set(columns)) == len(probe.selects) and not {"", "?column?"}.intersection(columns):
-            return columns
-    elif isinstance(relation, exp.Table) and isinstance(relation.this, exp.Identifier):
-        query = object_mapping.lookup_table_query(relation, raise_on_missing=False)
-        if query is not None and not query.get_column_defs() and not node.alias_column_names:
-            return []
-        if object_mapping.find_columns_for_table(relation, raise_on_missing=False) == {} and not node.alias_column_names:
-            return []
-    elif isinstance(relation, Scope) and isinstance(relation.expression, exp.Select) and not relation.expression.selects:
-        return []
+    node, relation = scope.selected_sources[alias]
+    node = node.parent if isinstance(node.parent, exp.Subquery) else node
+    probe = _build_probe(alias, node, scope)
+    _qualify_probe(probe, object_mapping)
+    if (columns := _get_usable_names(probe)) is not None:
+        return columns
+    return [] if _is_known_empty(node, relation, object_mapping) else None
+
+
+def _build_probe(alias: str, node: exp.Expr, scope: Scope) -> exp.Select:
+    """Build `SELECT alias.*` over a copy of the scope's FROM, JOINs, LATERALs and visible CTEs.
+
+    Example:
+        For `SELECT j.* FROM t JOIN u ON ... AS j`, yields `SELECT j.* FROM t JOIN u ...` with the same CTEs.
+    """
+    alias_node = node.args.get("alias")
+    if alias_node:
+        identifier = alias_node.this
+    elif isinstance(node, exp.Table):
+        identifier = node.this
+    else:
+        identifier = None
+    identifier = identifier.copy() if isinstance(identifier, exp.Identifier) else exp.to_identifier(alias)
+    probe = exp.select(exp.Column(this=exp.Star(), table=identifier), copy=False)
+    for key in ("from_", "joins", "laterals"):
+        value = scope.expression.args.get(key)
+        if isinstance(value, list):
+            probe.set(key, [item.copy() for item in value])
+        elif value is not None:
+            probe.set(key, value.copy())
+    ctes = [source.expression.parent for source in scope.cte_sources.values()]
+    ctes = [cte for cte in ctes if isinstance(cte, exp.CTE)]
+    if ctes:
+        recursive = any(cte.parent.args.get("recursive") for cte in ctes)
+        probe.set("with_", exp.With(expressions=[cte.copy() for cte in ctes], recursive=recursive))
+    return probe
+
+
+def _qualify_probe(probe: exp.Select, object_mapping: ObjectMapping) -> None:
+    """Normalize, annotate and qualify the probe in place so its star is expanded when the source is known.
+
+    Example:
+        `SELECT t.* FROM t` becomes `SELECT t.a AS a, t.b AS b FROM t` when `t` has columns a and b.
+    """
+    dialect = object_mapping.dialect
+    normalize_identifiers.normalize_identifiers(probe, dialect=dialect)
+    _preserve_output_names(probe, dialect)
+    annotate_types(probe, dialect=dialect, schema=object_mapping, overwrite_types=False)
+    qualify_function_columns(probe, object_mapping)
+    expander.apply_qualify(probe, dialect, object_mapping, validate_columns=False)
+
+
+def _get_usable_names(probe: exp.Select) -> list[str] | None:
+    """Return the probe's output names if they are all plain, unique, named columns.
+
+    Example:
+        `SELECT t.a AS a, t.b AS b` yields ["a", "b"]; `SELECT t.a, t.a` and `SELECT t.*` yield None.
+    """
+    if not all(isinstance(projection.unalias(), exp.Column) and not projection.is_star for projection in probe.selects):
+        return None
+    columns = probe.named_selects
+    if len(columns) == len(set(columns)) == len(probe.selects) and not {"", "?column?"}.intersection(columns):
+        return columns
     return None
+
+
+def _is_known_empty(node: exp.Expr, relation: exp.Expr | Scope, object_mapping: ObjectMapping) -> bool:
+    """Check whether a FROM item is known to have no columns, as opposed to having unknown ones.
+
+    Example:
+        A table created with no column definitions is known empty; an unregistered table is not.
+    """
+    if isinstance(relation, exp.Table) and isinstance(relation.this, exp.Identifier):
+        if node.alias_column_names:
+            return False
+        query = object_mapping.lookup_table_query(relation, raise_on_missing=False)
+        if query is not None and not query.get_column_defs():
+            return True
+        return object_mapping.find_columns_for_table(relation, raise_on_missing=False) == {}
+    return isinstance(relation, Scope) and isinstance(relation.expression, exp.Select) and not relation.expression.selects
 
 
 def _preserve_output_names(probe: exp.Select, dialect: str) -> None:

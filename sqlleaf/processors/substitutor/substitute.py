@@ -8,8 +8,10 @@ from sqlglot.optimizer.simplify import simplify
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
+from sqlleaf.processors.transformer.expander import apply_qualify
 from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
 from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
+from sqlleaf.util.expression import get_expression_for_column
 
 logger = logging.getLogger("sqlleaf")
 
@@ -431,8 +433,9 @@ def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
 
     For example,
     """
+    visited_calls: dict[int, exp.Anonymous] = {}
     while True:
-        node, matched_udf = _find_next_udf_call(query.statement, query.object_mapping)
+        node, matched_udf = _find_next_udf_call(query.statement, query.object_mapping, visited_calls)
         if not node:
             break
 
@@ -451,20 +454,20 @@ def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
         if not replacement_exprs:
             break
 
-        if len(replacement_exprs) > 1:
-            apply_replacement(target_node, replacement_exprs[-1], matched_udf)
-        else:
-            apply_replacement(target_node, replacement_exprs[0], matched_udf)
+        visited_calls[id(node)] = node
+        apply_replacement(target_node, replacement_exprs[-1], matched_udf)
 
 
 def _find_next_udf_call(
-    expression: exp.Expr, object_mapping: mappings.ObjectMapping
+    expression: exp.Expr, object_mapping: mappings.ObjectMapping, visited_calls: dict[int, exp.Anonymous]
 ) -> tuple[exp.Anonymous, UserDefinedFunctionQuery] | tuple[None, None]:
     """
     Searches the AST for the next UDF call that matches any of the provided UDF definitions.
     Returns the call node and the matched UDF definition.
     """
     for node in expression.find_all(exp.Anonymous):
+        if id(node) in visited_calls:
+            continue
         best_match = object_mapping.lookup_udf_call(node)
         if best_match:
             return node, best_match
@@ -634,9 +637,89 @@ def apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query: 
     if isinstance(target_node.parent, exp.Table):
         logger.debug("Applying Table reference replacement")
         _transform_udf_to_subquery_if_table_reference(target_node, replacement_expr, query)
+    elif query.dialect == "postgres" and _replace_composite_udf_access(
+        target_node, replacement_expr, query
+    ):
+        return
     else:
         logger.debug("Applying Scalar call replacement")
         _replace_scalar_call(target_node, replacement_expr)
+
+
+def _replace_composite_udf_access(
+    call: exp.Expr, body: exp.Expr, query: UserDefinedFunctionQuery
+) -> bool:
+    """Inline a function's declared field using the corresponding body projection.
+
+    Example:
+        `(get_pairs()).first_name` becomes `(SELECT 'a'::text)` when `first_name`
+        is the first declared result column and the body selects `'a'::text, 'b'::text`.
+    """
+    operand = call
+    if isinstance(operand.parent, exp.Dot) and operand.arg_key == "expression":
+        operand = operand.parent
+    while isinstance(operand.parent, exp.Paren):
+        operand = operand.parent
+    dot = operand.parent
+    if not isinstance(dot, exp.Dot) or dot.this is not operand:
+        return False
+    if not query.return_columns:
+        return query.return_type is not None and query.return_type.sql().upper() == "RECORD"
+
+    item = dot
+    while isinstance(item.parent, exp.Paren):
+        item = item.parent
+    host = item.parent
+    fields = [column.this for column in query.return_columns]
+    if isinstance(dot.expression, exp.Identifier):
+        fields = [field for field in fields if field.name == dot.expression.name]
+    elif not isinstance(dot.expression, exp.Star):
+        return False
+    elif item.arg_key != "expressions" or not (isinstance(host, (exp.Select, exp.Tuple)) or util.is_row_function(host)):
+        return True
+    if not fields or not isinstance(body, exp.Select):
+        return True
+    # The transformer drops WHERE from ordinary scalar subqueries.
+    if body.find(exp.Where) is not None:
+        return True
+
+    # A TABLE return can produce zero or many rows. A scalar subquery is safe only for a fixed one-row body.
+    returns = query.statement.find(exp.ReturnsProperty)
+    returns_set = returns is not None and (isinstance(returns.this, exp.Schema) or returns.args.get("is_table"))
+    projections = [projection.unalias().unnest() for projection in body.selects]
+    if returns_set and (
+        any(body.args.get(key) is not None for key in ("from_", "group", "having", "offset", "limit"))
+        or any(not isinstance(p.this.unnest() if isinstance(p, exp.Cast) else p, (exp.Literal, exp.Null)) for p in projections)
+    ):
+        return True
+
+    if any(projection.is_star for projection in body.selects):
+        body = body.copy()
+        apply_qualify(body, query.dialect, query.object_mapping, validate_columns=False)
+    if len(body.selects) != len(query.return_columns) or any(p.is_star for p in body.selects):
+        return True
+
+    names = [column.name for column in query.return_columns]
+    values = []
+    for field in fields:
+        select = body.copy()
+        if select.args.get("distinct") or select.args.get("order"):
+            source = select.subquery("_udf", copy=False)
+            source.args["alias"].set("columns", [column.this.copy() for column in query.return_columns])
+            select = exp.select(exp.Column(this=field.copy(), table=exp.to_identifier("_udf"))).from_(source, copy=False)
+        else:
+            projection, _ = get_expression_for_column(names.index(field.name), select)
+            select.set("expressions", [projection])
+        values.append(select.subquery(copy=False))
+
+    if isinstance(dot.expression, exp.Identifier):
+        dot.replace(values[0])
+    else:
+        if isinstance(host, exp.Select):
+            values = [exp.Alias(this=value, alias=field.copy()) for value, field in zip(values, fields)]
+        index = item.index
+        host.set("expressions", host.expressions[:index] + values + host.expressions[index + 1 :])
+    return True
 
 
 def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:

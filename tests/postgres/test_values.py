@@ -34,6 +34,20 @@ def to_sql(expressions: list[exp.Expr]) -> list[str]:
     return [e.sql(dialect=DIALECT) for e in expressions]
 
 
+def test__values_expression_star_expands_before_destination_columns(holder):
+    sql = """
+    CREATE TYPE pair AS (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest VALUES ((ROW(7, 'x')::pair).*);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT 7 AS a, 'x' AS b"
+    )
+    assert h.paths == [["literal[7]", "column[public.dest.a]"], ['literal["x"]', "column[public.dest.b]"]]
+
+
 def test__values_whole_item_stars_in_lateral_rows(holder):
     sql = """
     CREATE TABLE items (a INT, b TEXT);

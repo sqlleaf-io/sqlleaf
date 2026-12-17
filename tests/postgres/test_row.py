@@ -192,18 +192,92 @@ def test__row_whole_item_star_in_nested_row(holder):
     ]
 
 
-def test__row_whole_item_star_leaves_expression_star_unexpanded(holder):
+def test__row_whole_item_star_expands_relation_and_expression_stars(holder):
     h = holder(sql=ROW_STAR_INSERT_SQL.format(expression="ROW((p).*, p.*)"), dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (result) SELECT ROW((p).*, p.a, p.b) AS result "
+        "INSERT INTO public.dest (result) SELECT ROW(p.a, p.b, p.a, p.b) AS result "
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["star[*]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
         ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
         ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
     ]
+
+
+def test__row_fields_of_scalar_subqueries_with_inner_relation_stars(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT
+        (SELECT ROW(s.*)::items FROM (SELECT p.* FROM items p LIMIT 1) s).a,
+        (SELECT ROW(s.*)::items FROM (SELECT p.* FROM items p LIMIT 1) s).b;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    row_query = "(SELECT CAST(ROW(s.a, s.b) AS items) AS row FROM (SELECT p.a AS a, p.b AS b FROM public.items AS p LIMIT 1) AS s)"
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        f"INSERT INTO public.dest (a, b) SELECT {row_query}.a AS a, {row_query}.b AS b"
+    )
+    assert h.paths == [[f"column[public.items.{name}]", f"column[s.{name}]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__row_fields_constructed_from_cte_star(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest WITH c AS (SELECT p.* FROM items p)
+    SELECT (ROW(c.*)::items).a, (ROW(c.*)::items).b FROM c;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) WITH c AS (SELECT p.a AS a, p.b AS b FROM public.items AS p) "
+        "SELECT c.a AS a, c.b AS b FROM c AS c"
+    )
+    assert h.paths == [[f"column[public.items.{name}]", f"column[c.{name}]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__row_fields_constructed_from_derived_table_star(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT (ROW(s.*)::items).a, (ROW(s.*)::items).b FROM (SELECT p.* FROM items p) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT p.a AS a, p.b AS b FROM public.items AS p"
+    )
+    assert h.paths == [[f"column[public.items.{name}]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__row_expression_star_in_update(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    UPDATE dest SET (a, b) = ROW((s).*) FROM items s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT s.a AS a, s.b AS b FROM public.items AS s"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[public.dest.b]"],
+    ]
+
+
+def test__row_alias_without_star_remains_one_item(holder):
+    h = holder(sql=ROW_STAR_INSERT_SQL.format(expression="ROW(p)"), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (result) SELECT ROW(p) AS result FROM public.items AS p CROSS JOIN public.other AS q"
+    )
+    assert h.paths == [["column[public.items.*]", "function[ROW]", "column[public.dest.result]"]]
 
 
 def test__row_whole_item_star_in_update(holder):
@@ -293,7 +367,6 @@ def test__row_star_in_array_subquery(holder):
     assert h.paths == [["column[public.items.a]", "array[]", "column[public.dest.result]"]]
 
 
-# TODO: bug - first inner column is dropped
 def test__row_default_aliases(holder):
     sql = f"""
     {COMMON_SQL}
@@ -619,6 +692,106 @@ def test__row_access_lateral(holder):
     ]
 
 
+def test__row_cast_alias_to_composite_column(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE dr (r my_type);
+    INSERT INTO dr SELECT ROW(a, b, c)::my_type AS r FROM t1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[4].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dr (r) SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[public.dr.r]"],
+        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[public.dr.r]"],
+        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[public.dr.r]"],
+    ]
+
+
+def test__row_cast_alias_whole_record_from_cte(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE dr (r my_type);
+    INSERT INTO dr WITH cte AS (SELECT ROW(a, b, c)::my_type AS r FROM t1) SELECT r FROM cte;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[4].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dr (r) "
+        "WITH cte AS (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1) "
+        "SELECT cte.r AS r FROM cte AS cte"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+    ]
+
+
+def test__row_cast_alias_whole_record_in_function(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE dj (j JSONB);
+    INSERT INTO dj WITH cte AS (SELECT ROW(a, b, c)::my_type AS r FROM t1) SELECT to_jsonb(r) FROM cte;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[4].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dj (j) "
+        "WITH cte AS (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1) "
+        "SELECT TO_JSONB(cte.r) AS j FROM cte AS cte"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
+        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
+        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
+    ]
+
+
+def test__row_cast_alias_whole_record_from_subquery(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE dr (r my_type);
+    INSERT INTO dr SELECT r FROM (SELECT ROW(a, b, c)::my_type AS r FROM t1) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[4].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dr (r) "
+        "SELECT s.r AS r FROM (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1) AS s"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[s.r]", "column[public.dr.r]"],
+        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[s.r]", "column[public.dr.r]"],
+        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[s.r]", "column[public.dr.r]"],
+    ]
+
+
+def test__row_cast_alias_mixed_whole_record_and_field_access(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE dr (r my_type, a INT);
+    INSERT INTO dr WITH cte AS (SELECT ROW(a, b, c)::my_type AS r FROM t1) SELECT r, (r).a FROM cte;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[4].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dr (r, a) "
+        "WITH cte AS (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1) "
+        "SELECT cte.r AS r, (cte.r).a AS a FROM cte AS cte"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.a]"],
+        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.a]"],
+        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.a]"],
+        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+    ]
+
+
 # def test__row_unnest_array(holder):
 #     sql = f"""
 #     {COMMON_SQL}
@@ -655,4 +828,83 @@ def test__row_update_set_row(holder):
         ['literal["!"]', "function[DPIPE]", "column[public.t1.b]", "function[DPIPE]"],
         ["column[public.t1.a]", "function[MUL]", "column[public.t1.a]"],
         ["column[public.t1.b]", "function[DPIPE]", "column[public.t1.b]"],
+    ]
+
+
+def test__row_cast_field_converts_literal(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE d1 (a INT);
+    INSERT INTO d1 SELECT (ROW(1.5, 'x', 2.0)::my_type).a FROM t1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.d1 (a) SELECT CAST(1.5 AS INT) AS a FROM public.t1 AS t1"
+    )
+    assert h.paths == [["literal[1.5]", "function[CAST]", "column[public.d1.a]"]]
+
+
+def test__row_cast_field_converts_mismatched_column(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE d1 (a INT);
+    INSERT INTO d1 SELECT (ROW(t1.c, t1.b, t1.a)::my_type).a FROM t1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.d1 (a) SELECT CAST(t1.c AS INT) AS a FROM public.t1 AS t1"
+    )
+    assert h.paths == [["column[public.t1.c]", "function[CAST]", "column[public.d1.a]"]]
+
+
+def test__row_cast_field_keeps_matching_column(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE d1 (a INT);
+    INSERT INTO d1 SELECT (ROW(t1.a, t1.b, t1.c)::my_type).a FROM t1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.d1 (a) SELECT t1.a AS a FROM public.t1 AS t1"
+    )
+    assert h.paths == [["column[public.t1.a]", "column[public.d1.a]"]]
+
+
+def test__row_cast_star_converts_literals(holder):
+    sql = f"""
+    {COMMON_SQL}
+    INSERT INTO dest SELECT (ROW(1.5, 2, 3)::my_type).* FROM t1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b, c) SELECT CAST(1.5 AS INT) AS a, CAST(2 AS TEXT) AS b, "
+        "CAST(3 AS DOUBLE PRECISION) AS c FROM public.t1 AS t1"
+    )
+    assert h.paths == [
+        ["literal[1.5]", "function[CAST]", "column[public.dest.a]"],
+        ["literal[2]", "function[CAST]", "column[public.dest.b]"],
+        ["literal[3]", "function[CAST]", "column[public.dest.c]"],
+    ]
+
+
+def test__row_cast_field_converts_in_case_branch(holder):
+    sql = f"""
+    {COMMON_SQL}
+    CREATE TABLE d1 (a INT);
+    INSERT INTO d1
+    SELECT (CASE WHEN a > 2 THEN ROW(1.5, b, c)::my_type ELSE ROW(a, b, c)::my_type END).a FROM t1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.d1 (a) SELECT CASE WHEN t1.a > 2 THEN CAST(1.5 AS INT) ELSE t1.a END AS a "
+        "FROM public.t1 AS t1"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "column[public.d1.a]"],
+        ["literal[1.5]", "function[CAST]", "column[public.d1.a]"],
     ]

@@ -17,6 +17,8 @@ class WindowNode(NodeAttributes):
         if isinstance(expr, (exp.IgnoreNulls, exp.RespectNulls)):
             expr = expr.this
         self.name = util.calculate_function_name(expr, gen_ctx.query.dialect)
+        if gen_ctx.query.dialect == "postgres" and isinstance(expr, (exp.FirstValue, exp.LastValue, exp.NthValue)):
+            self.WITH_POSITIONS = True
 
         super().with_context(gen_ctx)
         return self

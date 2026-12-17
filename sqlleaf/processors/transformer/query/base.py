@@ -19,12 +19,9 @@ from sqlleaf.processors.transformer.expressions import (
     simplify_row,
     unnest_values_inside_select,
 )
-from sqlleaf.processors.transformer.expressions.functional_notation import (
-    parenthesize_function_stars,
-    rewrite_whole_row_field_access,
-)
-from sqlleaf.processors.transformer.expressions.row import expand_whole_item_stars
-from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments
+from sqlleaf.processors.transformer.expressions.function_columns import qualify_function_columns
+from sqlleaf.processors.transformer.expressions.row import expand_expression_stars, expand_whole_item_stars
+from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")
@@ -95,11 +92,15 @@ class BaseQueryTransformer:
 
         # Remove WHERE clauses (not used for lineage)
         for where_expr in statement.find_all(exp.Where):
+            if self.query.dialect == "postgres" and (subquery := where_expr.find_ancestor(exp.Subquery)):
+                if subquery.find_ancestor(exp.Dot) is not None:
+                    continue
             where_expr.pop()
 
+        if self.query.dialect == "postgres":
+            expand_whole_item_stars(statement, self.query.object_mapping)
+            expand_expression_stars(statement, self.query.object_mapping)
         simplify_row(statement, self.query)
-        if expand_whole_item_stars(statement, self.query.object_mapping):
-            simplify_row(statement, self.query)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 
         if isinstance(statement, exp.Insert):
@@ -122,13 +123,11 @@ class BaseQueryTransformer:
         expander.qualify_sequence_names(statement, self.query.object_mapping)
         expander.qualify_next_value_for_sequences(statement, self.query.object_mapping)
         self._add_aliases_to_udfs(statement)
-        expander.qualify_function_columns(statement, self.query.object_mapping)
+        qualify_function_columns(statement, self.query.object_mapping)
         expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
-        if self.query.dialect == "postgres":
-            parenthesize_function_stars(statement)
         # statement = self._add_missing_table_alias_columns(statement)
 
         if statement.find(exp.Values):
