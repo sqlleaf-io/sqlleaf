@@ -12,6 +12,95 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 DIALECT = "postgres"
 
 
+def test__udf_composite_field_uses_declared_position(holder):
+    sql = """
+    CREATE FUNCTION get_pairs() RETURNS TABLE (a INT, b TEXT) AS $$
+        SELECT 7 AS body_x, CAST('x' AS TEXT) AS body_y
+    $$ LANGUAGE SQL;
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT (get_pairs()).a, (get_pairs()).b;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (SELECT 7 AS body_x) AS a, (SELECT CAST('x' AS TEXT) AS body_y) AS b"
+    )
+    assert h.paths == [
+        ["literal[7]", "column[public.dest.a]"],
+        ['literal["x"]', "function[CAST]", "column[public.dest.b]"],
+    ]
+
+
+def test__udf_composite_star_keeps_set_returning_calls_in_lockstep(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE FUNCTION get_pairs() RETURNS TABLE (a INT, b TEXT) AS $$
+        SELECT p.a, p.b FROM items p
+    $$ LANGUAGE SQL;
+    CREATE FUNCTION extra() RETURNS INT AS $$ SELECT 7 $$ LANGUAGE SQL;
+    CREATE TABLE dest (a INT, b TEXT, c INT);
+    INSERT INTO dest SELECT (get_pairs()).*, extra();
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b, c) SELECT (GET_PAIRS()).a AS a, (GET_PAIRS()).b AS b, (SELECT 7 AS \"7\") AS c"
+    )
+    assert h.paths == [
+        ["udf[GET_PAIRS]", "column[public.dest.a]"],
+        ["udf[GET_PAIRS]", "column[public.dest.b]"],
+        ["literal[7]", "column[public.dest.c]"],
+    ]
+
+
+def test__udf_composite_star_reduces_a_named_row_result_by_position(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE FUNCTION get_pair() RETURNS items AS $$ SELECT p.* FROM items p LIMIT 1 $$ LANGUAGE SQL;
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT (get_pair()).*;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (SELECT p.a AS a FROM public.items AS p LIMIT 1) AS a, "
+        "(SELECT p.b AS b FROM public.items AS p LIMIT 1) AS b"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[public.dest.b]"],
+    ]
+
+
+def test__udf_composite_star_preserves_a_filtered_body(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE FUNCTION filtered_pair() RETURNS items AS $$ SELECT p.* FROM items p WHERE p.a = 7 $$ LANGUAGE SQL;
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT (filtered_pair()).*;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (FILTERED_PAIR()).a AS a, (FILTERED_PAIR()).b AS b"
+    )
+    assert h.paths == [["udf[FILTERED_PAIR]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__udf_composite_star_does_not_expand_anonymous_record(holder):
+    sql = """
+    CREATE FUNCTION unnamed_pair() RETURNS record AS $$ SELECT 7, 'x'::text $$ LANGUAGE SQL;
+    CREATE TABLE dest (a INT);
+    INSERT INTO dest SELECT (unnamed_pair()).*;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a) SELECT (UNNAMED_PAIR()).* AS a"
+    )
+    assert h.paths == [["star[*]", "column[public.dest.a]"]]
+
+
 def to_sql(expressions: list[exp.Expr]) -> list[str]:
     return [e.sql(dialect="postgres") for e in expressions]
 

@@ -10,6 +10,9 @@ from sqlleaf.dialects import DIALECT_MODULES
 if t.TYPE_CHECKING:
     from sqlleaf.models.node.edges import FunctionToEdgeMap
 
+# The functions that expand a JSON record's fields into columns (e.g. json_populate_record(NULL::pair, '{}'))
+POPULATE_RECORD_FUNCTIONS = {"json_populate_record", "jsonb_populate_record", "json_populate_recordset", "jsonb_populate_recordset"}
+
 
 class DialectConfig:
     # A registry to store subclasses

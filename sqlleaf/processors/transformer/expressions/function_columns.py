@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+from sqlglot import exp
+from sqlglot.optimizer.resolver import Resolver
+from sqlglot.optimizer.scope import Scope, traverse_scope
+
+from sqlleaf import exception, mappings, util
+from sqlleaf.dialects.config import POPULATE_RECORD_FUNCTIONS
+from sqlleaf.util.type_resolver import lookup_composite_fields
+
+
+def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Look for table functions used in FROM whose names are known
+    and ensure they have a TableAlias with the correct default column list.
+
+    This enables sqlglot.qualify() to expand '*' based on alias columns without
+    rewriting the select list ourselves.
+
+    For example,
+        SELECT * FROM JSON_EACH_TEXT()
+    ->
+        SELECT * FROM JSON_EACH_TEXT() AS JSON_EACH_TEXT(key, value)
+    """
+    postgres = object_mapping.dialect == "postgres"
+    resolvers = {}
+    if postgres and statement.find(exp.Lateral, exp.Unnest):
+        resolvers = {
+            id(scope.expression): Resolver(scope, object_mapping)
+            for scope in traverse_scope(statement)
+            if scope.is_udtf
+        }
+
+    for source in statement.find_all(exp.Table, exp.Lateral, exp.Unnest):
+        if not isinstance(source, exp.Table) and id(source) not in resolvers:
+            continue
+        function = source if isinstance(source, exp.Unnest) else source.this
+        if postgres and isinstance(function, exp.Dot) and isinstance(function.expression, exp.Anonymous):
+            function = function.expression
+
+        function_name = _get_alias_function_name(function)
+        if function_name is None:
+            continue
+
+        alias = source.args.get("alias")
+        name = alias.this if alias and alias.this else exp.to_identifier(function_name)
+        if postgres:
+            columns = _get_postgres_alias_columns(source, function, name, resolvers.get(id(source)), object_mapping)
+        else:
+            columns = _get_system_function_columns(function, object_mapping)
+
+        if not columns:
+            continue
+        if not alias:
+            source.set("alias", exp.TableAlias(this=name.copy(), columns=columns))
+        elif len(alias.columns) < len(columns) and (postgres or not alias.columns):
+            alias.set("columns", [c.copy() for c in alias.columns] + columns[len(alias.columns):])
+
+
+def _get_alias_function_name(function: exp.Expr) -> str | None:
+    """Get the name given to a function used as a source, or None if it is not a known function kind.
+
+    Example:
+        `GENERATE_SERIES(1, 2)` is named `generate_series`, and `get_users()` is named `get_users`.
+    """
+    if isinstance(function, exp.JSONTable):
+        return "json_table"
+    if isinstance(function, exp.Anonymous):
+        return function.name
+    if isinstance(function, (exp.GenerateSeries, exp.Unnest)):
+        return function.sql_name().lower()
+    return None
+
+
+def _get_system_function_columns(function: exp.Expr, mapping: mappings.ObjectMapping) -> list[exp.Identifier]:
+    """Get the alias columns of a JSON_TABLE or a known system function, or an empty list otherwise.
+
+    Example:
+        `JSON_EACH_TEXT()` yields the columns `key` and `value`.
+    """
+    if isinstance(function, exp.JSONTable):
+        # The output columns of JSON_TABLE are defined by its COLUMNS clause
+        return [exp.to_identifier(col.name) for col in function.find_all(exp.JSONColumnDef)]
+    if isinstance(function, exp.Anonymous):
+        return [exp.to_identifier(c) for c in mapping.dialect_config.SYSTEM_FUNCTIONS.get(function.name.lower(), [])]
+    return []
+
+
+def _get_postgres_alias_columns(
+    source: exp.Expr,
+    function: exp.Expr,
+    name: exp.Identifier,
+    resolver: Resolver | None,
+    mapping: mappings.ObjectMapping,
+) -> list[exp.Identifier] | None:
+    """Get the PostgreSQL alias columns of a function source, or None if the source must be skipped.
+
+    Example:
+        `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` expands `p` to `p.*`, then yields the columns of `t`.
+    """
+    if isinstance(function, exp.Unnest) and (not resolver or not _selects_source_star(resolver.scope.parent, name.name)):
+        return None
+    is_populate_record = isinstance(function, exp.Anonymous) and function.name.lower() in POPULATE_RECORD_FUNCTIONS
+    if isinstance(source, exp.Lateral) and is_populate_record:
+        rewrite_lateral_whole_row_arguments(function, resolver)
+
+    columns = _get_system_function_columns(function, mapping) or _get_postgres_function_columns(
+        source, function, name, resolver, mapping
+    )
+    if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
+        function.set("offset", exp.to_identifier("ordinality"))
+    elif columns and source.args.get("ordinality"):
+        columns.append(exp.to_identifier("ordinality"))
+    return columns
+
+
+def _selects_source_star(scope: Scope | None, name: str) -> bool:
+    """Check whether a source needs star expansion, e.g. `SELECT f.*` or `SELECT *`.
+
+    Example:
+        `SELECT f.* FROM items f` needs expansion for source `f`.
+    """
+    return scope is not None and isinstance(scope.expression, exp.Select) and any(
+        isinstance(projection, exp.Star)
+        or isinstance(projection, exp.Column) and projection.is_star and projection.table == name
+        for projection in scope.expression.selects
+    )
+
+
+def _get_postgres_function_columns(
+    source: exp.Expr,
+    function: exp.Func,
+    alias: exp.Identifier,
+    resolver: Resolver | None,
+    mapping: mappings.ObjectMapping,
+) -> list[exp.Identifier]:
+    """Get output names, e.g. `get_users() f` returns the fields of `users`.
+
+    Example:
+        `generate_series(1, 2) AS f` produces the output name `f`.
+    """
+    if isinstance(function, exp.GenerateSeries):
+        return [alias.copy()]
+    if isinstance(function, exp.Unnest):
+        columns = []
+        scalar_name = alias if len(function.expressions) == 1 else exp.to_identifier("unnest")
+        for argument in function.expressions:
+            element_columns = _get_unnest_columns(argument, scalar_name, resolver, mapping)
+            if not element_columns:
+                return []
+            columns.extend(element_columns)
+        return columns
+
+    call = function
+    if isinstance(source, exp.Table) and source.db:
+        call = exp.Dot(this=source.args["db"].copy(), expression=function.copy()).expression
+    try:
+        udf = mapping.lookup_udf_call(call)
+    except exception.MappingError:
+        return []
+    if udf:
+        if udf.return_columns:
+            return _get_column_identifiers(udf.return_columns)
+        return _get_type_columns(udf.return_type, alias, mapping)
+
+    if function.name.lower() in POPULATE_RECORD_FUNCTIONS and function.expressions:
+        argument = function.expressions[0].unnest()
+        data_type = util.get_declared_type(argument)
+        if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.USERDEFINED:
+            return []
+        return _get_type_columns(data_type, alias, mapping)
+    return []
+
+
+def _get_column_identifiers(column_defs: list[exp.ColumnDef]) -> list[exp.Identifier]:
+    """Copy the names of column definitions as identifiers.
+
+    Example:
+        The column definitions `x INT, y TEXT` yield the identifiers `x` and `y`.
+    """
+    return [column.this.copy() for column in column_defs]
+
+
+def _get_type_columns(
+    data_type: exp.DataType | None, scalar_name: exp.Identifier, mapping: mappings.ObjectMapping
+) -> list[exp.Identifier]:
+    """Get a composite's fields or the supplied name for a known scalar, e.g. `INT` gives `[f]`.
+
+    Example:
+        The type `INT` with scalar name `f` yields the output name `f`.
+    """
+    if not isinstance(data_type, exp.DataType) or data_type.this in (exp.DType.UNKNOWN, exp.DType.STRUCT):
+        return []
+    if data_type.this == exp.DType.USERDEFINED:
+        return _get_column_identifiers(lookup_composite_fields(data_type, mapping) or [])
+    return [scalar_name.copy()]
+
+
+def _get_unnest_columns(
+    argument: exp.Expr, alias: exp.Identifier, resolver: Resolver | None, mapping: mappings.ObjectMapping
+) -> list[exp.Identifier]:
+    """Resolve `unnest(ARRAY[p])` using p's row type, or use the array element type.
+
+    Example:
+        `unnest(ARRAY[p])` yields the columns of table alias `p`.
+    """
+    argument = argument.unnest()
+    if isinstance(argument, exp.Array) and argument.expressions:
+        first = argument.expressions[0].unnest()
+        if resolver is not None and isinstance(first, exp.Column) and first.is_star:
+            row_source = resolver.scope.lateral_sources.get(first.table)
+        else:
+            row_source = find_whole_row_source(first, resolver)
+        if isinstance(row_source, exp.Table) and isinstance(row_source.this, exp.Identifier):
+            return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
+        if first.type and first.type.is_type(exp.DType.USERDEFINED):
+            return _get_type_columns(first.type, alias, mapping)
+    data_type = util.get_declared_type(argument)
+    if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.ARRAY or not data_type.expressions:
+        return []
+    element = data_type.expressions[0]
+    while isinstance(element, exp.DataType) and element.this == exp.DType.ARRAY and element.expressions:
+        element = element.expressions[0]
+    return _get_type_columns(element, alias, mapping)
+
+
+def rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver | None) -> None:
+    """Expand a bare row alias inside a LATERAL function to its star, so that its columns can be resolved.
+
+    SQLGlot treats an unqualified whole row inside LATERAL as an unresolved column.
+
+    Example:
+        `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` rewrites the argument `p` to `p.*`.
+    """
+    for expr in function.walk(prune=lambda node: isinstance(node, exp.Query)):
+        if find_whole_row_source(expr, resolver) is not None:
+            expr.replace(exp.Column(this=exp.Star(), table=expr.this.copy()))
+
+
+def find_whole_row_source(expression: exp.Expr, resolver: Resolver | None) -> exp.Table | None:
+    """Find p's table in a function argument like `to_jsonb(p)` if no column shadows p.
+
+    Example:
+        The unqualified argument `p` in `to_jsonb(p)` identifies table alias `p` when unshadowed.
+    """
+    if resolver is None or not isinstance(expression, exp.Column) or expression.table:
+        return None
+    source = resolver.scope.lateral_sources.get(expression.name)
+    if not isinstance(source, exp.Table) or not isinstance(source.this, exp.Identifier):
+        return None
+    if expression.name not in resolver.all_columns and not resolver.has_unknown_sources:
+        return source
+    return None

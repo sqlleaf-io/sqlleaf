@@ -15,6 +15,261 @@ WHOLE_ROW_ARGUMENT_SQL = """
     INSERT INTO dest SELECT {expression} FROM items q {join} items p ON {condition};
 """
 
+COMPOSITE_STAR_SQL = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest {query};
+"""
+
+
+def test__star_expression_on_correlated_subquery(holder):
+    sql = COMPOSITE_STAR_SQL.format(
+        query="SELECT (SELECT q FROM items q WHERE q.a = p.a LIMIT 1).* FROM items p"
+    )
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) "
+        "SELECT (SELECT q AS q FROM public.items AS q WHERE p.a = q.a LIMIT 1).a AS a, "
+        "(SELECT q AS q FROM public.items AS q WHERE p.a = q.a LIMIT 1).b AS b FROM public.items AS p"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[public.dest.b]"],
+    ]
+
+
+def test__star_expression_on_nested_scalar_subquery(holder):
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT (SELECT p FROM items p LIMIT 1))).*"), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (SELECT (SELECT p AS p FROM public.items AS p LIMIT 1) AS _col_0).a AS a, "
+        "(SELECT (SELECT p AS p FROM public.items AS p LIMIT 1) AS _col_0).b AS b"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[public.dest.b]"],
+    ]
+
+
+def test__star_expression_on_cte_whole_row_column(holder):
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query="WITH c AS (SELECT p FROM items p) SELECT (c.p).* FROM c"), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) WITH c AS (SELECT p AS p FROM public.items AS p) "
+        "SELECT (c.p).a AS a, (c.p).b AS b FROM c AS c"
+    )
+    assert h.paths == [["column[public.items.*]", "column[c.p]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__star_expression_on_window_result(holder):
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query="SELECT (FIRST_VALUE(p) OVER ()).* FROM items p"), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (FIRST_VALUE(p) OVER ()).a AS a, "
+        "(FIRST_VALUE(p) OVER ()).b AS b FROM public.items AS p"
+    )
+    assert h.paths == [
+        ["column[public.items.a]", "window[FIRST_VALUE]", "column[public.dest.a]"],
+        ["column[public.items.b]", "window[FIRST_VALUE]", "column[public.dest.b]"],
+    ]
+
+
+@pytest.mark.parametrize("fields", ["star", "named"], ids=["star", "named-fields"])
+def test__star_expression_on_jsonb_populate_record(holder, fields):
+    record = "(jsonb_populate_record(NULL::public.items, to_jsonb(p)))"
+    projections = f"{record}.*" if fields == "star" else f"{record}.a, {record}.b"
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query=f"SELECT {projections} FROM items p"), dialect=DIALECT)
+
+    record = "(JSONB_POPULATE_RECORD(CAST(NULL AS public.items), TO_JSONB(p)))"
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        f"INSERT INTO public.dest (a, b) SELECT {record}.a AS a, {record}.b AS b FROM public.items AS p"
+    )
+    assert sorted(h.paths) == [
+        ["column[public.items.*]", "function[TO_JSONB]", "function[JSONB_POPULATE_RECORD]", "column[public.dest.a]"],
+        ["column[public.items.*]", "function[TO_JSONB]", "function[JSONB_POPULATE_RECORD]", "column[public.dest.b]"],
+        ["null[NULL]", "function[CAST]", "function[JSONB_POPULATE_RECORD]", "column[public.dest.a]"],
+        ["null[NULL]", "function[CAST]", "function[JSONB_POPULATE_RECORD]", "column[public.dest.b]"],
+    ]
+
+
+def test__star_expression_on_nested_composite_field(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TYPE wrapper AS (r items, tag TEXT);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT ((s.w).r).* FROM (SELECT ROW(ROW(p.*)::items, 'x')::wrapper AS w FROM items p) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (s.r).a AS a, (s.r).b AS b "
+        "FROM (SELECT CAST(ROW(p.a, p.b) AS items) AS r FROM public.items AS p) AS s"
+    )
+    assert h.paths == [
+        [f"column[public.items.{source}]", "function[ROW]", "function[CAST]", "column[s.r]", f"column[public.dest.{dest}]"]
+        for source in ("a", "b") for dest in ("a", "b")
+    ]
+
+
+def test__star_expression_on_nested_field_of_a_scalar_subquery(holder):
+    sql = """
+    CREATE TABLE items (a INT, b TEXT);
+    CREATE TABLE batches (r items);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT ((SELECT q FROM batches q LIMIT 1).r).*;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    result = "((SELECT q AS q FROM public.batches AS q LIMIT 1).r)"
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        f"INSERT INTO public.dest (a, b) SELECT {result}.a AS a, {result}.b AS b"
+    )
+    assert h.paths == [["column[public.batches.r]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__star_expression_after_composite_text_round_trip(holder):
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query="SELECT ((p::text)::public.items).* FROM items p"), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (CAST(CAST(p AS TEXT) AS public.items)).a AS a, "
+        "(CAST(CAST(p AS TEXT) AS public.items)).b AS b FROM public.items AS p"
+    )
+    assert h.paths == [
+        ["column[public.items.*]", "function[CAST]", "function[CAST]", f"column[public.dest.{name}]"] for name in ("a", "b")
+    ]
+
+
+def test__star_expression_on_composite_array_element(holder):
+    sql = """
+    CREATE TYPE pair AS (a INT, b TEXT);
+    CREATE TABLE batches (payload pair[]);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT (p.payload)[1].* FROM batches p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (p.payload)[1].a AS a, (p.payload)[1].b AS b FROM public.batches AS p"
+    )
+    assert h.paths == [["column[public.batches.payload]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+
+
+def test__star_expression_on_array_aggregate_element(holder):
+    h = holder(
+        sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT ARRAY_AGG(p) FROM items p))[1].*"), dialect=DIALECT
+    )
+
+    value = "(SELECT ARRAY_AGG(p) AS _col_0 FROM public.items AS p)[1]"
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        f"INSERT INTO public.dest (a, b) SELECT {value}.a AS a, {value}.b AS b"
+    )
+    assert h.paths == [
+        ["column[public.items.*]", "function[ARRAY_AGG]", f"column[public.dest.{name}]"] for name in ("a", "b")
+    ]
+
+
+def test__star_expression_on_set_returning_unnest(holder):
+    sql = """
+    CREATE TYPE pair AS (a INT, b TEXT);
+    CREATE TABLE batches (payload pair[]);
+    CREATE TABLE dest (a INT, b TEXT);
+    INSERT INTO dest SELECT (UNNEST(p.payload)).* FROM batches p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (a, b) SELECT (UNNEST(p.payload)).a AS a, "
+        "(UNNEST(p.payload)).b AS b FROM public.batches AS p"
+    )
+    assert h.paths == [
+        ["column[public.batches.payload]", "function[UNNEST]", f"column[public.dest.{name}]"] for name in ("a", "b")
+    ]
+
+
+@pytest.mark.parametrize(
+    "query, transformed",
+    [
+        ("SELECT (SELECT p.* FROM items p LIMIT 1).*",
+         "SELECT (SELECT p.a AS a, p.b AS b FROM public.items AS p LIMIT 1).* AS a"),
+        ("SELECT (SELECT ROW(p.*) FROM items p LIMIT 1).*",
+         "SELECT (SELECT ROW(p.a, p.b) AS _col_0 FROM public.items AS p LIMIT 1).* AS a"),
+        ("WITH c AS (SELECT p.* FROM items p) SELECT (SELECT c FROM c LIMIT 1).*",
+         "WITH c AS (SELECT p.a AS a, p.b AS b FROM public.items AS p) SELECT (SELECT c AS c FROM c AS c LIMIT 1).* AS a"),
+        ("SELECT (SELECT p.a FROM items p LIMIT 1).*",
+         "SELECT (SELECT p.a AS a FROM public.items AS p LIMIT 1).* AS a"),
+    ],
+    ids=["multi-column", "anonymous-record", "cte-record", "scalar"],
+)
+def test__star_expression_leaves_non_expandable_subqueries_alone(holder, query, transformed):
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query=query), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == f"INSERT INTO public.dest (a) {transformed}"
+    assert h.paths == [["star[*]", "column[public.dest.a]"]]
+
+
+@pytest.mark.parametrize("host, node", [("CONCAT({})", "function[CONCAT]"), ("ARRAY[{}]", "array[]")])
+def test__star_expression_does_not_expand_in_scalar_positions(holder, host, node):
+    expression = host.format("(p).*")
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query=f"SELECT {expression} FROM items p"), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        f"INSERT INTO public.dest (a) SELECT {expression} AS a FROM public.items AS p"
+    )
+    assert h.paths == [["star[*]", node, "column[public.dest.a]"]]
+
+
+def test__star_expression_on_table_row(holder):
+    sql = """
+    CREATE TABLE items (b TEXT, a INT);
+    CREATE TABLE dest (label TEXT, id INT);
+    INSERT INTO dest SELECT ((p)).* FROM items p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (label, id) SELECT p.b AS label, p.a AS id FROM public.items AS p"
+    )
+    assert sorted(h.paths) == [
+        ["column[public.items.a]", "column[public.dest.id]"],
+        ["column[public.items.b]", "column[public.dest.label]"],
+    ]
+
+
+def test__star_expression_prefers_composite_column_to_row_alias(holder):
+    sql = """
+    CREATE TYPE pair AS (x INT, y TEXT);
+    CREATE TABLE items (p pair, unused INT);
+    CREATE TABLE dest (x INT, y TEXT);
+    INSERT INTO dest SELECT (p).* FROM items p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x, y) SELECT (p.p).x AS x, (p.p).y AS y FROM public.items AS p"
+    )
+    assert h.paths == [["column[public.items.p]", f"column[public.dest.{name}]"] for name in ("x", "y")]
+
+
+def test__star_expression_keeps_composite_column_access_next_to_row_constructor(holder):
+    sql = """
+    CREATE TYPE pair AS (x INT, y TEXT);
+    CREATE TYPE tag AS (v INT);
+    CREATE TABLE items (p pair);
+    CREATE TABLE dest (x INT, y TEXT, r tag);
+    INSERT INTO dest SELECT (p).*, ROW(9)::tag FROM items i;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x, y, r) SELECT (i.p).x AS x, (i.p).y AS y, CAST(ROW(9) AS tag) AS r FROM public.items AS i"
+    )
+    assert sorted(h.paths) == [
+        ["column[public.items.p]", "column[public.dest.x]"],
+        ["column[public.items.p]", "column[public.dest.y]"],
+        ["literal[9]", "function[ROW]", "function[CAST]", "column[public.dest.r]"],
+    ]
+
 
 def test__star_count_whole_row_on_inner_join(holder):
     sql = WHOLE_ROW_ARGUMENT_SQL.format(expression="COUNT(p.*)", join="INNER JOIN", condition="q.a = p.a")

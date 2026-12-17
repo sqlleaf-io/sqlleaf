@@ -283,9 +283,9 @@ def test__udf_row_parameter(holder):
 
     CREATE TABLE target(age INT);
     -- one row
-    INSERT INTO public.target (age) SELECT hello(row(2));
+    INSERT INTO public.target (age) SELECT hello(row(3));
     -- N rows
-    INSERT INTO public.target (age) SELECT hello(row(2)) FROM people;
+    INSERT INTO public.target (age) SELECT hello(row(3)) FROM people;
     """
     h = holder(sql=sql, dialect=DIALECT)
 
@@ -297,19 +297,21 @@ def test__udf_row_parameter(holder):
     assert query.parameters[0].type.this == exp.DataType.Type.USERDEFINED
     assert query.parameters[0].type.args.get("kind").this == "people"
 
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT (CAST(ROW(2) AS people)).age * 2 AS age) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT (CAST(ROW(3) AS people)).age * 2 AS age) AS age"]
     actual_after_1 = [h.holders[3].transformed.statement]
     assert to_sql(actual_after_1) == insert_after
 
     insert_after_from = [
-        "INSERT INTO public.target (age) SELECT (SELECT (CAST(ROW(2) AS people)).age * 2 AS age) AS age FROM public.people AS people"
+        "INSERT INTO public.target (age) SELECT (SELECT (CAST(ROW(3) AS people)).age * 2 AS age) AS age FROM public.people AS people"
     ]
     actual_after_from = [h.holders[4].transformed.statement]
     assert to_sql(actual_after_from) == insert_after_from
 
-    assert h.paths == [
+    assert sorted(h.paths) == [
         ["literal[2]", "function[MUL]", "column[public.target.age]"],
         ["literal[2]", "function[MUL]", "column[public.target.age]"],
+        ["literal[3]", "function[MUL]", "column[public.target.age]"],
+        ["literal[3]", "function[MUL]", "column[public.target.age]"],
     ]
 
 

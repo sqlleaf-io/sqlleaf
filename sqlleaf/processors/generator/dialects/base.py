@@ -35,6 +35,7 @@ from sqlleaf.models.node import (
 )
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
+from sqlleaf.util.type_resolver import lookup_composite_fields
 
 logger = logging.getLogger("sqlleaf")
 
@@ -425,34 +426,44 @@ class BaseGenerator:
             # Walk back to the left-most object so lineage points at the real source column, not the final field token.
             logger.debug(f"Found {type(expr)} inside exp.Binary")
             base: exp.Expr = expr
+            field = expr.expression if isinstance(expr, exp.Dot) else None
             while isinstance(base, (exp.Dot, exp.Bracket)):
-                base = base.this
+                if self.dialect == "postgres" and isinstance(base, exp.Dot) and isinstance(base.expression, exp.Identifier):
+                    field = base.expression
+                base = base.this.unnest() if self.dialect == "postgres" else base.this
 
             if isinstance(base, exp.Column):
                 # If the base is a Column, run it through normal Column handling.
                 logger.debug(f"Struct/Array access: processing base column {base.sql(dialect=self.dialect)}")
                 gen_ctx = gen_ctx.replace(expr=base)
                 yield from self.process(base, gen_ctx, pos_ctx)
-            elif isinstance(base, exp.Subquery) and isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier):
+            elif (isinstance(base, exp.Subquery) or self.dialect == "postgres" and isinstance(base, exp.Query)) and (
+                isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier)
+            ):
                 # Composite access on an inline subquery, e.g.:
                 #   (SELECT source.name AS name, source.age AS age FROM source).name
                 # Resolve the selected field inside the subquery scope.
-                field_name = expr.expression.name
-                selected = next((sel for sel in base.selects if sel.alias_or_name == field_name), None)
+                if self.dialect == "postgres":
+                    yield from self.process_subquery_field_source(base, field, gen_ctx, pos_ctx)
+                    return
 
+                selected = next((sel for sel in base.selects if sel.alias_or_name == field.name), None)
                 if selected is None:
                     return
 
                 scope = t.cast(Scope, gen_ctx.scope)
-                subquery_scope = next((s for s in scope.subquery_scopes if s.expression == base.this), None)
+                query = base.this
+                subquery_scope = next((s for s in scope.subquery_scopes if s.expression == query), None)
                 if subquery_scope is None:
                     return
 
-                height, width = gen_ctx.scope_positions.get_position_for_expr(base.this)
+                height, width = gen_ctx.scope_positions.get_position_for_expr(query)
                 child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
                 selected_expr = selected.unalias()
                 selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
                 yield from self.process(selected_expr, selected_ctx, child_ctx)
+            elif self.dialect == "postgres" and isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier):
+                yield from self.process_postgres_field_source(base, field, gen_ctx, pos_ctx)
             else:
                 # If the base isn't a Column (e.g., a schema-qualified routine),
                 # process only the right-hand side so that UDF/qualified-name dispatch still works
@@ -464,6 +475,89 @@ class BaseGenerator:
 
             grandparents = [expr.left, expr.right]
             yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
+
+    def process_field_source(
+        self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the source of one composite field selected from a single-column subquery.
+
+        Example: `(SELECT p FROM items p).a` processes `p.a`.
+        """
+        narrowed = self.narrow_to_field(expr, field, gen_ctx)
+        if isinstance(narrowed, (exp.Subquery, exp.Query)):
+            yield from self.process_subquery_field_source(narrowed, field, gen_ctx, pos_ctx)
+        else:
+            yield from self.process(narrowed, gen_ctx.replace(expr=narrowed), pos_ctx)
+
+    def process_subquery_field_source(
+        self, base: exp.Subquery | exp.Query, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the projection of a subquery that supplies one composite field.
+
+        Example: `(SELECT p FROM items p).a` processes `p` inside the subquery for the field `a`.
+        """
+        selected = base.selects[0] if len(base.selects) == 1 else next(
+            (sel for sel in base.selects if sel.alias_or_name == field.name), None
+        )
+        if selected is None:
+            return
+
+        scope = t.cast(Scope, gen_ctx.scope)
+        query = base.unwrap() if isinstance(base, exp.Subquery) else base
+        subquery_scope = next((s for s in scope.subquery_scopes if s.expression is query), None)
+        if subquery_scope is None:
+            return
+
+        height, width = gen_ctx.scope_positions.get_position_for_expr(query)
+        child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
+        selected_expr = selected.unalias()
+        selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
+        if len(base.selects) == 1:
+            yield from self.process_field_source(selected_expr, field, selected_ctx, child_ctx)
+        else:
+            yield from self.process(selected_expr, selected_ctx, child_ctx)
+
+    def process_postgres_field_source(
+        self, base: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the composite-valued expression a field is read from.
+
+        Example: `(UNNEST(p.payload)).a` processes `UNNEST(p.payload)`.
+        """
+        yield from self.process_field_source(base, field, gen_ctx, pos_ctx)
+
+    def narrow_to_field(self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext) -> exp.Expr:
+        """
+        Narrow a composite-valued expression to the part of it that supplies one field.
+
+        Examples: `p` -> `p.a`, `CAST(ROW(s.a, s.b) AS items)` -> `s.a`, `FIRST_VALUE(p) OVER ()` -> `FIRST_VALUE(p.a) OVER ()`
+        """
+        expr = expr.unnest()
+        scope = gen_ctx.scope
+
+        if (
+            isinstance(expr, (exp.Column, exp.TableColumn))
+            and not expr.args.get("table")
+            and isinstance(scope, Scope)
+            and expr.name in scope.selected_sources
+        ):
+            return exp.column(field.copy(), table=expr.this.copy())
+
+        if isinstance(expr, exp.Cast) and util.is_row_function(row := expr.this.unnest()):
+            fields = lookup_composite_fields(expr.to, gen_ctx.query.object_mapping) or []
+            names = [column.name for column in fields]
+            if len(names) == len(row.expressions) and field.name in names:
+                return row.expressions[names.index(field.name)]
+
+        if isinstance(expr, exp.Window) and isinstance(expr.this, (exp.FirstValue, exp.LastValue, exp.NthValue)):
+            narrowed = expr.copy()
+            narrowed.this.set("this", self.narrow_to_field(narrowed.this.this, field, gen_ctx))
+            return narrowed
+
+        return expr
 
     @process.register
     def process_var(
@@ -489,7 +583,9 @@ class BaseGenerator:
     ) -> t.Iterator[EdgeToCreate]:
         scope = gen_ctx.scope
 
-        if scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY) and isinstance(expr, exp.TableColumn) and isinstance(scope, Scope):
+        if isinstance(scope, Scope) and isinstance(expr, exp.TableColumn) and (
+            self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY)
+        ):
             # A UDTF such as 'string_agg(my_table)'
             source_table = dict(scope.references).get(expr.name)  # Should be UNNEST()
 

@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope
 
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
+from sqlleaf.util.expression import find_enclosing, find_source_scope, is_row_function
 
 
 def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> None:
@@ -24,12 +27,9 @@ def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> 
     for star in stars:
         if star.table in system_columns:
             continue
-        ancestor = star.parent
-        while ancestor is not None and id(ancestor) not in scopes:
-            ancestor = ancestor.parent
-        if ancestor is None:
+        scope = find_enclosing(star.parent, scopes)
+        if scope is None:
             continue
-        scope = scopes[id(ancestor)]
         if scope.scope_type not in (ScopeType.ROOT, ScopeType.SUBQUERY):
             continue
         _, relation = scope.selected_sources.get(star.table, (None, None))
@@ -38,11 +38,11 @@ def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> 
         if is_null_extended(star.table, scope):
             continue
 
-        if id(ancestor) not in source_columns:
-            source_columns[id(ancestor)] = [
+        if id(scope) not in source_columns:
+            source_columns[id(scope)] = [
                 resolve_source_columns(alias, scope, mapping) for alias in scope.selected_sources
             ]
-        if all(columns is not None and star.table not in columns for columns in source_columns[id(ancestor)]):
+        if all(columns is not None and star.table not in columns for columns in source_columns[id(scope)]):
             star.replace(exp.Column(this=star.args["table"].copy()))
 
 
@@ -62,7 +62,7 @@ def is_whole_row_argument(column: exp.Column) -> bool:
         if isinstance(parent, (exp.Query, exp.Tuple, exp.Values, exp.Dot, exp.Join)):
             return False
         if isinstance(parent, exp.Func):
-            return not (isinstance(parent, exp.Anonymous) and parent.name.upper() == "ROW")
+            return not is_row_function(parent)
         if isinstance(parent, (exp.Filter, exp.WithinGroup)):
             return True
         parent = parent.parent
@@ -93,10 +93,9 @@ def is_null_extended(alias: str, scope: Scope) -> bool:
     Example:
         In `FROM t q LEFT JOIN t p ON FALSE`, `p` is nullable and `q` is not.
     """
-    while alias not in scope.selected_sources:
-        if not scope.can_be_correlated or scope.parent is None:
-            return False
-        scope = scope.parent
+    scope = find_source_scope(alias, scope)
+    if scope is None:
+        return False
     _, nullable = _get_join_sources(scope.expression)
     return alias in nullable
 
@@ -130,3 +129,13 @@ def _get_join_sources(expression: exp.Expr) -> tuple[set[str], set[str]]:
         else:
             left.update(right)
     return aliases, nullable
+
+
+def rewrite_whole_row_field_access(statement: exp.Expr) -> None:
+    """Lower a normalized `(p.*).b` field selection to `p.b` for qualification."""
+    for dot in list(statement.find_all(exp.Dot)):
+        row = dot.this.unnest()
+        if isinstance(row, exp.Column) and row.is_star and row.table and isinstance(dot.expression, exp.Identifier):
+            column = row.copy()
+            column.set("this", dot.expression.copy())
+            dot.replace(column)

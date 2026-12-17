@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import typing as t
 
-from sqlglot import exp
+from sqlglot import exp, expressions
+from sqlglot.optimizer.resolver import Resolver
+from sqlglot.optimizer.scope import Scope
 
 from sqlleaf import exception, util
 from sqlleaf.typing import E
+
+T = t.TypeVar("T")
 
 
 def unwrap_expression(expr: exp.Expr) -> exp.Expr:
@@ -221,7 +225,7 @@ def is_row_function(expr: exp.Expr) -> bool:
     """
     Returns True if the given expression is the ROW() function.
     """
-    return isinstance(expr, exp.Anonymous) and expr.this.upper() == "ROW"
+    return isinstance(expr, exp.Anonymous) and expr.name.upper() == "ROW"
 
 
 def get_expression_for_column(column: exp.Column | int, expr: exp.Expr) -> tuple[exp.Expr, int]:
@@ -299,19 +303,6 @@ def get_identity_constraint(expr: exp.ColumnDef) -> exp.GeneratedAsIdentityColum
     return constraints[0] if constraints else None
 
 
-def count_block_depth(expr: exp.Expr) -> int:
-    """
-    Determine how many blocks deep we are, i.e. the number of `BEGIN .. END` statements.
-    """
-    block_depth = 0
-    parent = expr.parent
-    while parent:
-        if isinstance(parent, exp.Block):
-            block_depth += 1
-        parent = parent.parent
-    return block_depth
-
-
 def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool) -> None:
     """
     Reject Athena table options that are not allowed, based on the AWS docs for CREATE TABLE and CTAS.
@@ -343,3 +334,70 @@ def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool)
 
         if not any(isinstance(p, exp.LocationProperty) for p in expressions):
             raise exception.InvalidQueryError(message="'location' is required for ICEBERG CTAS tables")
+
+
+def get_declared_type(expr: exp.Expr) -> exp.DataType | None:
+    """Return a cast's target type, or the expression's annotated type otherwise.
+
+    Example:
+        `CAST(x AS pair)` gives `pair`, while a column annotated as `INT` gives `INT`.
+    """
+    return expr.to if isinstance(expr, exp.Cast) else expr.type
+
+
+def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifier | None:
+    if resolver is None:
+        return None
+    if isinstance(argument, exp.TableColumn):
+        alias = argument.this
+    elif isinstance(argument, exp.Column) and argument.is_star:
+        alias = argument.args.get("table")
+    elif isinstance(argument, exp.Column) and not argument.table:
+        if argument.name not in resolver.scope.selected_sources or is_ambiguous_column(argument.name, resolver):
+            return None
+        alias = argument.this
+    else:
+        return None
+    return alias if alias is not None and alias.name in resolver.scope.selected_sources else None
+
+
+def is_ambiguous_column(name: str, resolver: Resolver) -> bool:
+    """Check whether a bare identifier's source can't be conclusively determined.
+
+    Example: `total` is ambiguous when two FROM sources both expose a `total` column.
+    """
+    return name in resolver.all_columns or resolver.has_unknown_sources
+
+
+def find_enclosing(node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
+    """Walk up from a node, inclusive, to the nearest ancestor registered in `by_id` by its identity.
+
+    Example: `find_enclosing(column, {id(select): scope})` returns `scope` when `column` sits inside `select`.
+    """
+    while node is not None:
+        if id(node) in by_id:
+            return by_id[id(node)]
+        node = node.parent
+    return None
+
+
+def find_source_scope(alias: str, scope: Scope) -> Scope | None:
+    """Find the scope exposing a FROM source alias, walking out through correlated parent scopes.
+
+    Example: in `SELECT (SELECT p.x) FROM items p`, the alias `p` is found on the outer scope.
+    """
+    while alias not in scope.selected_sources:
+        if not scope.can_be_correlated or scope.parent is None:
+            return None
+        scope = scope.parent
+    return scope
+
+
+def build_row_field_access(operand: exp.Expr, field: exp.Identifier, row_alias: exp.Identifier | None) -> exp.Expr:
+    """Build a field access, preferring a relation alias over a dot on the given operand.
+
+    Example: a resolved alias `p` yields `p.x`; otherwise `(make_pair()).x` given a parenthesized operand.
+    """
+    if row_alias is not None:
+        return exp.Column(this=field.copy(), table=row_alias.copy())
+    return exp.Dot(this=operand, expression=field.copy())

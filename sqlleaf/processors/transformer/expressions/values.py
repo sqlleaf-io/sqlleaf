@@ -381,10 +381,14 @@ def _values_to_select_expr(
 
 def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
     """
-    Simplify MySQL's VALUES ROW(...) syntax by flattening the ROW() function.
+    Simplify MySQL's `VALUES ROW(...)` table value constructor, where each ROW(...) is a row of
+    the table rather than the ROW() function. sqlglot parses each such row as a one-element tuple
+    wrapping a ROW call, so it is flattened into a plain tuple of columns.
+
+    This only applies to MySQL. In PostgreSQL, ROW() is a function that produces a single record column.
 
     Example:
-        VALUES (ROW(1, 2)), (ROW(3, 4)) -> VALUES (1, 2), (3, 4)
+        VALUES ROW(1, 2), ROW(3, 4) -> VALUES (1, 2), (3, 4)
     """
     if dialect == "mysql":
         for tuple_node in values_expr.expressions:

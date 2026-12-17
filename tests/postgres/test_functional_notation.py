@@ -131,7 +131,7 @@ def test__fn_selects_field_from_composite_column(holder):
 
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO public.target (value) SELECT w.c.x AS value FROM public.source AS w"
+        == "INSERT INTO public.target (value) SELECT (w.c).x AS value FROM public.source AS w"
     )
     assert h.paths == [["column[public.source.c]", "column[public.target.value]"]]
 
@@ -167,6 +167,6 @@ def test__fn_parenthesizes_call_below_expression_star(holder):
 
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO public.target (value) SELECT (MK(p)).* AS value FROM public.source AS p"
+        == "INSERT INTO public.target (value) SELECT (MK(p)).a AS value FROM public.source AS p"
     )
-    assert h.paths == [["star[*]", "column[public.target.value]"]]
+    assert h.paths == [["column[public.source.*]", "udf[MK]", "column[public.target.value]"]]
