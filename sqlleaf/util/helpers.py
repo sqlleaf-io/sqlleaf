@@ -1,7 +1,8 @@
 import hashlib
+import typing as t
 
 
-def unique(sequence: list):
+def unique[T: t.Hashable](sequence: list[T]) -> list[T]:
     """
     Return a list of unique elements in a list while preserving insertion order.
     """
@@ -9,7 +10,7 @@ def unique(sequence: list):
     return [x for x in sequence if not (x in seen or seen.add(x))]
 
 
-def flatten(lst: list):
+def flatten(lst: list[t.Any]) -> list[t.Any]:
     """
     Flatten a potentially nested list into a single list.
     For example,
@@ -26,16 +27,16 @@ def flatten(lst: list):
     return result
 
 
-def chunks(lst, n):
+def chunks[T](lst: list[T], n: int) -> list[list[T]]:
     """
-    Yield successive n-sized chunks from lst.
+    Return successive n-sized chunks from lst.
     """
     return [lst[i : i + n] for i in range(0, len(lst), n)]
 
 
-def short_sha256_hash(text: str):
-    return hashlib.md5(text.encode()).hexdigest()[:16]
+def short_sha256_hash(text: str) -> str:
+    return hashlib.sha3_256(text.encode()).hexdigest()[:16]
 
 
-def long_sha256_hash(text: str):
-    return hashlib.md5(text.encode()).hexdigest()
+def long_sha256_hash(text: str) -> str:
+    return hashlib.sha3_256(text.encode()).hexdigest()
