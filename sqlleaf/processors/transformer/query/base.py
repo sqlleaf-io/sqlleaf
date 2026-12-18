@@ -674,7 +674,7 @@ class BaseQueryTransformer:
         # Collect every SELECT expression
         set_operation = statement.args.get("expression")
         if isinstance(set_operation, exp.SetOperation):
-            selects = list(set_operation.iter_expressions())
+            selects = [branch for branch in set_operation.iter_expressions() if not isinstance(branch, exp.With)]
         else:
             selects = [statement]
 

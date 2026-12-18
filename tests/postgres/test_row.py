@@ -738,6 +738,29 @@ def test__row_access_lateral_star_over_row_cast_from_column_pair(holder):
     ]
 
 
+def test__row_access_star_over_row_cast_in_cte_from_udf(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+    INSERT INTO public.target (first_name, last_name)
+    WITH c AS (SELECT ROW(g.*)::person AS r FROM get_users() g) SELECT (c.r).* FROM c;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "WITH c AS (SELECT g.first_name AS first_name, g.last_name AS last_name "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g) "
+        "SELECT c.first_name AS first_name, c.last_name AS last_name FROM c AS c"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[g.first_name]", "column[c.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[g.last_name]", "column[c.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def test__row_cast_alias_to_composite_column(holder):
     sql = f"""
     {COMMON_SQL}
@@ -1038,6 +1061,36 @@ def test__row_cast_star_function_union_all(holder):
             "function[ROW]",
             "function[CAST]",
             "column[v.r]",
+            "column[public.target.last_name]",
+        ],
+    ]
+
+
+def test__row_cast_star_column_alias_derived_table_expands_fields(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+    INSERT INTO target (first_name, last_name)
+    SELECT (r).* FROM (SELECT ROW(g.*)::person r FROM get_users() g) q(r);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT g.first_name AS first_name, g.last_name AS last_name FROM ("
+        "SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g"
+    )
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
             "column[public.target.last_name]",
         ],
     ]
