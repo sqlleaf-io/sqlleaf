@@ -2,13 +2,13 @@ import logging
 from collections import defaultdict
 
 from sqlglot import exp
-from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
 
 from sqlleaf import exception, util
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
+from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias, is_ambiguous_column
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from sqlleaf.util import type_resolver as ts
@@ -37,6 +37,28 @@ def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> 
             dot.set("this", exp.Paren(this=left.copy()))
 
 
+def convert_tuples_to_rows(statement: exp.Expr, dialect: str) -> None:
+    """
+    Rewrite row-valued tuples into the `ROW(..)` function so later passes only handle one form.
+
+    Tuples that are structural rather than values are kept: VALUES rows, the INSERT target/source tuple and the
+    `UPDATE .. SET (a, b) = (..)` assignment, the `DISTINCT ON (..)` list and the operands of `OVERLAPS`.
+
+    Example:
+        `SELECT (1, 2), (a, b) IN ((1, 2))` -> `SELECT ROW(1, 2), ROW(a, b) IN (ROW(1, 2))`
+    """
+    if dialect != "postgres":
+        return
+
+    for node in list(statement.find_all(exp.Tuple)):
+        parent = node.parent
+        if isinstance(parent, (exp.Values, exp.Insert, exp.Schema, exp.Distinct, exp.Overlaps)):
+            continue
+        if isinstance(parent, exp.EQ) and isinstance(parent.parent, exp.Update):
+            continue
+        node.replace(exp.Anonymous(this="ROW", expressions=node.expressions))
+
+
 def simplify_row(statement: exp.Expr, query: Query) -> None:
     """
     Simplify occurrences of the ROW() function.
@@ -48,12 +70,12 @@ def simplify_row(statement: exp.Expr, query: Query) -> None:
 
     Transformation is skipped when the ROW() cast is inside functions like UNNEST/ARRAY.
     """
-    if row_nodes := _collect_row_functions(statement):
-        _expand_row_cast_aliases(row_nodes, statement, query)
-        _simplify_field_access(row_nodes, statement, query)
+    if rows := _collect_row_functions(statement, query.object_mapping):
+        _expand_row_cast_aliases(rows, statement)
+        _simplify_field_access(statement, query)
 
 
-def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> bool:
+def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
     """Expand PostgreSQL relation stars inside rows and VALUES before assigning output names.
 
     Return whether any row changed, so callers can finish simplifying its field access.
@@ -62,29 +84,28 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> bool
         `SELECT ROW(1, (p.*), 2) FROM items p` becomes `SELECT ROW(1, p.a, p.b, 2) FROM items p`.
     """
     if mapping.dialect != "postgres":
-        return False
+        return
 
     rows = [
-        row for row in statement.find_all(exp.Tuple, exp.Anonymous)
-        if (isinstance(row, exp.Tuple) or util.is_row_function(row))
-        and any(_get_relation_star(item) is not None for item in row.expressions)
+        row for node in statement.find_all(exp.Tuple, exp.Anonymous)
+        if (row := RowConstructor.from_expression(node, mapping))
+        and any(_get_relation_star(item) is not None for item in row.items)
     ]
     if not rows:
-        return False
+        return
 
     scopes = _get_row_scopes(statement)
     rows_by_scope = defaultdict(list)
     for row in rows:
-        scope = find_enclosing(row.parent, scopes)
+        scope = find_enclosing(row.node.parent, scopes)
         if scope is not None:
             rows_by_scope[id(scope)].append(row)
 
-    changed = False
     for scope in scopes.values():
         columns_by_source = {}
         for row in rows_by_scope[id(scope)]:
             items = []
-            for item in row.expressions:
+            for item in row.items:
                 star = _get_relation_star(item)
                 if star is None:
                     items.append(item)
@@ -103,10 +124,8 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> bool
                     column.set("this", exp.to_identifier(name, quoted=True if name != name.lower() else None))
                     items.append(column)
 
-            if items != row.expressions:
-                _set_row_items(row, items)
-                changed = True
-    return changed
+            if items != row.items:
+                row.items = items
 
 
 def _get_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
@@ -135,12 +154,6 @@ def _get_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
     return scopes
 
 
-def _set_row_items(row: exp.Expr, items: list[exp.Expr]) -> None:
-    """Set the expanded items, using `ROW(7)` rather than `(7)` for a one-field record."""
-    if isinstance(row, exp.Tuple) and len(items) < 2 and not isinstance(row.parent, (exp.Values, exp.Insert)):
-        row.replace(exp.Anonymous(this="ROW", expressions=items))
-    else:
-        row.set("expressions", items)
 
 
 def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
@@ -167,7 +180,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
             item = item.parent
         host = item.parent
         is_projection = isinstance(host, (exp.Select, exp.Returning)) and item.arg_key == "expressions"
-        is_row_item = (isinstance(host, exp.Tuple) or util.is_row_function(host)) and item.arg_key == "expressions"
+        is_row_item = RowConstructor.is_row(host) and item.arg_key == "expressions"
         is_whole_item = is_projection or is_row_item
         if isinstance(right, exp.Star) and not is_whole_item:
             continue
@@ -175,7 +188,6 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
         resolver = find_enclosing(dot, resolvers)
         row_source = _resolve_row_alias(left, resolver)
         row_alias = None
-        field_defs = None
         if row_source is not None:
             row_alias, row_scope = row_source
             names = resolve_source_columns(row_alias.name, row_scope, mapping)
@@ -183,10 +195,10 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                 continue
             _preserve_unnest_columns(row_scope, row_alias.name, names)
             fields = [exp.to_identifier(name, quoted=True if name != name.lower() else None) for name in names]
-        elif isinstance(left, exp.Tuple) or util.is_row_function(left):
-            if any(value.unnest().is_star for value in left.expressions):
+        elif (row := RowConstructor.from_expression(left, mapping)) and row.cast is None:
+            if row.has_star:
                 continue
-            fields = [exp.to_identifier(f"f{i + 1}") for i in range(len(left.expressions))]
+            fields = [exp.to_identifier(name) for name in row.field_names]
         else:
             field_defs = ts.resolve_composite_fields(left, resolver, resolvers, mapping)
             if field_defs is None:
@@ -196,10 +208,11 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                 left = left.copy()
                 left.set("table", table.copy())
 
+        row = RowConstructor.from_expression(left, mapping)
         if isinstance(right, exp.Identifier):
-            _expand_dot_identifier(dot, left, right, fields, row_alias, host, is_whole_item, field_defs)
+            _expand_dot_identifier(dot, left, right, fields, row_alias, row, host, is_whole_item)
         else:
-            _expand_dot_star(item, host, left, fields, row_alias, is_projection, field_defs)
+            _expand_dot_star(item, host, left, fields, row_alias, row, is_projection, mapping)
 
 
 def _expand_dot_identifier(
@@ -208,9 +221,9 @@ def _expand_dot_identifier(
     right: exp.Identifier,
     fields: list[exp.Identifier],
     row_alias: exp.Identifier | None,
+    row: RowConstructor | None,
     host: exp.Expr,
     is_whole_item: bool,
-    field_defs: list[exp.ColumnDef] | None = None,
 ) -> None:
     """Replace `(row).field` with a direct field access when the field is declared, otherwise keep it.
 
@@ -219,9 +232,9 @@ def _expand_dot_identifier(
     """
     if not any(field.name == right.name for field in fields):
         return
-    if _is_row_cast(left) and not (is_whole_item or isinstance(host, exp.Dot)):
+    if isinstance(left, exp.Cast) and row and row.is_typed and not (is_whole_item or isinstance(host, exp.Dot)):
         return
-    value = _build_field_access(left, right, fields, row_alias, field_defs)
+    value = _build_field_access(left, right, fields, row_alias, row)
     if not isinstance(value, exp.Dot) or isinstance(left, (exp.Column, exp.TableColumn)):
         if value != dot:
             dot.replace(value)
@@ -233,8 +246,9 @@ def _expand_dot_star(
     left: exp.Expr,
     fields: list[exp.Identifier],
     row_alias: exp.Identifier | None,
+    row: RowConstructor | None,
     is_projection: bool,
-    field_defs: list[exp.ColumnDef] | None = None,
+    mapping: ObjectMapping,
 ) -> None:
     """Replace a `(row).*` item in its host list with one access per declared field.
 
@@ -242,12 +256,15 @@ def _expand_dot_star(
         `SELECT (p.payload).* FROM items p` becomes `SELECT (p.payload).x AS x, (p.payload).y AS y`
         when `payload` declares fields `x` and `y`.
     """
-    values = [_build_field_access(left, field, fields, row_alias, field_defs) for field in fields]
+    values = [_build_field_access(left, field, fields, row_alias, row) for field in fields]
     if is_projection:
         values = [exp.Alias(this=value, alias=field.copy()) for value, field in zip(values, fields)]
     index = item.index
     items = host.expressions[:index] + values + host.expressions[index + 1 :]
-    _set_row_items(host, items)
+    if host_row := RowConstructor.from_expression(host, mapping):
+        host_row.items = items
+    else:
+        host.set("expressions", items)
 
 
 def _resolve_row_alias(expression: exp.Expr, resolver: Resolver | None) -> tuple[exp.Identifier, Scope] | None:
@@ -270,7 +287,7 @@ def _build_field_access(
     field: exp.Identifier,
     fields: list[exp.Identifier],
     row_alias: exp.Identifier | None,
-    field_defs: list[exp.ColumnDef] | None = None,
+    row: RowConstructor | None = None,
 ) -> exp.Expr:
     """Select a field without losing the operand's scope, e.g. `(make_pair()).x`.
 
@@ -279,13 +296,8 @@ def _build_field_access(
     """
     if row_alias is not None:
         return build_row_field_access(left, field, row_alias)
-    row = left.this.unnest() if isinstance(left, exp.Cast) else left
-    if (isinstance(row, exp.Tuple) or util.is_row_function(row)) and len(row.expressions) == len(fields):
-        index = next(i for i, name in enumerate(fields) if name.name == field.name)
-        item = row.expressions[index].copy()
-        if isinstance(left, exp.Cast) and field_defs:
-            item = _cast_to_field_type(item, field_defs[index])
-        return item
+    if row is not None and len(row.items) == len(fields):
+        return row.extract_field(next(i for i, name in enumerate(fields) if name.name == field.name))
     operand = left.copy()
     if not isinstance(operand, (exp.Subquery, exp.Bracket)):
         operand = exp.Paren(this=operand)
@@ -325,14 +337,20 @@ def _get_relation_star(item: exp.Expr) -> exp.Column | None:
     return item if isinstance(item, exp.Column) and item.is_star and item.table else None
 
 
-def _collect_row_functions(statement: exp.Expr) -> set[exp.Anonymous]:
+def _collect_row_functions(statement: exp.Expr, mapping: ObjectMapping) -> list[RowConstructor]:
     """
-    Collect all ROW() expressions from the statement.
+    Collect all ROW() expressions from the statement, along with the cast applied to each, if any.
+
+    Example: `SELECT ROW(a)::t, ROW(b)` -> `[RowConstructor(ROW(a), cast=..), RowConstructor(ROW(b))]`
     """
-    return {node for node in statement.find_all(exp.Anonymous) if util.is_row_function(node)}
+    return [
+        RowConstructor.from_expression(node.parent if isinstance(node.parent, exp.Cast) else node, mapping)
+        for node in statement.find_all(exp.Anonymous)
+        if util.is_row_function(node)
+    ]
 
 
-def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr, query: Query) -> None:
+def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr) -> None:
     """
     Expand ROWs with casts into lists of columns, as well as expressions of the form '(alias_name).field'.
 
@@ -345,14 +363,11 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         `SELECT r FROM (SELECT ROW(a, b)::my_type AS r) AS sub` -> unchanged
         `INSERT INTO dr SELECT ROW(a, b)::my_type AS r` -> unchanged
     """
-    for row_node in row_nodes:
-        if any(item.unnest().is_star for item in row_node.expressions):
-            continue
-        cast_node = row_node.parent
-        if not isinstance(cast_node, exp.Cast):
+    for row in rows:
+        if row.has_star or row.cast is None:
             continue
 
-        alias_node = cast_node.parent
+        alias_node = row.cast.parent
         if not isinstance(alias_node, exp.Alias):
             continue
 
@@ -362,11 +377,7 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         if not _is_direct_select_expression(alias_node) or _is_inside_set_operation(alias_node):
             continue
 
-        to_type = cast_node.to.find(exp.Identifier)
-        if to_type is None:
-            continue
-
-        fields = _lookup_named_type_fields(to_type.name, query)
+        fields = row.field_names
         if not fields:
             continue
 
@@ -376,14 +387,12 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         if not _is_only_used_for_field_access(alias_node, fields, statement):
             continue
 
-        row_exprs = cast_node.this.expressions
-
-        _rewrite_field_references(alias_node, row_exprs, fields, statement)
+        _rewrite_field_references(alias_node, row.items, fields, statement)
         _expand_owner_alias_columns(alias_node, fields)
-        _expand_to_select_list(alias_node, row_exprs, fields)
+        _expand_to_select_list(alias_node, row.items, fields)
 
 
-def _simplify_field_access(row_nodes: set[exp.Anonymous], statement: exp.Expr, query: Query) -> None:
+def _simplify_field_access(statement: exp.Expr, query: Query) -> None:
     """
     Simplify field access patterns on ROW casts.
 
@@ -399,22 +408,26 @@ def _simplify_field_access(row_nodes: set[exp.Anonymous], statement: exp.Expr, q
         left = dot.this.unnest()
         right = dot.expression
 
-        cast_node = _get_row_cast(left, row_nodes)
-        if cast_node is not None:
-            _simplify_field_of_row(dot, cast_node, right, query)
-        elif left in row_nodes and isinstance(right, exp.Star) and not any(
-            item.unnest().is_star for item in left.expressions
+        row = RowConstructor.from_expression(left, query.object_mapping)
+        if row is not None and row.is_expandable:
+            _simplify_field_of_row(dot, row, right)
+        elif (
+            row is not None
+            and row.cast is None
+            and row.is_function
+            and isinstance(right, exp.Star)
+            and not row.has_star
         ):
-            _simplify_star_of_uncast_row(dot, left)
+            _simplify_star_of_uncast_row(dot, row)
         elif isinstance(left, exp.Case) and isinstance(right, exp.Identifier):
-            _simplify_field_of_case_row(dot, left, right, query, row_nodes)
+            _simplify_field_of_case_row(dot, left, right, query.object_mapping)
         elif isinstance(left, exp.Column) and isinstance(right, exp.Identifier) and (
             query.dialect != "postgres" or not left.table
         ):
             _simplify_column_field_access(dot, left, right)
 
 
-def _simplify_star_of_uncast_row(dot: exp.Dot, row_node: exp.Anonymous) -> None:
+def _simplify_star_of_uncast_row(dot: exp.Dot, row: RowConstructor) -> None:
     """
     Handle (ROW(e1, e2, e3)).* pattern without a typecast.
 
@@ -423,8 +436,7 @@ def _simplify_star_of_uncast_row(dot: exp.Dot, row_node: exp.Anonymous) -> None:
     Examples:
         `(ROW('Alice'::text, 25, 10.0)).*` -> `'Alice'::text AS f1, 25 AS f2, 10.0 AS f3`
     """
-    aliases = [f"f{i + 1}" for i in range(len(row_node.expressions))]
-    _expand_to_select_list(dot, row_node.expressions, aliases)
+    _expand_to_select_list(dot, row.items, row.field_names)
 
 
 def _simplify_column_field_access(dot: exp.Dot, column: exp.Column, field: exp.Identifier) -> None:
@@ -448,26 +460,7 @@ def _simplify_column_field_access(dot: exp.Dot, column: exp.Column, field: exp.I
     dot.replace(new_col)
 
 
-def _resolve_field_index(cast_node: exp.Cast, field_name: str, query: Query) -> tuple[list[str], int] | None:
-    """
-    Look up the field index for `field_name` in the composite type of `cast_node`.
-    Returns (fields, index) or None if the type or field is unknown.
-
-    Examples:
-        Given `ROW(a, b)::my_type` where `my_type` has fields `(x, y)`:
-        `_resolve_field_index(cast_node, "y", query)` -> `(["x", "y"], 1)`
-        `_resolve_field_index(cast_node, "z", query)` -> `None`
-    """
-    type_id = cast_node.to.find(exp.Identifier)
-    if type_id is None:
-        return None
-    fields = _lookup_named_type_fields(type_id.name, query)
-    if not fields or field_name not in fields:
-        return None
-    return fields, fields.index(field_name)
-
-
-def _simplify_field_of_row(dot: exp.Dot, cast_node: exp.Cast, right: exp.Expr, query: Query) -> None:
+def _simplify_field_of_row(dot: exp.Dot, row: RowConstructor, right: exp.Expr) -> None:
     """
     Handle (ROW(...)::my_type).field or (ROW(...)::my_type).* patterns.
 
@@ -476,51 +469,39 @@ def _simplify_field_of_row(dot: exp.Dot, cast_node: exp.Cast, right: exp.Expr, q
         `(ROW(a, b, c)::my_type).*` -> `a AS a, b AS b, c AS c`
     """
     if isinstance(right, exp.Star):
-        type_id = cast_node.to.find(exp.Identifier)
-        if type_id is None:
-            return
-        field_defs = _lookup_named_type_field_defs(type_id.name, query)
-        if field_defs:
-            items = [
-                _cast_to_field_type(item.copy(), field_def)
-                for item, field_def in zip(cast_node.this.expressions, field_defs)
-            ]
-            _expand_to_select_list(dot, items, [field_def.name for field_def in field_defs])
-    else:
-        if resolved := _resolve_field_index(cast_node, right.name, query):
-            _, idx = resolved
-            dot.replace(_extract_field(cast_node, idx, query))
+        if row.field_defs:
+            _expand_to_select_list(dot, row.extract_fields(), row.field_names)
+    elif (index := row.get_field_index(right.name)) is not None:
+        dot.replace(row.extract_field(index))
 
 
 def _simplify_field_of_case_row(
     dot: exp.Dot,
     case_node: exp.Case,
     right: exp.Identifier,
-    query: Query,
-    row_node_set: set[exp.Anonymous],
+    mapping: ObjectMapping,
 ) -> None:
     """Simplify CASE statements when a field selector is used on its result.
 
     Examples:
         `(CASE WHEN x > 1 THEN ROW(a, b)::t ELSE ROW(0, '')::t END).a` -> `CASE WHEN x > 1 THEN a ELSE 0 END`
     """
-    branch_casts: list[exp.Cast] = []
+    branch_rows: list[RowConstructor] = []
     for if_node in case_node.args.get("ifs", []):
-        c = _get_row_cast(if_node.args.get("true").unnest(), row_node_set)
-        if c is None:
+        row = _get_expandable_row(if_node.args.get("true"), mapping)
+        if row is None:
             return
-        branch_casts.append(c)
+        branch_rows.append(row)
 
-    default_cast = _get_row_cast(case_node.args.get("default").unnest(), row_node_set)
-    if not branch_casts or default_cast is None:
+    default_row = _get_expandable_row(case_node.args.get("default"), mapping)
+    if not branch_rows or default_row is None:
         return
 
     if _is_inside_unnest(dot):
         return
 
-    if resolved := _resolve_field_index(branch_casts[0], right.name, query):
-        _, field_index = resolved
-        dot.replace(_replace_row_casts_in_case(case_node, field_index, query))
+    if (field_index := branch_rows[0].get_field_index(right.name)) is not None:
+        dot.replace(_replace_row_casts_in_case(case_node, field_index, mapping))
 
 
 def _is_inside_derived_table(node: exp.Expr) -> bool:
@@ -551,7 +532,7 @@ def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> Non
     if not isinstance(table_alias, exp.TableAlias) or not table_alias.columns:
         return
 
-    idx = alias_node.parent.expressions.index(alias_node)
+    idx = alias_node.index
     columns = table_alias.columns
     if idx >= len(columns):
         return
@@ -589,7 +570,7 @@ def _is_direct_select_expression(node: exp.Expr) -> bool:
     `SELECT <node>, ...` -> True
     `SELECT func(<node>)` -> False
     """
-    return isinstance(node.parent, exp.Select) and node in node.parent.expressions
+    return isinstance(node.parent, exp.Select) and node.arg_key == "expressions"
 
 
 def _is_inside_set_operation(node: exp.Expr) -> bool:
@@ -621,7 +602,8 @@ def _rewrite_field_references(
 ) -> None:
     """Rewrite (alias_name).field references to the associated column or expression.
 
-    There are two cases to consider:
+    There are several cases to consider:
+
     1. When the ROW cast alias lives inside a subquery, dot references in the outer query
     are rewritten to qualified column references using the subquery's table alias.
     Given type `t` with fields (x, y):
@@ -633,6 +615,7 @@ def _rewrite_field_references(
     Given type `t` with fields (x, y):
         `SELECT (r).x FROM (SELECT ROW(a + 1, b)::t AS r FROM t1)`
         -> `SELECT a + 1 AS x FROM (SELECT a + 1 AS x, b AS y FROM t1)`
+
     3. When the ROW cast alias lives in a CTE, dot references outside it cannot use the CTE's inner expressions,
     so they are rewritten to the CTE's exposed columns.
     Given type `t` with fields (x, y):
@@ -678,7 +661,7 @@ def _expand_to_select_list(node: exp.Expr, expressions: list[exp.Expr], aliases:
         return
 
     select_node = node.parent
-    idx = select_node.expressions.index(node)
+    idx = node.index
     new_exprs = [exp.alias_(expressions[i].copy(), aliases[i]) for i in range(len(aliases))]
     select_node.set(
         "expressions",
@@ -686,27 +669,15 @@ def _expand_to_select_list(node: exp.Expr, expressions: list[exp.Expr], aliases:
     )
 
 
-def _is_row_cast(node: exp.Expr) -> bool:
+def _get_expandable_row(expr: exp.Expr | None, mapping: ObjectMapping) -> RowConstructor | None:
     """
-    Check if a node is a Cast of a ROW() to a USERDEFINED type.
-    """
-    return (
-        isinstance(node, exp.Cast) and util.is_row_function(node.this) and node.to.this == exp.DataType.Type.USERDEFINED
-    )
-
-
-def _get_row_cast(inner: exp.Cast, row_node_set: set[exp.Anonymous]) -> exp.Cast | None:
-    """
-    Return the Cast node if it wraps a ROW().
+    Wrap `ROW(..)::user_type` without star items, or return None for anything else.
 
     Examples:
-        `(ROW(a, b)::my_type)` -> Cast node
+        `(ROW(a, b)::my_type)` -> RowConstructor, `ROW(a, b)` -> None
     """
-    if _is_row_cast(inner) and inner.this in row_node_set and not any(
-        item.unnest().is_star for item in inner.this.expressions
-    ):
-        return inner
-    return None
+    row = RowConstructor.from_expression(expr, mapping) if expr is not None else None
+    return row if row is not None and row.is_expandable else None
 
 
 def _is_inside_unnest(node: exp.Expr) -> bool:
@@ -719,76 +690,7 @@ def _is_inside_unnest(node: exp.Expr) -> bool:
     return node.find_ancestor(exp.Unnest, exp.Array) is not None
 
 
-def _lookup_named_type_field_defs(type_name: str, query: Query) -> list[exp.ColumnDef]:
-    """
-    Return ordered field definitions (name and declared type) for a composite type.
-
-    Examples:
-        Given a type `my_type` defined as `CREATE TYPE my_type AS (x INT, y TEXT)`:
-        `_lookup_named_type_field_defs("my_type", query)` -> `[ColumnDef(x INT), ColumnDef(y TEXT)]`
-        `_lookup_named_type_field_defs("unknown_type", query)` -> `[]`
-    """
-    type_table = exp.Table(this=exp.to_identifier(type_name))
-    type_query = query.object_mapping.lookup_type_query(table=type_table, raise_on_missing=False)
-    if type_query is None:
-        return []
-    return type_query.get_column_defs()
-
-
-def _lookup_named_type_fields(type_name: str, query: Query) -> list[str]:
-    """
-    Return ordered field names for a composite type.
-
-    Examples:
-        Given a type `my_type` defined as `CREATE TYPE my_type AS (x INT, y TEXT)`:
-        `_lookup_named_type_fields("my_type", query)` -> `["x", "y"]`
-        `_lookup_named_type_fields("unknown_type", query)` -> `[]`
-    """
-    return [c.name for c in _lookup_named_type_field_defs(type_name, query)]
-
-
-def _cast_to_field_type(item: exp.Expr, field_def: exp.ColumnDef) -> exp.Expr:
-    """
-    Wrap a ROW() item in a cast to the declared type of the field it populates.
-
-    `ROW(..)::t` converts every item to its field's type, so `(ROW(1.5)::t).x` is `2` when `x` is an INT. The cast is
-    omitted only when the item is NULL or its type is known to already match.
-
-    Examples:
-        Given `CREATE TYPE t AS (x INT, y TEXT)`:
-        `1.5` for field `x` -> `CAST(1.5 AS INT)`
-        `25` for field `x` -> `25`
-        `a` (type unknown) for field `x` -> `CAST(a AS INT)`
-    """
-    kind = field_def.args.get("kind")
-    if not isinstance(kind, exp.DataType) or isinstance(item.unnest(), exp.Null):
-        return item
-    if isinstance(item, exp.Cast) and item.to == kind:
-        return item
-    item_type = annotate_types(item.copy(), dialect="postgres").type
-    if item_type is not None and not item_type.is_type(exp.DType.UNKNOWN):
-        both_text = item_type.this in exp.DataType.TEXT_TYPES and kind.this in exp.DataType.TEXT_TYPES
-        if both_text or item_type.is_type(kind):
-            return item
-    return exp.Cast(this=item, to=kind.copy())
-
-
-def _extract_field(cast_node: exp.Cast, field_index: int, query: Query) -> exp.Expr:
-    """
-    Return the k-th expression from the ROW() constructor, cast to the type of the k-th field of the row's type.
-
-    Example:
-        `CAST(ROW(a, b, c) AS my_type), field_index=1` -> `CAST(b AS TEXT)`
-    """
-    item = cast_node.this.expressions[field_index].copy()
-    type_id = cast_node.to.find(exp.Identifier)
-    field_defs = _lookup_named_type_field_defs(type_id.name, query) if type_id else []
-    if field_index < len(field_defs):
-        item = _cast_to_field_type(item, field_defs[field_index])
-    return item
-
-
-def _replace_row_casts_in_case(case_node: exp.Case, field_index: int, query: Query) -> exp.Case:
+def _replace_row_casts_in_case(case_node: exp.Case, field_index: int, mapping: ObjectMapping) -> exp.Case:
     """
     Replace every Cast(ROW(...), my_type) inside a Case expression with
     the field_index-th ROW argument.
@@ -798,8 +700,9 @@ def _replace_row_casts_in_case(case_node: exp.Case, field_index: int, query: Que
     """
     new_case = case_node.copy()
     for cast in new_case.find_all(exp.Cast):
-        if _is_row_cast(cast):
-            cast.replace(_extract_field(cast, field_index, query))
+        row = RowConstructor.from_expression(cast, mapping)
+        if row is not None and row.is_typed:
+            cast.replace(row.extract_field(field_index))
     return new_case
 
 
@@ -845,23 +748,18 @@ def transform_row_to_subquery(
     if not isinstance(data_type, exp.DataType):
         return None
 
-    type_name = data_type.sql().lower()
-    table = exp.to_table(type_name)
-    object_query = query.object_mapping.lookup_table_query(table=table, raise_on_missing=False)
-    if not object_query:
-        object_query = query.object_mapping.lookup_type_query(table=table, raise_on_missing=False)
-        if not object_query:
-            raise exception.MappingError(message=f"Unknown table or type in cast to ROW(): {type_name}")
-
-    row_expr = node.this
+    row = RowConstructor.from_expression(node, query.object_mapping)
+    if row is None or not row.is_function:
+        return None
+    if not row.field_defs:
+        raise exception.MappingError(message=f"Unknown table or type in cast to ROW(): {data_type.sql().lower()}")
 
     # Ensure column count matches
-    columns = object_query.get_column_defs()
-    if len(row_expr.expressions) != len(columns):
+    if len(row.items) != len(row.field_defs):
         return None
 
     # 2. Convert to SELECT
-    new_node = exp.select(*(val.copy() for val in row_expr.expressions))
+    new_node = exp.select(*(val.copy() for val in row.items))
 
     # 3. Apply replacement, lifting if inside a single-expression SELECT
     parent = node.parent
