@@ -359,7 +359,7 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         if _is_inside_unnest(alias_node):
             continue
 
-        if not _is_direct_select_expression(alias_node):
+        if not _is_direct_select_expression(alias_node) or _is_inside_set_operation(alias_node):
             continue
 
         to_type = cast_node.to.find(exp.Identifier)
@@ -570,6 +570,16 @@ def _is_direct_select_expression(node: exp.Expr) -> bool:
     `SELECT func(<node>)` -> False
     """
     return isinstance(node.parent, exp.Select) and node in node.parent.expressions
+
+
+def _is_inside_set_operation(node: exp.Expr) -> bool:
+    """Check if a node belongs to a branch of UNION, INTERSECT or EXCEPT.
+
+    `SELECT <node> FROM t UNION ALL SELECT ...` -> True
+    `SELECT <node> FROM t` -> False
+    """
+    select = node.find_ancestor(exp.Select)
+    return select is not None and isinstance(select.parent, exp.SetOperation)
 
 
 def _find_subquery_table_alias(select_parent: exp.Expr) -> str | None:

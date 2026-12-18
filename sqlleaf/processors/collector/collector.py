@@ -487,7 +487,7 @@ def _collect_output_into_children(query: InsertQuery | UpdateQuery | DeleteQuery
         columns = []
 
     parent_target = query.get_target_as_table()
-    returning.expand_output_star(query, statement)
+    expander.expand_output_star(query, statement)
 
     values = []
     for i, expr in enumerate(returning.expressions):
