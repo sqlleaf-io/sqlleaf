@@ -6,7 +6,7 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.processors.transformer.expressions.function_columns import qualify_function_columns
 from sqlleaf.util.expression import find_source_scope
 
@@ -72,7 +72,7 @@ def _qualify_probe(probe: exp.Select, object_mapping: ObjectMapping) -> None:
     _preserve_output_names(probe, dialect)
     annotate_types(probe, dialect=dialect, schema=object_mapping, overwrite_types=False)
     qualify_function_columns(probe, object_mapping)
-    expander.apply_qualify(probe, dialect, object_mapping, validate_columns=False)
+    qualifier.apply_qualify(probe, dialect, object_mapping, validate_columns=False)
 
 
 def _get_usable_names(probe: exp.Select) -> list[str] | None:

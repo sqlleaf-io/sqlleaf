@@ -7,7 +7,7 @@ from sqlglot import exp
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo
 from sqlleaf.util import validate_athena_table_options
 
@@ -54,7 +54,7 @@ class TableQuery(Query):
 
         # TODO: should this be done outside?
         target = util.get_table(statement.this)
-        expander.qualify_target_table(target, statement, object_mapping)
+        qualifier.qualify_target_table(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)
 

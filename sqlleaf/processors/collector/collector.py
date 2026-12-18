@@ -12,7 +12,8 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
 from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
-from sqlleaf.processors.transformer import expander, transformer
+from sqlleaf.processors.transformer import transformer
+from sqlleaf.processors.qualifier import expander, qualifier
 from sqlleaf.processors.transformer.expressions import unnest_values_inside_select
 
 logger = logging.getLogger("sqlleaf")
@@ -486,7 +487,7 @@ def _collect_output_into_children(query: InsertQuery | UpdateQuery | DeleteQuery
         columns = []
 
     parent_target = query.get_target_as_table()
-    expander.expand_output_star(query, statement)
+    returning.expand_output_star(query, statement)
 
     values = []
     for i, expr in enumerate(returning.expressions):
@@ -728,7 +729,7 @@ def _process_views_and_ctas(
 
     # The column definitions are derived here, before the Transformer runs
     unnest_values_inside_select(statement, dialect=dialect)
-    expander.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
+    qualifier.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
     col_defs = _determine_column_defs(statement, dialect, object_mapping)
 
     if statement.kind == "VIEW":

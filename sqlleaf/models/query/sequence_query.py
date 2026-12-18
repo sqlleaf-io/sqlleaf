@@ -4,7 +4,7 @@ from sqlglot import exp
 
 from sqlleaf import mappings, util
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import TargetInfo
 
 
@@ -20,7 +20,7 @@ class SequenceQuery(Query):
     ) -> None:
         source = None
         target = statement.this
-        expander.qualify_target_schema(target, statement, object_mapping)
+        qualifier.qualify_target_schema(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)
 
