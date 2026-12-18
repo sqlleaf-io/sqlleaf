@@ -412,3 +412,26 @@ def test__udf_schema_table_return(holder):
     ]
     actual_after_1 = [h.holders[3].transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
+
+
+def test__udf_composite_scalar_call_wrapped_in_row_cast(holder):
+    sql = """
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text, last_name text);
+    CREATE TYPE person AS (first_name text, last_name text);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+    INSERT INTO public.target (first_name, last_name) SELECT (x.r).* FROM (SELECT get_users() AS r) x;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert sorted(h.paths) == [
+        ["column[public.users.first_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.first_name]"],
+        ["column[public.users.first_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.last_name]"],
+        ["column[public.users.last_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.last_name]"],
+    ]
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT (x.r).first_name AS first_name, (x.r).last_name AS last_name "
+        "FROM (SELECT (SELECT CAST(ROW(m.first_name, m.last_name) AS person) AS row FROM public.users AS m LIMIT 1) AS r) AS x"
+    )

@@ -72,7 +72,10 @@ def test__select_values(holder):
         ['literal["one"]', "column[t.letter]", "column[fruit.processed.kind]"],
         ['literal["two"]', "column[t.letter]", "column[fruit.processed.kind]"],
     ]
-    assert "column[name=letter type=VARCHAR properties=[kind=derived_table table=t] position=[statement=0]]" in h.nodes_full
+    assert (
+        "column[name=letter type=VARCHAR properties=[kind=derived_table table=t] position=[statement=0]]"
+        in h.nodes_full
+    )
     assert len(h.nodes) == 8
     assert len(h.edges) == 6
 
@@ -395,10 +398,7 @@ def test__select_assorted(holder):
     INSERT INTO anything SELECT 1;
     """
     h = holder(sql=sql, dialect=DIALECT)
-    assert (
-        "array[type=ARRAY<INT> position=[query_depth=0 query_width=0 statement=1 select=0]]"
-        in h.nodes_full
-    )
+    assert "array[type=ARRAY<INT> position=[query_depth=0 query_width=0 statement=1 select=0]]" in h.nodes_full
     assert (
         'interval[name="-10.75 MINUTE" type=INTERVAL position=[query_depth=0 query_width=0 statement=1 select=1]]'  # noqa: E501
         in h.nodes_full
@@ -591,6 +591,120 @@ def test__select_union(holder, op):
     ]
     assert len(h.nodes) == 4
     assert len(h.edges) == 3
+
+
+def test__select_star_except_in_derived_table(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+
+    INSERT INTO target (first_name, last_name)
+    SELECT t.* FROM (SELECT u.* FROM users u EXCEPT SELECT g.* FROM get_users() g) t;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.nodes_full == [
+        "column[name=first_name type=TEXT properties=[kind=derived_table table=g] position=[statement=4]]",
+        "column[name=last_name type=TEXT properties=[kind=derived_table table=g] position=[statement=4]]",
+        "column[name=first_name type=TEXT properties=[kind=derived_table table=t] position=[statement=4]]",
+        "column[name=last_name type=TEXT properties=[kind=derived_table table=t] position=[statement=4]]",
+        "column[name=first_name type=TEXT properties=[kind=table table=target schema=public]]",
+        "column[name=last_name type=TEXT properties=[kind=table table=target schema=public]]",
+        "column[name=first_name type=TEXT properties=[kind=table table=users schema=public]]",
+        "column[name=last_name type=TEXT properties=[kind=table table=users schema=public]]",
+    ]
+
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "column[t.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "column[t.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "column[t.last_name]",
+            "column[public.target.last_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[t.last_name]",
+            "column[public.target.last_name]",
+        ],
+    ]
+
+
+def test__select_star_intersect_in_derived_table(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT t.* FROM (SELECT u.* FROM users u INTERSECT SELECT u2.* FROM users u2) t;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[t.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "column[t.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[t.last_name]",
+            "column[public.target.last_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[t.last_name]",
+            "column[public.target.last_name]",
+        ],
+    ]
+
+
+def test__select_parenthesized_star_over_function_in_derived_table(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+
+    INSERT INTO target (first_name, last_name)
+    SELECT s.* FROM (SELECT (g).* FROM get_users() g) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT g.first_name AS first_name, g.last_name AS last_name FROM ("
+        "SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g"
+    )
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "column[public.target.last_name]",
+        ],
+    ]
 
 
 def test__select_table_as_table(holder):

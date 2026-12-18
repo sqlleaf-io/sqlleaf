@@ -636,7 +636,7 @@ class BaseGenerator:
             if source_table:
                 if not isinstance(
                     source_table,
-                    (exp.Table, exp.Subquery, exp.Select, exp.Union, exp.Lateral, exp.Unnest),
+                    (exp.Table, exp.Subquery, exp.Select, exp.SetOperation, exp.Lateral, exp.Unnest),
                 ):
                     raise exception.GeneratorError(message=f"Unexpected source type: {type(source_table)}")
 
