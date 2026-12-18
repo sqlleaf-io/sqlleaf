@@ -908,3 +908,90 @@ def test__row_cast_field_converts_in_case_branch(holder):
         ["column[public.t1.a]", "column[public.d1.a]"],
         ["literal[1.5]", "function[CAST]", "column[public.d1.a]"],
     ]
+
+
+def test__row_cast_star_function_union_all(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+    INSERT INTO target (first_name, last_name)
+    SELECT (v.r).* FROM (
+        SELECT ROW(g.*)::person AS r FROM get_users() g
+        UNION ALL
+        SELECT ROW(u.*)::person FROM public.users u
+    ) v;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT (v.r).first_name AS first_name, (v.r).last_name AS last_name FROM ("
+        "SELECT CAST(ROW(g.first_name, g.last_name) AS person) AS r "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g "
+        "UNION ALL "
+        "SELECT CAST(ROW(u.first_name, u.last_name) AS person) AS row FROM public.users AS u) AS v"
+    )
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.last_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.last_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.last_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "function[ROW]",
+            "function[CAST]",
+            "column[v.r]",
+            "column[public.target.last_name]",
+        ],
+    ]
