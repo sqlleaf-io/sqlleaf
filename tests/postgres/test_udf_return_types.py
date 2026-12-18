@@ -101,6 +101,27 @@ def test__udf_composite_star_does_not_expand_anonymous_record(holder):
     assert h.paths == [["star[*]", "column[public.dest.a]"]]
 
 
+def test__udf_rows_from_composite_return_with_column_alias(holder):
+    sql = """
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name TEXT, last_name TEXT) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    INSERT INTO public.target (first_name, last_name)
+    SELECT s.* FROM ROWS FROM (get_pairs()) AS s(first_name, last_name);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT s.first_name AS first_name, s.last_name AS last_name "
+        "FROM (SELECT CAST('a' AS TEXT) AS first_name, CAST('b' AS TEXT) AS last_name) AS s"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "column[s.first_name]", "column[public.target.first_name]"],
+        ['literal["b"]', "function[CAST]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def to_sql(expressions: list[exp.Expr]) -> list[str]:
     return [e.sql(dialect="postgres") for e in expressions]
 

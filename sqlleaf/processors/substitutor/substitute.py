@@ -511,6 +511,17 @@ def _transform_udf_to_subquery_if_table_reference(
         SELECT FROM hello() -> SELECT FROM (SELECT ...) AS t(name, age)
         where hello() returns (name, age)
     """
+    outer_table = node.parent.parent
+    if (
+        node.parent.arg_key == "rows_from"
+        and len(outer_table.args["rows_from"]) == 1
+        and outer_table.args.get("alias")
+        and not outer_table.args.get("ordinality")
+    ):
+        # A single 'ROWS FROM' function is equivalent to a plain table function, so its body becomes the derived table
+        outer_table.replace(exp.Subquery(this=replacement_expr, alias=outer_table.args["alias"].copy()))
+        return
+
     if query.return_columns:
         alias = _get_alias(node) or "t"
         replacement_expr = _create_subquery_with_alias(replacement_expr, query, alias=alias)

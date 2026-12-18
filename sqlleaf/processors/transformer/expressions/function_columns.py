@@ -115,7 +115,7 @@ def _get_postgres_alias_columns(
 
 
 def _selects_source_star(scope: Scope | None, name: str) -> bool:
-    """Check whether a source needs star expansion, e.g. `SELECT f.*` or `SELECT *`.
+    """Check whether a source needs star expansion, e.g. `SELECT f.*`, `SELECT (f).*` or `SELECT *`.
 
     Example:
         `SELECT f.* FROM items f` needs expansion for source `f`.
@@ -123,8 +123,21 @@ def _selects_source_star(scope: Scope | None, name: str) -> bool:
     return scope is not None and isinstance(scope.expression, exp.Select) and any(
         isinstance(projection, exp.Star)
         or isinstance(projection, exp.Column) and projection.is_star and projection.table == name
+        or _is_whole_row_star(projection, name)
         for projection in scope.expression.selects
     )
+
+
+def _is_whole_row_star(projection: exp.Expr, name: str) -> bool:
+    """Check whether a projection is a parenthesized whole-row star of a bare name, e.g. `(f).*`.
+
+    Example:
+        `SELECT (f).* FROM unnest(...) AS f` is a whole-row star of `f`.
+    """
+    if not isinstance(projection, exp.Dot) or not isinstance(projection.expression, exp.Star):
+        return False
+    operand = projection.this.unnest()
+    return isinstance(operand, exp.Column) and not operand.table and operand.name == name
 
 
 def _get_postgres_function_columns(
@@ -213,7 +226,7 @@ def _get_unnest_columns(
             row_source = find_whole_row_source(first, resolver)
         if isinstance(row_source, exp.Table) and isinstance(row_source.this, exp.Identifier):
             return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
-        if first.type and first.type.is_type(exp.DType.USERDEFINED):
+        if first.type and first.type.this == exp.DType.USERDEFINED:
             return _get_type_columns(first.type, alias, mapping)
     data_type = util.get_declared_type(argument)
     if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.ARRAY or not data_type.expressions:

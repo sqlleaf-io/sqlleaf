@@ -124,6 +124,7 @@ class BaseQueryTransformer:
         qualifier.qualify_next_value_for_sequences(statement, self.query.object_mapping)
         self._add_aliases_to_udfs(statement)
         qualify_function_columns(statement, self.query.object_mapping)
+        expand_expression_stars(statement, self.query.object_mapping)
         qualifier.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
