@@ -102,7 +102,7 @@ def _get_postgres_alias_columns(
         return None
     is_populate_record = isinstance(function, exp.Anonymous) and function.name.lower() in POPULATE_RECORD_FUNCTIONS
     if isinstance(source, exp.Lateral) and is_populate_record:
-        rewrite_lateral_whole_row_arguments(function, resolver)
+        _rewrite_lateral_whole_row_arguments(function, resolver)
 
     columns = _get_system_function_columns(function, mapping) or _get_postgres_function_columns(
         source, function, name, resolver, mapping
@@ -223,7 +223,7 @@ def _get_unnest_columns(
         if resolver is not None and isinstance(first, exp.Column) and first.is_star:
             row_source = resolver.scope.lateral_sources.get(first.table)
         else:
-            row_source = find_whole_row_source(first, resolver)
+            row_source = _find_whole_row_source(first, resolver)
         if isinstance(row_source, exp.Table) and isinstance(row_source.this, exp.Identifier):
             return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
         if first.type and first.type.this == exp.DType.USERDEFINED:
@@ -237,7 +237,7 @@ def _get_unnest_columns(
     return _get_type_columns(element, alias, mapping)
 
 
-def rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver | None) -> None:
+def _rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver | None) -> None:
     """Expand a bare row alias inside a LATERAL function to its star, so that its columns can be resolved.
 
     SQLGlot treats an unqualified whole row inside LATERAL as an unresolved column.
@@ -246,11 +246,11 @@ def rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver |
         `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` rewrites the argument `p` to `p.*`.
     """
     for expr in function.walk(prune=lambda node: isinstance(node, exp.Query)):
-        if find_whole_row_source(expr, resolver) is not None:
+        if _find_whole_row_source(expr, resolver) is not None:
             expr.replace(exp.Column(this=exp.Star(), table=expr.this.copy()))
 
 
-def find_whole_row_source(expression: exp.Expr, resolver: Resolver | None) -> exp.Table | None:
+def _find_whole_row_source(expression: exp.Expr, resolver: Resolver | None) -> exp.Table | None:
     """Find p's table in a function argument like `to_jsonb(p)` if no column shadows p.
 
     Example:

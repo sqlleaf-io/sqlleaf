@@ -455,7 +455,7 @@ def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
             break
 
         visited_calls[id(node)] = node
-        apply_replacement(target_node, replacement_exprs[-1], matched_udf)
+        _apply_replacement(target_node, replacement_exprs[-1], matched_udf)
 
 
 def _find_next_udf_call(
@@ -663,7 +663,7 @@ def _transform_inner_query(
     return new_expr
 
 
-def apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> None:
+def _apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> None:
     """
     Applies the replacement of a UDF call node with its body logic.
 
@@ -832,7 +832,7 @@ def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
                 column.replace(variable.copy())
 
 
-def substitute_placeholders(statement: exp.Expr, arguments: t.Sequence[exp.Expr], object_mapping: mappings.ObjectMapping) -> exp.Expr:
+def _substitute_placeholders(statement: exp.Expr, arguments: t.Sequence[exp.Expr], object_mapping: mappings.ObjectMapping) -> exp.Expr:
     """
     Replaces MySQL '?' placeholders, in order, with the values of the EXECUTE ... USING variables.
     An undefined user variable is NULL in MySQL.
@@ -885,7 +885,7 @@ def resolve_execute_statement(
 
     prepare_stmt = matched_prepare.source_info.expression
     if prepare_stmt.find(exp.Placeholder):
-        result_expr = substitute_placeholders(prepare_stmt.copy(), execute_arguments, object_mapping)
+        result_expr = _substitute_placeholders(prepare_stmt.copy(), execute_arguments, object_mapping)
     else:
         positional_map = {str(i + 1): arg for i, arg in enumerate(execute_arguments)}
         result_expr = substitute_parameters(prepare_stmt.copy(), None, {}, positional_map)
