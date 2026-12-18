@@ -19,7 +19,7 @@ from sqlleaf.processors.transformer.expressions import (
     simplify_row,
     unnest_values_inside_select,
 )
-from sqlleaf.processors.transformer.expressions.function_columns import qualify_function_columns
+from sqlleaf.processors.qualifier.functions import qualify_function_columns
 from sqlleaf.processors.transformer.expressions.row import expand_expression_stars, expand_whole_item_stars
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
