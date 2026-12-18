@@ -5,7 +5,7 @@ from sqlglot import exp
 from sqlleaf import mappings, util
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.table_query import TableQuery
-from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TargetInfo
 from sqlleaf.util import validate_athena_table_options
 
@@ -30,7 +30,7 @@ class CTASQuery(Query):
                 source = exec_prop.this
 
         target = util.get_table(statement)
-        expander.qualify_target_table(target, statement, object_mapping)
+        qualifier.qualify_target_table(target, statement, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)

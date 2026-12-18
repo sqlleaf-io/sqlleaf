@@ -9,7 +9,7 @@ from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 from sqlleaf import exception, util
 from sqlleaf.models.query import Query, ViewQuery
 from sqlleaf.processors.substitutor import substitute
-from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.qualifier import expander, qualifier
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
     normalize_values,
@@ -120,11 +120,11 @@ class BaseQueryTransformer:
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
-        expander.qualify_sequence_names(statement, self.query.object_mapping)
-        expander.qualify_next_value_for_sequences(statement, self.query.object_mapping)
+        qualifier.qualify_sequence_names(statement, self.query.object_mapping)
+        qualifier.qualify_next_value_for_sequences(statement, self.query.object_mapping)
         self._add_aliases_to_udfs(statement)
         qualify_function_columns(statement, self.query.object_mapping)
-        expander.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
+        qualifier.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)

@@ -8,7 +8,7 @@ from sqlglot import exp
 
 from sqlleaf import exception, mappings
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.processors.transformer import expander
+from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
 
 logger = logging.getLogger("sqlleaf")
@@ -23,7 +23,7 @@ class PrepareQuery(Query):
         source, target = self.get_source_and_target_expressions(statement, dialect)
         self._ensure_no_local_variables(source, target, object_mapping)
 
-        expander.qualify_and_annotate(source, dialect, object_mapping)
+        qualifier.qualify_and_annotate(source, dialect, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = SqlObjectType.PREPARED_STATEMENT
