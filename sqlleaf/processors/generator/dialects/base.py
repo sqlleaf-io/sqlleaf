@@ -12,6 +12,7 @@ from sqlglot.optimizer.scope import ScopeType
 from sqlleaf import exception, util
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
+from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.models.node import (
     ArrayNode,
     ColumnNode,
@@ -36,7 +37,6 @@ from sqlleaf.models.node import (
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util.scope import get_lateral_source
-from sqlleaf.util.type_resolver import lookup_composite_fields
 
 logger = logging.getLogger("sqlleaf")
 
@@ -547,11 +547,11 @@ class BaseGenerator:
         ):
             return exp.column(field.copy(), table=expr.this.copy())
 
-        if isinstance(expr, exp.Cast) and util.is_row_function(row := expr.this.unnest()):
-            fields = lookup_composite_fields(expr.to, gen_ctx.query.object_mapping) or []
-            names = [column.name for column in fields]
-            if len(names) == len(row.expressions) and field.name in names:
-                return row.expressions[names.index(field.name)]
+        row = RowConstructor.from_expression(expr, gen_ctx.query.object_mapping)
+        if row is not None and row.is_function and row.cast is not None:
+            index = row.get_field_index(field.name)
+            if index is not None and len(row.field_names) == len(row.items):
+                return row.items[index]
 
         if isinstance(expr, exp.Window) and isinstance(expr.this, (exp.FirstValue, exp.LastValue, exp.NthValue)):
             narrowed = expr.copy()

@@ -14,8 +14,10 @@ def rewrite_functional_notation_columns(statement: exp.Expr, mapping: ObjectMapp
     Resolve PostgreSQL's interchangeable field and function notation before star expansion.
 
     Examples:
-        name(s) -> s.name              name(s.*) -> (s.*).name
-        x(w.c) -> (w.c).x              (s.make_row).* -> (make_row(s.*)).*
+        name(s) -> s.name
+        name(s.*) -> (s.*).name
+        x(w.c) -> (w.c).x
+        (s.make_row).* -> (make_row(s.*)).*
     """
     if mapping.dialect != "postgres":
         return

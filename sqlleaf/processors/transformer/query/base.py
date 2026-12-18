@@ -20,7 +20,11 @@ from sqlleaf.processors.transformer.expressions import (
     unnest_values_inside_select,
 )
 from sqlleaf.processors.qualifier.functions import qualify_function_columns
-from sqlleaf.processors.transformer.expressions.row import expand_expression_stars, expand_whole_item_stars
+from sqlleaf.processors.transformer.expressions.row import (
+    convert_tuples_to_rows,
+    expand_expression_stars,
+    expand_whole_item_stars,
+)
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
 
@@ -73,6 +77,7 @@ class BaseQueryTransformer:
         BEFORE the type-specific transformations.
         """
         substitute.replace_variables_in_expression(statement, self.query)
+        convert_tuples_to_rows(statement, self.query.dialect)
         unnest_values_inside_select(statement, dialect=self.query.dialect)
         self._unnest_to_query_to_select(statement)
         self._convert_table_to_select(statement)
@@ -97,9 +102,8 @@ class BaseQueryTransformer:
                     continue
             where_expr.pop()
 
-        if self.query.dialect == "postgres":
-            expand_whole_item_stars(statement, self.query.object_mapping)
-            expand_expression_stars(statement, self.query.object_mapping)
+        expand_whole_item_stars(statement, self.query.object_mapping)
+        expand_expression_stars(statement, self.query.object_mapping)
         simplify_row(statement, self.query)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 

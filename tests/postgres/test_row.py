@@ -168,13 +168,13 @@ def test__row_whole_item_star_in_implicit_row(holder):
     h = holder(sql=ROW_STAR_INSERT_SQL.format(expression="(7, p.*)"), dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (result) SELECT (7, p.a, p.b) AS result "
+        "INSERT INTO public.dest (result) SELECT ROW(7, p.a, p.b) AS result "
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["literal[7]", "column[public.dest.result]"],
-        ["column[public.items.a]", "column[public.dest.result]"],
-        ["column[public.items.b]", "column[public.dest.result]"],
+        ["literal[7]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
     ]
 
 
