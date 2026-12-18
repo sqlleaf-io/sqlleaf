@@ -353,7 +353,7 @@ def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifi
     elif isinstance(argument, exp.Column) and argument.is_star:
         alias = argument.args.get("table")
     elif isinstance(argument, exp.Column) and not argument.table:
-        if argument.name not in resolver.scope.selected_sources or is_ambiguous_column(argument.name, resolver):
+        if argument.name not in resolver.scope.selected_sources or argument.name in resolver.all_columns:
             return None
         alias = argument.this
     else:

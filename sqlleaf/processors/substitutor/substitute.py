@@ -533,6 +533,40 @@ def _replace_scalar_call(target_node: exp.Expr, replacement_expr: exp.Expr) -> N
     target_node.replace(copied)
 
 
+def _wrap_composite_return(replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> exp.Expr:
+    """
+    Wraps the projections of a scalar UDF body in `ROW(...)::<return type>` when the UDF returns a named composite type,
+    so the call evaluates to a single value of that type.
+
+    Example:
+        Given `get_users()` declared as `RETURNS person` with body `SELECT m.* FROM users m LIMIT 1`:
+            → SELECT ROW(m.*)::person FROM users AS m LIMIT 1
+    """
+    # TODO: can this rely more on the UDF's properties?
+    return_type = query.return_type
+    if (
+        not isinstance(replacement_expr, exp.Select)
+        or return_type is None
+        or not return_type.args.get("kind")
+        or not query.return_columns
+    ):
+        return replacement_expr
+
+    # A RETURNS TABLE(...) function returns rows, not a single composite value
+    returns = query.statement.find(exp.ReturnsProperty)
+    if returns is not None and (isinstance(returns.this, exp.Schema) or returns.args.get("is_table")):
+        return replacement_expr
+
+    projections = [projection.unalias().copy() for projection in replacement_expr.selects]
+    if len(projections) == 1 and isinstance(projections[0], exp.Cast) and projections[0].to == return_type:
+        return replacement_expr
+
+    row = exp.Cast(this=exp.func("ROW", *projections, dialect=query.dialect), to=return_type.copy())
+    replacement_expr = replacement_expr.copy()
+    replacement_expr.set("expressions", [row])
+    return replacement_expr
+
+
 def _get_target_node(node: exp.Anonymous) -> exp.Expr:
     """
     Returns the node to be replaced.
@@ -643,7 +677,7 @@ def apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query: 
         return
     else:
         logger.debug("Applying Scalar call replacement")
-        _replace_scalar_call(target_node, replacement_expr)
+        _replace_scalar_call(target_node, _wrap_composite_return(replacement_expr, query))
 
 
 def _replace_composite_udf_access(
