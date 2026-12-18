@@ -379,6 +379,7 @@ def _expand_row_cast_aliases(row_nodes: set[exp.Anonymous], statement: exp.Expr,
         row_exprs = cast_node.this.expressions
 
         _rewrite_field_references(alias_node, row_exprs, fields, statement)
+        _expand_owner_alias_columns(alias_node, fields)
         _expand_to_select_list(alias_node, row_exprs, fields)
 
 
@@ -538,6 +539,25 @@ def _is_inside_derived_table(node: exp.Expr) -> bool:
     return False
 
 
+def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> None:
+    """
+    Replace the alias column that names an expanded ROW() cast with the field names, keeping the list positional.
+
+    Example:
+        `SELECT (q.r).a FROM (SELECT ROW(a, b)::t AS r FROM t1) AS q(r)` -> the alias list becomes `q(a, b)`
+    """
+    owner = alias_node.find_ancestor(exp.Subquery, exp.Lateral, exp.CTE)
+    table_alias = owner.args.get("alias") if owner is not None else None
+    if not isinstance(table_alias, exp.TableAlias) or not table_alias.columns:
+        return
+
+    idx = alias_node.parent.expressions.index(alias_node)
+    columns = table_alias.columns
+    if idx >= len(columns):
+        return
+    table_alias.set("columns", columns[:idx] + [exp.to_identifier(field) for field in fields] + columns[idx + 1 :])
+
+
 def _is_only_used_for_field_access(alias_node: exp.Alias, fields: list[str], statement: exp.Expr) -> bool:
     """Check that every reference to the alias is a field access, i.e. `(r).field` or `(r).*`.
 
@@ -613,8 +633,14 @@ def _rewrite_field_references(
     Given type `t` with fields (x, y):
         `SELECT (r).x FROM (SELECT ROW(a + 1, b)::t AS r FROM t1)`
         -> `SELECT a + 1 AS x FROM (SELECT a + 1 AS x, b AS y FROM t1)`
+    3. When the ROW cast alias lives in a CTE, dot references outside it cannot use the CTE's inner expressions,
+    so they are rewritten to the CTE's exposed columns.
+    Given type `t` with fields (x, y):
+        `WITH c AS (SELECT ROW(g.a, g.b)::t AS r FROM t1 g) SELECT (c.r).x FROM c`
+        -> `WITH c AS (SELECT g.a AS x, g.b AS y FROM t1 g) SELECT c.x AS x FROM c`
     """
     subquery_table_alias = _find_subquery_table_alias(alias_node)
+    cte = alias_node.find_ancestor(exp.CTE)
 
     for dot in statement.find_all(exp.Dot):
         inner_col = dot.this.unnest()
@@ -630,6 +656,8 @@ def _rewrite_field_references(
         field_name = dot_right.name
         if subquery_table_alias:
             replacement = exp.column(field_name, table=subquery_table_alias)
+        elif cte is not None and dot.find_ancestor(exp.CTE) is not cte:
+            replacement = exp.column(field_name, table=inner_col.table or cte.alias)
         else:
             field_idx = fields.index(field_name)
             replacement = row_exprs[field_idx].copy()

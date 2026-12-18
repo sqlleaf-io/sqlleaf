@@ -750,3 +750,26 @@ def test__cte_chained_many_to_one(holder):
     ]
     assert len(h.nodes) == 9
     assert len(h.edges) == 8
+
+
+def test__cte_star_union_all_with_top_level_with(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO public.target (first_name, last_name)
+    WITH c AS (SELECT u.* FROM public.users u) SELECT c.* FROM c UNION ALL SELECT u.* FROM public.users u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "WITH c AS (SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u) "
+        "SELECT c.first_name AS first_name, c.last_name AS last_name FROM c AS c "
+        "UNION ALL SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[c.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[c.last_name]", "column[public.target.last_name]"],
+        ["column[public.users.last_name]", "column[public.target.last_name]"],
+    ]
