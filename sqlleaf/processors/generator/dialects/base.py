@@ -35,6 +35,7 @@ from sqlleaf.models.node import (
 )
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
+from sqlleaf.util.scope import get_lateral_source
 from sqlleaf.util.type_resolver import lookup_composite_fields
 
 logger = logging.getLogger("sqlleaf")
@@ -612,7 +613,7 @@ class BaseGenerator:
         if scope and isinstance(scope, Scope):
             # Lateral queries are processed differently
             if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
-                source_table = dict(scope.lateral_sources).get(expr.table)
+                source_table = get_lateral_source(scope, expr.table)
 
             elif scope.scope_type in (ScopeType.SUBQUERY, ScopeType.SET_OPERATION) and isinstance(expr, exp.Column):
                 source_table = dict(scope.references).get(expr.table)
@@ -623,7 +624,9 @@ class BaseGenerator:
                     # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
                     parent = scope.parent
                     while parent:
-                        source_table = dict(parent.references).get(expr.table) or dict(parent.lateral_sources).get(expr.table)
+                        source_table = dict(parent.references).get(expr.table) or get_lateral_source(
+                            parent, expr.table
+                        )
                         if source_table or parent.scope_type not in (ScopeType.SUBQUERY, ScopeType.SET_OPERATION):
                             break
                         parent = parent.parent

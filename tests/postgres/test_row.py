@@ -692,6 +692,52 @@ def test__row_access_lateral(holder):
     ]
 
 
+def test__row_access_lateral_over_derived_row_cast_from_udf(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_users() RETURNS person AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+    INSERT INTO public.target (first_name, last_name)
+    SELECT s.first_name, s.last_name FROM (SELECT ROW(g.*)::person AS r FROM get_users() g) x CROSS JOIN LATERAL (SELECT (x.r).*) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT s.first_name AS first_name, s.last_name AS last_name "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g "
+        "CROSS JOIN LATERAL (SELECT g.first_name AS first_name, g.last_name AS last_name) AS s"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[g.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[g.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+        ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__row_access_lateral_star_over_row_cast_from_column_pair(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    INSERT INTO public.target (first_name, last_name)
+    SELECT (s.r).* FROM public.users u CROSS JOIN LATERAL (SELECT ROW(u.first_name, u.last_name)::person AS r) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT s.first_name AS first_name, s.last_name AS last_name "
+        "FROM public.users AS u CROSS JOIN LATERAL (SELECT u.first_name AS first_name, u.last_name AS last_name) AS s"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def test__row_cast_alias_to_composite_column(holder):
     sql = f"""
     {COMMON_SQL}

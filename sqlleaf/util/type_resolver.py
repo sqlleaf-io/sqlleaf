@@ -228,10 +228,12 @@ def _find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.
 
     Example: `p.total` resolves to the unaliased `SUM(amount)` projection aliased as `total`.
     """
+    relation = source.expression.this if isinstance(source.expression, exp.Lateral) else source.expression
+    selects = relation.unnest().selects
     if outputs.count(name) == 1:
         index = outputs.index(name)
-        if index < len(source.expression.selects):
-            return source.expression.selects[index].unalias()
+        if index < len(selects):
+            return selects[index].unalias()
     return None
 
 

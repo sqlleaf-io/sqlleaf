@@ -11,6 +11,7 @@ from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext
 from sqlleaf.models.node import NodeAttributes, NodeKind
 from sqlleaf.typing import TableOrScopeType, TableSubtype, TableType
+from sqlleaf.util.scope import get_lateral_scope
 
 logger = logging.getLogger("sqlleaf")
 
@@ -143,6 +144,9 @@ class ColumnNode(NodeAttributes):
         if isinstance(scope, Scope):
             # Always try to get the Scope from sources if it exists for this alias
             logical_source = scope.sources.get(table) or source
+
+            if not isinstance(logical_source, Scope) and (lateral_scope := get_lateral_scope(scope.parent, table)):
+                logical_source = lateral_scope
 
             if not logical_source:
                 # Nested 'rows_from' queries have their aliases in 'references'
