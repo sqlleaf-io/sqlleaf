@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
-from sqlglot.optimizer.scope import Scope, traverse_scope
+from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.config import POPULATE_RECORD_FUNCTIONS
-from sqlleaf.util.type_resolver import lookup_composite_fields
+from sqlleaf.util.type_resolver import lookup_composite_fields, resolve_expression_type
 
 
 def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
@@ -34,7 +34,7 @@ def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.Objec
     for source in statement.find_all(exp.Table, exp.Lateral, exp.Unnest):
         if not isinstance(source, exp.Table) and id(source) not in resolvers:
             continue
-        function = source if isinstance(source, exp.Unnest) else source.this
+        function = source if isinstance(source, exp.Unnest) else source.this or _get_single_rows_from_unnest(source)
         if postgres and isinstance(function, exp.Dot) and isinstance(function.expression, exp.Anonymous):
             function = function.expression
 
@@ -72,6 +72,18 @@ def _get_alias_function_name(function: exp.Expr) -> str | None:
     return None
 
 
+def _get_single_rows_from_unnest(source: exp.Expr) -> exp.Unnest | None:
+    """Get the only function of a `ROWS FROM` source when it is an unnest, or None otherwise.
+
+    Example:
+        `ROWS FROM (unnest(ARRAY[1])) AS p` yields the unnest, while `ROWS FROM (f(), g())` yields None.
+    """
+    rows_from = source.args.get("rows_from") or []
+    if len(rows_from) == 1 and isinstance(rows_from[0], exp.Unnest):
+        return rows_from[0]
+    return None
+
+
 def _get_system_function_columns(function: exp.Expr, mapping: mappings.ObjectMapping) -> list[exp.Identifier]:
     """Get the alias columns of a JSON_TABLE or a known system function, or an empty list otherwise.
 
@@ -98,7 +110,7 @@ def _get_postgres_alias_columns(
     Example:
         `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` expands `p` to `p.*`, then yields the columns of `t`.
     """
-    if isinstance(function, exp.Unnest) and (not resolver or not _selects_source_star(resolver.scope.parent, name.name)):
+    if isinstance(function, exp.Unnest) and not _selects_source_columns(source.find_ancestor(exp.Select), name.name):
         return None
     is_populate_record = isinstance(function, exp.Anonymous) and function.name.lower() in POPULATE_RECORD_FUNCTIONS
     if isinstance(source, exp.Lateral) and is_populate_record:
@@ -114,30 +126,17 @@ def _get_postgres_alias_columns(
     return columns
 
 
-def _selects_source_star(scope: Scope | None, name: str) -> bool:
-    """Check whether a source needs star expansion, e.g. `SELECT f.*`, `SELECT (f).*` or `SELECT *`.
+def _selects_source_columns(select: exp.Expr | None, name: str) -> bool:
+    """Check whether a select reads fields of a source, e.g. `SELECT f.a`, `SELECT (f).*` or `SELECT *`.
+
+    A reference named like the source, e.g. `SELECT f.f FROM unnest(...) AS f`, reads a scalar's value, not a field.
 
     Example:
-        `SELECT f.* FROM items f` needs expansion for source `f`.
+        `SELECT f.a FROM items f` reads field `a` of source `f`.
     """
-    return scope is not None and isinstance(scope.expression, exp.Select) and any(
-        isinstance(projection, exp.Star)
-        or isinstance(projection, exp.Column) and projection.is_star and projection.table == name
-        or _is_whole_row_star(projection, name)
-        for projection in scope.expression.selects
+    return isinstance(select, exp.Select) and any(
+        column.table == name and column.name != name for column in select.find_all(exp.Column)
     )
-
-
-def _is_whole_row_star(projection: exp.Expr, name: str) -> bool:
-    """Check whether a projection is a parenthesized whole-row star of a bare name, e.g. `(f).*`.
-
-    Example:
-        `SELECT (f).* FROM unnest(...) AS f` is a whole-row star of `f`.
-    """
-    if not isinstance(projection, exp.Dot) or not isinstance(projection.expression, exp.Star):
-        return False
-    operand = projection.this.unnest()
-    return isinstance(operand, exp.Column) and not operand.table and operand.name == name
 
 
 def _get_postgres_function_columns(
@@ -228,7 +227,7 @@ def _get_unnest_columns(
             return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
         if first.type and first.type.this == exp.DType.USERDEFINED:
             return _get_type_columns(first.type, alias, mapping)
-    data_type = util.get_declared_type(argument)
+    data_type = resolve_expression_type(argument, resolver, {}, mapping)
     if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.ARRAY or not data_type.expressions:
         return []
     element = data_type.expressions[0]

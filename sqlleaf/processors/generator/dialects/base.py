@@ -40,7 +40,7 @@ from sqlleaf.models.node import (
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import type_resolver
-from sqlleaf.util.scope import get_lateral_source
+from sqlleaf.util.scope import get_lateral_source, get_subquery_scope
 
 logger = logging.getLogger("sqlleaf")
 
@@ -276,7 +276,7 @@ class BaseGenerator:
             # ARRAY(SELECT ...) collects every returned row, so walk the projection inside the inner query's scope
             query = expr.expressions[0]
             scope = t.cast(Scope, gen_ctx.scope)
-            subquery_scope = [s for s in scope.subquery_scopes if s.expression == query][0]
+            subquery_scope = get_subquery_scope(scope, query)
             height, width = gen_ctx.scope_positions.get_position_for_expr(query)
             child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
             yield from self.do_grandparents(
@@ -860,7 +860,7 @@ class BaseGenerator:
         logger.debug(
             "process_subquery: scope.subquery_scopes=%s, expr.this=%s", len(scope.subquery_scopes), expr.this.sql()[:40]
         )
-        subquery_scope = [s for s in scope.subquery_scopes if s.expression == expr.this][0]
+        subquery_scope = get_subquery_scope(scope, expr.this)
 
         height, width = gen_ctx.scope_positions.get_position_for_expr(expr.this)
         child_ctx = pos_ctx.replace(query_depth=height, query_width=width)

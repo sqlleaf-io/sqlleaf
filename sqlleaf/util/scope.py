@@ -17,6 +17,17 @@ def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
     return None
 
 
+def get_subquery_scope(scope: Scope, query: exp.Expr) -> Scope:
+    """
+    Find the Scope of a subquery, which may sit inside a table function such as UNNEST((SELECT ...)).
+
+    For example, in `SELECT p.a FROM UNNEST((SELECT ARRAY_AGG(a) FROM items)) AS p(a)`, the subquery
+    `SELECT ARRAY_AGG(a) FROM items` belongs to the UNNEST's scope, not to the outer SELECT's scope.
+    """
+    candidate_scopes = [*scope.subquery_scopes, *(s for udtf in scope.udtf_scopes for s in udtf.subquery_scopes)]
+    return [s for s in candidate_scopes if s.expression == query][0]
+
+
 def get_lateral_source(scope: Scope, name: str) -> exp.Expr | None:
     """
     Get the expression that a lateral scope can reference by alias, resolving derived tables
