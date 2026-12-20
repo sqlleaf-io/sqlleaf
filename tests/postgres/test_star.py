@@ -286,6 +286,68 @@ def test__star_expression_over_non_lateral_unnest_alias(holder):
     ])
 
 
+def test__star_expression_over_unnest_of_scalar_subquery_array_agg(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE TABLE dest (first_name TEXT, last_name TEXT);
+    INSERT INTO dest (first_name, last_name) SELECT (p).* FROM unnest((SELECT array_agg(ROW(u.*)::person) FROM users u)) AS p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (first_name, last_name) SELECT p.first_name AS first_name, p.last_name AS last_name "
+        "FROM UNNEST((SELECT ARRAY_AGG(CAST(ROW(u.first_name, u.last_name) AS person)) AS _col_0 FROM public.users AS u)) AS p(first_name, last_name)"
+    )
+    assert sorted(h.paths) == sorted([
+        ["column[public.users.first_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
+        ["column[public.users.last_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
+        ["column[public.users.first_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        ["column[public.users.last_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+    ])
+
+
+def test__star_expression_over_unnest_of_array_select_row_constructor(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE TABLE dest (first_name TEXT, last_name TEXT);
+    INSERT INTO dest (first_name, last_name) SELECT (p).* FROM unnest(ARRAY(SELECT ROW(u.*)::person FROM users u)) AS p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (first_name, last_name) SELECT p.first_name AS first_name, p.last_name AS last_name "
+        "FROM UNNEST(ARRAY(SELECT CAST(ROW(u.first_name, u.last_name) AS person) AS row FROM public.users AS u)) AS p(first_name, last_name)"
+    )
+    assert sorted(h.paths) == sorted([
+        ["column[public.users.first_name]", "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
+        ["column[public.users.last_name]", "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
+        ["column[public.users.first_name]", "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        ["column[public.users.last_name]", "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+    ])
+
+
+def test__star_expression_over_rows_from_unnest_of_row_literal(holder):
+    sql = """
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE TABLE dest (first_name TEXT, last_name TEXT);
+    INSERT INTO dest (first_name, last_name) SELECT (p).* FROM ROWS FROM (unnest(ARRAY[ROW('Ann', 'Lee')::person])) AS p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (first_name, last_name) SELECT p.first_name AS first_name, p.last_name AS last_name "
+        "FROM ROWS FROM (UNNEST(ARRAY[CAST(ROW('Ann', 'Lee') AS person)])) AS p(first_name, last_name)"
+    )
+    assert sorted(h.paths) == sorted([
+        ['literal["Ann"]', "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
+        ['literal["Lee"]', "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
+        ['literal["Ann"]', "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        ['literal["Lee"]', "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+    ])
+
+
 def test__star_expression_keeps_composite_column_access_next_to_row_constructor(holder):
     sql = """
     CREATE TYPE pair AS (x INT, y TEXT);

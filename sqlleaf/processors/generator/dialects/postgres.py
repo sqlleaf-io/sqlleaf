@@ -71,7 +71,7 @@ class PostgresGenerator(BaseGenerator):
         for i, col in enumerate(expr.alias_column_names):
             if col == child_column_name:
                 # Returns ColumnDef | Function | Table
-                down_expr = downstream_exprs[i]
+                down_expr = downstream_exprs[i] if len(downstream_exprs) > 1 else downstream_exprs[0]
                 if isinstance(down_expr, exp.Table) and down_expr.arg_key == "rows_from":
                     # A table function inside a 'ROWS FROM'
                     down_expr = down_expr.this
