@@ -522,3 +522,63 @@ def test__star_array_whole_row_star_is_unchanged(holder):
         "FROM public.items AS q LEFT JOIN public.items AS p ON FALSE"
     )
     assert h.paths == [["star[p]", "array[]", "column[public.dest.result]"]]
+
+
+UNNEST_ROW_SQL = """
+    CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO target SELECT (s.p).* FROM (SELECT p FROM {source}) s;
+"""
+
+
+@pytest.mark.parametrize(
+    "source, transformed_source",
+    [
+        (
+            "unnest(ARRAY[ROW('Ann', 'Lee')::person]) AS p",
+            "UNNEST(ARRAY[CAST(ROW('Ann', 'Lee') AS person)]) AS p(first_name, last_name)",
+        ),
+        (
+            "unnest(ARRAY[ROW('Ann', 'Lee')::person]) AS p WHERE TRUE",
+            "UNNEST(ARRAY[CAST(ROW('Ann', 'Lee') AS person)]) AS p(first_name, last_name)",
+        ),
+        (
+            "ROWS FROM (unnest(ARRAY[ROW('Ann', 'Lee')::person])) AS p WHERE TRUE",
+            "ROWS FROM (UNNEST(ARRAY[CAST(ROW('Ann', 'Lee') AS person)])) AS p(first_name, last_name)",
+        ),
+    ],
+    ids=["unnest", "unnest-where", "rows-from"],
+)
+def test__star_expression_on_derived_table_selecting_unnest_alias(holder, source, transformed_source):
+    h = holder(sql=UNNEST_ROW_SQL.format(source=source), dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT (p).first_name AS first_name, "
+        f"(p).last_name AS last_name FROM {transformed_source}"
+    )
+    assert h.paths == [
+        [f'literal["{value}"]', "row[]", "array[]", "function[UNNEST]", f"column[p.{field}]", f"column[public.target.{field}]"]
+        for field in ("first_name", "last_name")
+        for value in ("Ann", "Lee")
+    ]
+
+
+def test__star_expression_on_derived_table_selecting_lateral_unnest_alias(holder):
+    h = holder(
+        sql=UNNEST_ROW_SQL.format(source="users u CROSS JOIN LATERAL unnest(ARRAY[ROW(u.*)::person]) AS p"),
+        dialect=DIALECT,
+    )
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT (p).first_name AS first_name, "
+        "(p).last_name AS last_name FROM public.users AS u CROSS JOIN LATERAL "
+        "UNNEST(ARRAY[CAST(ROW(u.first_name, u.last_name) AS person)]) AS p(first_name, last_name)"
+    )
+    # Known limitation: the elements of an array aren't tracked, so every row field reaches every output
+    assert h.paths == [
+        [f"column[public.users.{source}]", "row[]", "array[]", "function[UNNEST]", f"column[p.{field}]", f"column[public.target.{field}]"]
+        for source in ("first_name", "last_name")
+        for _ in range(4)
+        for field in ("first_name", "last_name")
+    ]
