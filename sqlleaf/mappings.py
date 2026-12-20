@@ -398,8 +398,27 @@ class ObjectMapping(MappingSchema):
         normalize: bool | None = None,
     ) -> list[str]:
         if isinstance(table, exp.Table):
+            table = self._qualify_unqualified_table(table)
             self.lookup_table_query(table, raise_on_missing=False)
         return super().column_names(table, only_visible=only_visible, dialect=dialect, normalize=normalize)
+
+    def _qualify_unqualified_table(self, table: exp.Table) -> exp.Table:
+        """
+        Qualify a table that has no schema with the first of the temporary and current user schemas that holds it,
+        so a name that exists in several schemas is not ambiguous.
+
+        Example: `users` with `public.users` and `app.users` while the current user schema is `app` -> `app.users`
+        """
+        if table.db or not isinstance(table.this, exp.Identifier):
+            return table
+        for schema in (self.temporary_schema, self.current_user_schema):
+            if not schema:
+                continue
+            qualified = table.copy()
+            qualified.set("db", exp.to_identifier(schema))
+            if self._lookup_query(kind="table", obj=qualified, raise_on_missing=False) is not None:
+                return qualified
+        return table
 
     def find_columns_for_table(
         self,
@@ -647,7 +666,22 @@ def resolve_overloaded_procedure(args: list[exp.Expr], candidates: list[Procedur
         -> p_int_proc  # process_order(a INT), even though the TEXT candidate is listed first
     """
     matches = match_overloads(args, candidates, lambda a, c: match_callable_arguments(a, c.parameters), "procedure")
+    if len(matches) > 1 and any(_has_unknown_type(_get_call_arg_value(arg)) for arg in args):
+        raise exception.MappingError(f"Ambiguous procedure signatures for args with unknown types: {args}")
     return matches[0]
+
+
+def _has_unknown_type(value: exp.Expr) -> bool:
+    """
+    Whether an argument's type could not be inferred. NULL matches any type, so it is not unknown.
+
+    Example:
+        _has_unknown_type(exp.column("c", "t"))  # un-annotated column
+        -> True
+    """
+    if isinstance(value, exp.Null):
+        return False
+    return not value.type or value.type.is_type(exp.DataType.Type.UNKNOWN)
 
 
 def _get_call_arg_value(arg: exp.Expr) -> exp.Expr:
@@ -736,8 +770,8 @@ def _match_variadic_arguments(values: list[exp.Expr], array_type: exp.DataType) 
 def match_type(arg: exp.Expr, target_type: exp.DataType) -> bool:
     """Matches an argument expression to a target data type."""
     arg_type = arg.type
-    if not arg_type:
-        # If type isn't annotated, we can't be sure, but let's try to be lenient or rely on annotate_types
+    if not arg_type or arg_type.is_type(exp.DataType.Type.UNKNOWN):
+        # An unknown argument type can match any parameter; resolve_overloaded_procedure rejects the ambiguity
         return True
 
     if arg_type.this == exp.DataType.Type.VARCHAR:
@@ -762,6 +796,9 @@ def match_type(arg: exp.Expr, target_type: exp.DataType) -> bool:
         if isinstance(arg, (exp.Literal, exp.Cast)):
             return True
 
+    # A composite's kind may be stored as a str or an Identifier, so compare the names rather than the nodes
+    if arg_type.this == exp.DType.USERDEFINED and target_type.this == exp.DType.USERDEFINED:
+        return arg_type.sql().lower() == target_type.sql().lower()
     return exp.DataType.is_type(arg_type, target_type)
 
 

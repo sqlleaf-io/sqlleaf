@@ -1,9 +1,7 @@
 from sqlglot import exp
-from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf.models.query import InsertQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
-from sqlleaf.typing import E
 
 
 class InsertTransformer(BaseQueryTransformer):
@@ -17,12 +15,6 @@ class InsertTransformer(BaseQueryTransformer):
         self._remove_on_conflict(statement)
 
         return statement
-
-    def postprocess(self, statement: E) -> E:
-        # TODO: this is a hack to get the types annotated for UDF overloading to work for Inserts.
-        #  Revisit proper type annotation so that every query (not just Inserts) has its types populated to enable UDF resolution.
-        statement = annotate_types(statement, dialect=self.query.dialect, schema=self.query.object_mapping)
-        return super().postprocess(statement)
 
     def _remove_on_conflict(self, statement: exp.Insert) -> None:
         """

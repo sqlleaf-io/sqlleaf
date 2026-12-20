@@ -496,7 +496,7 @@ def test__select_lateral(holder):
         ["column[fruit.raw.age]", "column[fruit.new.age]"],
     ]
     assert h.nodes_full == [
-        "column[name=name type=UNKNOWN properties=[kind=udtf table=lat]]",
+        "column[name=name type=VARCHAR properties=[kind=udtf table=lat]]",
         "column[name=age type=INT properties=[kind=table table=new schema=fruit]]",
         "column[name=name type=VARCHAR properties=[kind=table table=new schema=fruit]]",
         "column[name=name type=VARCHAR properties=[kind=table table=processed schema=fruit]]",

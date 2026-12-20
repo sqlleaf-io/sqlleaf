@@ -170,3 +170,18 @@ def test__fn_parenthesizes_call_below_expression_star(holder):
         == "INSERT INTO public.target (value) SELECT (MK(p)).a AS value FROM public.source AS p"
     )
     assert h.paths == [["column[public.source.*]", "udf[MK]", "column[public.target.value]"]]
+
+
+def test__fn_in_update_set(holder):
+    sql = """
+    CREATE TYPE pair AS (x INT, y INT);
+    CREATE TABLE items (payload pair);
+    CREATE TABLE dest (x INT);
+    UPDATE dest SET x = x(p.payload) FROM items p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.dest (x) SELECT (p.payload).x AS x FROM public.items AS p"
+    )
+    assert h.paths == [["column[public.items.payload:x]", "column[public.dest.x]"]]

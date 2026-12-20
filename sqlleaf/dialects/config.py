@@ -10,9 +10,6 @@ from sqlleaf.dialects import DIALECT_MODULES
 if t.TYPE_CHECKING:
     from sqlleaf.models.node.edges import FunctionToEdgeMap
 
-# The functions that expand a JSON record's fields into columns (e.g. json_populate_record(NULL::pair, '{}'))
-POPULATE_RECORD_FUNCTIONS = {"json_populate_record", "jsonb_populate_record", "json_populate_recordset", "jsonb_populate_recordset"}
-
 
 class DialectConfig:
     # A registry to store subclasses
@@ -31,6 +28,12 @@ class DialectConfig:
     DEFAULT_PROCEDURE_LANGUAGE: str = ""
     # The functions that take a sequence name as their first argument (e.g. nextval('my_seq'))
     SEQUENCE_FUNCTIONS: list[str] = []
+    # The functions that expand a JSON record's fields into columns (e.g. json_populate_record(NULL::pair, '{}'))
+    POPULATE_RECORD_FUNCTIONS: list[str] = []
+    # Whether the dialect has user-defined composite types, whose fields and function outputs are resolved by type
+    SUPPORTS_COMPOSITE_TYPES: bool = False
+    # Maps system function names to their returned column names. Used for star expansion
+    SYSTEM_FUNCTIONS: dict[str, list[str]] = {}
     # Metadata fields, keyed by their suffix (e.g. '$files' in 'my_table$files'), mapped to their column names and types
     METADATA_FIELDS: dict[str, dict[str, str]] = {}
 
@@ -46,13 +49,6 @@ class DialectConfig:
         Represents system columns.
         """
         return []
-
-    @property
-    def SYSTEM_FUNCTIONS(self) -> dict[str, list[str]]:
-        """
-        Represents system functions.
-        """
-        return {}
 
     def get_function_from_registry(self, name: str, arity: int) -> FunctionToEdgeMap | None:
         """Returns the registry entry for a function call, or None if the dialect has no function registry."""

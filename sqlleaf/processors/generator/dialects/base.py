@@ -264,10 +264,8 @@ class BaseGenerator:
         SELECT ARRAY(SELECT p.a FROM items p) AS result
         """
         array_ctx = gen_ctx
-        if gen_ctx.data_type.is_type(exp.DType.UNKNOWN):
-            element_type = self.get_array_element_type(expr)
-            if element_type:
-                array_ctx = gen_ctx.replace(new_data_type=exp.DataType(this=exp.DataType.Type.ARRAY, expressions=[element_type], nested=True))
+        if gen_ctx.data_type.is_type(exp.DType.UNKNOWN) and expr.type and expr.is_type(exp.DType.ARRAY):
+            array_ctx = gen_ctx.replace(new_data_type=expr.type)
 
         parent = self.create_node(ArrayNode().with_context(array_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
@@ -285,22 +283,6 @@ class BaseGenerator:
             return
 
         yield from self.do_grandparents(expr.expressions, parent, gen_ctx, pos_ctx)
-
-    @staticmethod
-    def get_array_element_type(expr: exp.Array) -> exp.DataType | None:
-        """
-        Return the first known element type of an array constructor, e.g. ARRAY(SELECT a FROM items) -> INT
-        """
-        if len(expr.expressions) == 1 and isinstance(expr.expressions[0], exp.Select):
-            elements = expr.expressions[0].selects
-        else:
-            elements = expr.expressions
-
-        for element in elements:
-            element_type = element.unalias().type
-            if element_type and not element_type.is_type(exp.DType.UNKNOWN):
-                return element_type
-        return None
 
     @process.register
     def process_window(

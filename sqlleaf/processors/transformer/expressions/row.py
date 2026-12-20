@@ -3,44 +3,18 @@ from collections import defaultdict
 
 from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
-from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
+from sqlglot.optimizer.scope import Scope
 
 from sqlleaf import exception, util
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias, is_ambiguous_column
+from sqlleaf.util.scope import build_row_scopes
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
-from sqlleaf.util import type_resolver as ts
+from sqlleaf.util.type_annotator import CompositeTypeAnnotator
 
 logger = logging.getLogger("sqlleaf")
-
-
-def restore_composite_column_types(statement: exp.Expr) -> None:
-    """
-    Restore the user-defined type name of a column that reads from a derived table.
-
-    sqlglot drops the name of a user-defined type when it merges the branches of a UNION, leaving a bare
-    `USER-DEFINED`. The type is copied from the projection the column reads instead.
-
-    Example:
-        `v.r` in `FROM (SELECT CAST(ROW(1) AS person) AS r UNION ALL SELECT ...) v` is typed `person`.
-    """
-    for scope in traverse_scope(statement):
-        for column in scope.find_all(exp.Column):
-            data_type = column.type
-            if not (isinstance(data_type, exp.DataType) and data_type.this == exp.DType.USERDEFINED):
-                continue
-            if data_type.args.get("kind"):
-                continue
-            source = scope.sources.get(column.table)
-            if not isinstance(source, Scope):
-                continue
-            projection = next((select for select in source.expression.selects if select.alias_or_name == column.name), None)
-            if projection is not None and isinstance(projection.type, exp.DataType) and projection.type.args.get("kind"):
-                new_type = projection.type.copy()
-                column.type = new_type
-                logger.debug(f"Set type on column '{column.type}' to '{new_type}'")
 
 
 def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> None:
@@ -121,7 +95,7 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
     if not rows:
         return
 
-    scopes = _get_row_scopes(statement)
+    scopes = build_row_scopes(statement)
     rows_by_scope = defaultdict(list)
     for row in rows:
         scope = find_enclosing(row.node.parent, scopes)
@@ -149,38 +123,11 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                 for name in columns:
                     column = star.copy()
                     column.set("this", exp.to_identifier(name, quoted=True if name != name.lower() else None))
+                    column.type = None  # the copied star's type is not the column's type
                     items.append(column)
 
             if items != row.items:
                 row.items = items
-
-
-def _get_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
-    """Resolve SELECT scopes and build a probe for DML row expressions.
-
-    Example: `UPDATE t SET (a, b) = ROW((p).*) FROM items p` sees both `t` and `p`.
-    """
-    scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
-    merge = statement if isinstance(statement, exp.Merge) else statement.find_ancestor(exp.Merge)
-    if merge is not None:
-        dml, source = merge, merge.args["using"]
-    elif isinstance(statement, exp.Update):
-        dml, source = statement, statement.this
-    else:
-        dml = source = None
-
-    if dml is not None:
-        # SQLGlot only scopes the FROM/USING relation, not the assignment or action.
-        probe = exp.select().from_(source.copy(), copy=False)
-        if isinstance(dml, exp.Update) and (from_ := dml.args.get("from_")):
-            probe.set("joins", [exp.Join(this=from_.this.copy())])
-        if with_ := dml.args.get("with_"):
-            probe.set("with_", with_.copy())
-        scopes[id(dml)] = build_scope(probe)
-
-    return scopes
-
-
 
 
 def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
@@ -196,7 +143,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
     dots = list(statement.find_all(exp.Dot))
     if not dots:
         return
-    resolvers = {key: Resolver(scope, mapping) for key, scope in _get_row_scopes(statement).items()}
+    annotator = CompositeTypeAnnotator(statement, mapping)
     for dot in reversed(dots):
         left = dot.this.unnest()
         right = dot.expression
@@ -212,7 +159,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
         if isinstance(right, exp.Star) and not is_whole_item:
             continue
 
-        resolver = find_enclosing(dot, resolvers)
+        resolver = find_enclosing(dot, annotator.resolvers)
         row_source = _resolve_row_alias(left, resolver)
         row_alias = None
         if row_source is not None:
@@ -227,7 +174,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                 continue
             fields = [exp.to_identifier(name) for name in row.field_names]
         else:
-            field_defs = ts.resolve_composite_fields(left, resolver, resolvers, mapping)
+            field_defs = annotator.fields_of(left, resolver)
             if field_defs is None:
                 continue
             fields = [field.this for field in field_defs]
