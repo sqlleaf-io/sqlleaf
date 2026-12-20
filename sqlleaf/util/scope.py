@@ -1,5 +1,6 @@
 from sqlglot import exp
 from sqlglot.optimizer import Scope
+from sqlglot.optimizer.scope import build_scope, traverse_scope
 
 
 def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
@@ -38,3 +39,29 @@ def get_lateral_source(scope: Scope, name: str) -> exp.Expr | None:
     """
     source = dict(scope.lateral_sources).get(name)
     return source.expression if isinstance(source, Scope) else source
+
+
+def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
+    """Resolve SELECT scopes and build a probe for DML row expressions.
+
+    Example: `UPDATE t SET (a, b) = ROW((p).*) FROM items p` sees both `t` and `p`.
+    """
+    scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
+    merge = statement if isinstance(statement, exp.Merge) else statement.find_ancestor(exp.Merge)
+    if merge is not None:
+        dml, source = merge, merge.args["using"]
+    elif isinstance(statement, exp.Update):
+        dml, source = statement, statement.this
+    else:
+        dml = source = None
+
+    if dml is not None:
+        # SQLGlot only scopes the FROM/USING relation, not the assignment or action.
+        probe = exp.select().from_(source.copy(), copy=False)
+        if isinstance(dml, exp.Update) and (from_ := dml.args.get("from_")):
+            probe.set("joins", [exp.Join(this=from_.this.copy())])
+        if with_ := dml.args.get("with_"):
+            probe.set("with_", with_.copy())
+        scopes[id(dml)] = build_scope(probe)
+
+    return scopes

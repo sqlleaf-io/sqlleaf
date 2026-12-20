@@ -3,10 +3,10 @@ import logging
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer import RULES, optimize
-from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf import exception, util
+from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, ViewQuery
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.qualifier import expander, qualifier
@@ -24,10 +24,10 @@ from sqlleaf.processors.transformer.expressions.row import (
     convert_tuples_to_rows,
     expand_expression_stars,
     expand_whole_item_stars,
-    restore_composite_column_types,
 )
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
+from sqlleaf.util.type_annotator import annotate_statement
 
 logger = logging.getLogger("sqlleaf")
 
@@ -40,6 +40,16 @@ EXCLUDE_OPTIMIZER_RULES = [
     "optimize_joins",  # Preserve join types (e.g. CROSS APPLY is not a CROSS JOIN)
 ]
 LOG_TRANSFORMATIONS = True
+
+
+def annotate_rule(expression: exp.Expr, schema: ObjectMapping) -> exp.Expr:
+    """
+    Optimizer rule that annotates through sqlleaf's annotation pass, so known types are never reset to UNKNOWN.
+
+    Example: `optimize(stmt, rules=[..., annotate_rule, canonicalize, simplify])`
+    """
+    annotate_statement(expression, schema, overwrite_types=True)
+    return expression
 
 
 class BaseQueryTransformer:
@@ -105,6 +115,7 @@ class BaseQueryTransformer:
 
         expand_whole_item_stars(statement, self.query.object_mapping)
         expand_expression_stars(statement, self.query.object_mapping)
+        annotate_statement(statement, self.query.object_mapping)
         simplify_row(statement, self.query)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 
@@ -112,6 +123,7 @@ class BaseQueryTransformer:
             self._convert_insert_defaults_to_values(statement)
 
         statement = normalize_values(self.query, statement)
+        annotate_statement(statement, self.query.object_mapping)
         return statement
 
     def postprocess(self, statement: E) -> E:
@@ -121,7 +133,7 @@ class BaseQueryTransformer:
         """
         if self.query.dialect == "postgres":
             rewrite_whole_row_field_access(statement)
-        statement = annotate_types(statement, dialect=self.query.dialect, schema=self.query.object_mapping, overwrite_types=False)
+        annotate_statement(statement, self.query.object_mapping)
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
@@ -134,8 +146,8 @@ class BaseQueryTransformer:
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
+        annotate_statement(statement, self.query.object_mapping)
         # statement = self._add_missing_table_alias_columns(statement)
-        restore_composite_column_types(statement)
 
         if statement.find(exp.Values):
             raise exception.InvalidQueryError(
@@ -462,7 +474,8 @@ class BaseQueryTransformer:
         """
         Return a list of sqlglot.optimizer rules to use.
         """
-        return [r for r in RULES if getattr(r, "__name__", None) not in exclude_rules]
+        rules = [r for r in RULES if getattr(r, "__name__", None) not in exclude_rules]
+        return [annotate_rule if getattr(r, "__name__", None) == "annotate_types" else r for r in rules]
 
     def _get_validation_and_exclusion_rules(self, statement: E) -> tuple[bool, list[str]]:
         """
@@ -480,11 +493,6 @@ class BaseQueryTransformer:
         # For example, after substitution of 'MY_UDF(people.*)' with 'MY_UDF = SELECT $1.age AS age'
         if isinstance(statement, exp.Select) and not statement.args.get("from"):
             validate_columns = False
-
-        if not validate_columns:
-            # Prevent overwriting known types to 'UNKNOWN' (sqlglot can't resolve non-table sources)
-            # This occurs when we've already added the types after the conversion from COPY into INSERT
-            exclude_rules += ["annotate_types"]
 
         return validate_columns, exclude_rules
 
@@ -688,7 +696,8 @@ class BaseQueryTransformer:
         for select in selects:
             for i, ins in enumerate(insert_columns):
                 # Overwrite the aliases because sqlglot may have added incorrect ones
-                select.selects[i] = select.selects[i].as_(ins)
+                projection = select.selects[i]
+                projection.replace(projection.as_(ins))
 
     def _extract_insert_columns(
         self, statement: exp.Insert, target: exp.Table | exp.Schema, include_system: bool = False

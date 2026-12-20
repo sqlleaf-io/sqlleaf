@@ -5,8 +5,8 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf import exception, mappings, util
-from sqlleaf.dialects.config import POPULATE_RECORD_FUNCTIONS
-from sqlleaf.util.type_resolver import lookup_composite_fields, resolve_expression_type
+from sqlleaf.util.type_annotator import CompositeTypeAnnotator
+from sqlleaf.util.type_resolver import lookup_composite_fields
 
 
 def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
@@ -22,20 +22,22 @@ def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.Objec
     ->
         SELECT * FROM JSON_EACH_TEXT() AS JSON_EACH_TEXT(key, value)
     """
-    postgres = object_mapping.dialect == "postgres"
+    config = object_mapping.dialect_config
     resolvers = {}
-    if postgres and statement.find(exp.Lateral, exp.Unnest):
+    annotator = None
+    if config.SUPPORTS_COMPOSITE_TYPES and statement.find(exp.Lateral, exp.Unnest):
         resolvers = {
             id(scope.expression): Resolver(scope, object_mapping)
             for scope in traverse_scope(statement)
             if scope.is_udtf
         }
+        annotator = CompositeTypeAnnotator(statement, object_mapping)
 
     for source in statement.find_all(exp.Table, exp.Lateral, exp.Unnest):
         if not isinstance(source, exp.Table) and id(source) not in resolvers:
             continue
         function = source if isinstance(source, exp.Unnest) else source.this or _get_single_rows_from_unnest(source)
-        if postgres and isinstance(function, exp.Dot) and isinstance(function.expression, exp.Anonymous):
+        if config.SUPPORTS_COMPOSITE_TYPES and isinstance(function, exp.Dot) and isinstance(function.expression, exp.Anonymous):
             function = function.expression
 
         function_name = _get_alias_function_name(function)
@@ -44,16 +46,12 @@ def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.Objec
 
         alias = source.args.get("alias")
         name = alias.this if alias and alias.this else exp.to_identifier(function_name)
-        if postgres:
-            columns = _get_postgres_alias_columns(source, function, name, resolvers.get(id(source)), object_mapping)
-        else:
-            columns = _get_system_function_columns(function, object_mapping)
-
+        columns = _get_alias_columns(source, function, name, resolvers.get(id(source)), annotator, object_mapping)
         if not columns:
             continue
         if not alias:
             source.set("alias", exp.TableAlias(this=name.copy(), columns=columns))
-        elif len(alias.columns) < len(columns) and (postgres or not alias.columns):
+        elif len(alias.columns) < len(columns) and (config.SUPPORTS_COMPOSITE_TYPES or not alias.columns):
             alias.set("columns", [c.copy() for c in alias.columns] + columns[len(alias.columns):])
 
 
@@ -98,33 +96,41 @@ def _get_system_function_columns(function: exp.Expr, mapping: mappings.ObjectMap
     return []
 
 
-def _get_postgres_alias_columns(
+def _get_alias_columns(
     source: exp.Expr,
     function: exp.Expr,
     name: exp.Identifier,
     resolver: Resolver | None,
+    annotator: CompositeTypeAnnotator | None,
     mapping: mappings.ObjectMapping,
-) -> list[exp.Identifier] | None:
-    """Get the PostgreSQL alias columns of a function source, or None if the source must be skipped.
+) -> list[exp.Identifier]:
+    """Get the alias columns of a function source, or an empty list if it has none or must be skipped.
+
+    Known system functions are resolved for every dialect. Dialects with composite types also resolve
+    the columns by type.
 
     Example:
         `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` expands `p` to `p.*`, then yields the columns of `t`.
     """
+    columns = _get_system_function_columns(function, mapping)
+    if not mapping.dialect_config.SUPPORTS_COMPOSITE_TYPES:
+        return columns
+
     select = source.find_ancestor(exp.Select)
     reads_fields = _selects_source_columns(select, name.name)
     reads_row = _selects_whole_row(select, name.name)
     if isinstance(function, exp.Unnest) and not (reads_fields or reads_row):
-        return None
-    is_populate_record = isinstance(function, exp.Anonymous) and function.name.lower() in POPULATE_RECORD_FUNCTIONS
+        return []
+    is_populate_record = (
+        isinstance(function, exp.Anonymous) and function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS
+    )
     if isinstance(source, exp.Lateral) and is_populate_record:
         _rewrite_lateral_whole_row_arguments(function, resolver)
 
-    columns = _get_system_function_columns(function, mapping) or _get_postgres_function_columns(
-        source, function, name, resolver, mapping
-    )
-    if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns or []] == [name.name]:
+    columns = columns or _get_function_columns_by_type(source, function, name, resolver, annotator, mapping)
+    if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns] == [name.name]:
         # A bare reference to a scalar element is the element's value, which SQLGlot resolves itself
-        return None
+        return []
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
         function.set("offset", exp.to_identifier("ordinality"))
     elif columns and source.args.get("ordinality"):
@@ -156,11 +162,12 @@ def _selects_whole_row(select: exp.Expr | None, name: str) -> bool:
     )
 
 
-def _get_postgres_function_columns(
+def _get_function_columns_by_type(
     source: exp.Expr,
     function: exp.Func,
     alias: exp.Identifier,
     resolver: Resolver | None,
+    annotator: CompositeTypeAnnotator | None,
     mapping: mappings.ObjectMapping,
 ) -> list[exp.Identifier]:
     """Get output names, e.g. `get_users() f` returns the fields of `users`.
@@ -174,7 +181,7 @@ def _get_postgres_function_columns(
         columns = []
         scalar_name = alias if len(function.expressions) == 1 else exp.to_identifier("unnest")
         for argument in function.expressions:
-            element_columns = _get_unnest_columns(argument, scalar_name, resolver, mapping)
+            element_columns = _get_unnest_columns(argument, scalar_name, resolver, annotator, mapping)
             if not element_columns:
                 return []
             columns.extend(element_columns)
@@ -192,9 +199,9 @@ def _get_postgres_function_columns(
             return _get_column_identifiers(udf.return_columns)
         return _get_type_columns(udf.return_type, alias, mapping)
 
-    if function.name.lower() in POPULATE_RECORD_FUNCTIONS and function.expressions:
+    if function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS and function.expressions:
         argument = function.expressions[0].unnest()
-        data_type = util.get_declared_type(argument)
+        data_type = annotator.type_of(argument) if annotator else util.get_declared_type(argument)
         if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.USERDEFINED:
             return []
         return _get_type_columns(data_type, alias, mapping)
@@ -226,7 +233,11 @@ def _get_type_columns(
 
 
 def _get_unnest_columns(
-    argument: exp.Expr, alias: exp.Identifier, resolver: Resolver | None, mapping: mappings.ObjectMapping
+    argument: exp.Expr,
+    alias: exp.Identifier,
+    resolver: Resolver | None,
+    annotator: CompositeTypeAnnotator | None,
+    mapping: mappings.ObjectMapping,
 ) -> list[exp.Identifier]:
     """Resolve `unnest(ARRAY[p])` using p's row type, or use the array element type.
 
@@ -242,9 +253,10 @@ def _get_unnest_columns(
             row_source = _find_whole_row_source(first, resolver)
         if isinstance(row_source, exp.Table) and isinstance(row_source.this, exp.Identifier):
             return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
-        if first.type and first.type.this == exp.DType.USERDEFINED:
-            return _get_type_columns(first.type, alias, mapping)
-    data_type = resolve_expression_type(argument, resolver, {}, mapping)
+        first_type = annotator.type_of(first) if annotator else first.type
+        if first_type and first_type.this == exp.DType.USERDEFINED:
+            return _get_type_columns(first_type, alias, mapping)
+    data_type = annotator.type_of(argument) if annotator else argument.type
     if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.ARRAY or not data_type.expressions:
         return []
     element = data_type.expressions[0]

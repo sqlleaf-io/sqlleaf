@@ -26,6 +26,28 @@ class PostgresConfig(DialectConfig):
     }
     DEFAULT_CATALOGS = ["postgres", "template0", "template1"]
     SEQUENCE_FUNCTIONS = ["nextval", "currval", "setval"]
+    POPULATE_RECORD_FUNCTIONS = [
+        "json_populate_record",
+        "jsonb_populate_record",
+        "json_populate_recordset",
+        "jsonb_populate_recordset",
+    ]
+    SUPPORTS_COMPOSITE_TYPES = True
+    SYSTEM_FUNCTIONS = {
+        "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
+        "json_array_elements": ["value"],
+        "json_array_elements_text": ["value"],
+        "json_each": ["key", "value"],
+        "json_each_text": ["key", "value"],
+        "jsonb_array_elements": ["value"],
+        "jsonb_array_elements_text": ["value"],
+        "jsonb_each": ["key", "value"],
+        "jsonb_each_text": ["key", "value"],
+        "ts_debug": ["alias", "description", "token", "dictionaries", "dictionary", "lexemes"],
+        "ts_parse": ["tokid", "token"],
+        "ts_stat": ["word", "ndoc", "nentry"],
+        "ts_token_type": ["tokid", "alias", "description"],
+    }
 
     @property
     def SYSTEM_COLUMNS(self) -> list[exp.ColumnDef]:
@@ -33,27 +55,6 @@ class PostgresConfig(DialectConfig):
             exp.ColumnDef(this=exp.to_identifier(name), kind=exp.DataType.build(kind, self.DIALECT))
             for name, kind in self.PSEUDOCOLUMNS.items()
         ]
-
-    @property
-    def SYSTEM_FUNCTIONS(self) -> dict[str, list[str]]:
-        """
-        Map function names to their returned column names. Used for star expansion.
-        """
-        return {
-            "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
-            "json_array_elements": ["value"],
-            "json_array_elements_text": ["value"],
-            "json_each": ["key", "value"],
-            "json_each_text": ["key", "value"],
-            "jsonb_array_elements": ["value"],
-            "jsonb_array_elements_text": ["value"],
-            "jsonb_each": ["key", "value"],
-            "jsonb_each_text": ["key", "value"],
-            "ts_debug": ["alias", "description", "token", "dictionaries", "dictionary", "lexemes"],
-            "ts_parse": ["tokid", "token"],
-            "ts_stat": ["word", "ndoc", "nentry"],
-            "ts_token_type": ["tokid", "alias", "description"],
-        }
 
     def get_function_from_registry(self, name: str, arity: int) -> FunctionToEdgeMap | None:
         """Returns the registry entry for a function call, or raises if it is not registered."""

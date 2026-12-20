@@ -361,6 +361,17 @@ def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifi
     return alias if alias is not None and alias.name in resolver.scope.selected_sources else None
 
 
+def get_column_table_name(column: exp.Column, resolver: Resolver) -> str:
+    """Return a column's table name, as written or else as resolved by the resolver, or "" if unknown.
+
+    Example: `p.items` gives `p`; a bare `items` over `FROM items_t p` gives `p`.
+    """
+    if column.table:
+        return column.table
+    identifier = resolver.get_table(column)
+    return identifier.name if identifier is not None else ""
+
+
 def is_ambiguous_column(name: str, resolver: Resolver) -> bool:
     """Check whether a bare identifier's source can't be conclusively determined.
 
