@@ -110,7 +110,10 @@ def _get_postgres_alias_columns(
     Example:
         `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` expands `p` to `p.*`, then yields the columns of `t`.
     """
-    if isinstance(function, exp.Unnest) and not _selects_source_columns(source.find_ancestor(exp.Select), name.name):
+    select = source.find_ancestor(exp.Select)
+    reads_fields = _selects_source_columns(select, name.name)
+    reads_row = _selects_whole_row(select, name.name)
+    if isinstance(function, exp.Unnest) and not (reads_fields or reads_row):
         return None
     is_populate_record = isinstance(function, exp.Anonymous) and function.name.lower() in POPULATE_RECORD_FUNCTIONS
     if isinstance(source, exp.Lateral) and is_populate_record:
@@ -119,6 +122,9 @@ def _get_postgres_alias_columns(
     columns = _get_system_function_columns(function, mapping) or _get_postgres_function_columns(
         source, function, name, resolver, mapping
     )
+    if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns or []] == [name.name]:
+        # A bare reference to a scalar element is the element's value, which SQLGlot resolves itself
+        return None
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
         function.set("offset", exp.to_identifier("ordinality"))
     elif columns and source.args.get("ordinality"):
@@ -136,6 +142,17 @@ def _selects_source_columns(select: exp.Expr | None, name: str) -> bool:
     """
     return isinstance(select, exp.Select) and any(
         column.table == name and column.name != name for column in select.find_all(exp.Column)
+    )
+
+
+def _selects_whole_row(select: exp.Expr | None, name: str) -> bool:
+    """Check whether a select reads a source as one value by its bare name, e.g. `SELECT p`.
+
+    Example:
+        `SELECT p FROM unnest(ARRAY[ROW(1)::t]) AS p` reads the whole row of source `p`.
+    """
+    return isinstance(select, exp.Select) and any(
+        not column.table and column.name == name for column in select.find_all(exp.Column)
     )
 
 

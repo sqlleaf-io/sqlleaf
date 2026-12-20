@@ -118,7 +118,9 @@ def _resolve_column_type(
         alias = None if table else get_row_alias(expression, candidate)
 
         if alias is not None:
-            return get_row_type(alias.name, candidate)
+            return get_row_type(alias.name, candidate) or _resolve_unnest_row_type(
+                alias.name, candidate, resolvers, mapping
+            )
 
         if table in candidate.scope.selected_sources:
             node, source = candidate.scope.selected_sources[table]
@@ -142,6 +144,24 @@ def _resolve_column_type(
             return None
 
     return _UNRESOLVED
+
+
+def _resolve_unnest_row_type(
+    alias: str, resolver: Resolver, resolvers: dict[int, Resolver], mapping: ObjectMapping
+) -> exp.DataType | None:
+    """Resolve the element type of an UNNEST bound to an alias in the resolver's scope.
+
+    Example: `p` in `FROM unnest(ARRAY[ROW(1, 'a')::pair]) AS p` resolves to `pair`.
+    """
+    node, source = resolver.scope.selected_sources[alias]
+    relation = source.expression if isinstance(source, Scope) else node
+    unnest = relation.this if isinstance(relation, exp.Lateral) else relation
+    if isinstance(unnest, exp.Table):
+        rows_from = unnest.args.get("rows_from") or []
+        unnest = rows_from[0] if len(rows_from) == 1 else None
+    if not isinstance(unnest, exp.Unnest):
+        return None
+    return resolve_expression_type(unnest, resolver, resolvers, mapping)
 
 
 def _is_inside_source(expression: exp.Expr, resolver: Resolver, table: str) -> bool:
