@@ -348,6 +348,32 @@ def test__star_expression_over_rows_from_unnest_of_row_literal(holder):
     ])
 
 
+@pytest.mark.parametrize(
+    "source, transformed",
+    [
+        ("users u CROSS JOIN LATERAL (SELECT u AS u) s", "public.users AS u CROSS JOIN LATERAL (SELECT u AS u) AS s"),
+        ("users u, LATERAL (SELECT u) s", "public.users AS u, LATERAL (SELECT u AS u) AS s"),
+    ],
+    ids=["cross-join-aliased", "comma-unaliased"],
+)
+def test__star_expression_over_lateral_subquery_selecting_outer_whole_row_alias(holder, source, transformed):
+    sql = f"""
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE dest (first_name TEXT, last_name TEXT);
+    INSERT INTO dest (first_name, last_name) SELECT (s.u).* FROM {source};
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (first_name, last_name) SELECT (s.u).first_name AS first_name, (s.u).last_name AS last_name "
+        f"FROM {transformed}"
+    )
+    assert h.paths == [
+        ["column[public.users.*]", "column[s.u]", "column[public.dest.first_name]"],
+        ["column[public.users.*]", "column[s.u]", "column[public.dest.last_name]"],
+    ]
+
+
 def test__star_expression_keeps_composite_column_access_next_to_row_constructor(holder):
     sql = """
     CREATE TYPE pair AS (x INT, y TEXT);
