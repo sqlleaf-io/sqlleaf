@@ -84,7 +84,10 @@ def test__udf_composite_star_preserves_a_filtered_body(holder):
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (a, b) SELECT (FILTERED_PAIR()).a AS a, (FILTERED_PAIR()).b AS b"
     )
-    assert h.paths == [["udf[FILTERED_PAIR]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+    assert h.paths == [
+        ["udf[FILTERED_PAIR]", "column[public.dest.a]"],
+        ["udf[FILTERED_PAIR]", "column[public.dest.b]"],
+    ]
 
 
 def test__udf_composite_star_does_not_expand_anonymous_record(holder):
@@ -446,10 +449,8 @@ def test__udf_composite_scalar_call_wrapped_in_row_cast(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert sorted(h.paths) == [
-        ["column[public.users.first_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.first_name]"],
-        ["column[public.users.first_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.last_name]"],
-        ["column[public.users.last_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "function[ROW]", "function[CAST]", "column[x.r]", "column[public.target.last_name]"],
+        ["column[public.users.first_name]", "row[]", "column[x.r]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "row[]", "column[x.r]", "column[public.target.last_name]"],
     ]
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "

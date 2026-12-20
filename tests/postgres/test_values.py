@@ -102,8 +102,8 @@ def test__values_star_feeds_outer_row_star(holder):
         "CROSS JOIN LATERAL (SELECT p.a AS x, p.b AS column2) AS v(x)"
     )
     assert h.paths == [
-        ["column[public.items.a]", "column[v.x]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "column[v.column2]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.a]", "column[v.x]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "column[v.column2]", "row[]", "column[public.dest.result]"],
     ]
 
 

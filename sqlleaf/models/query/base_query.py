@@ -37,10 +37,12 @@ class Query:
         for expr in statement.walk():
             expr.pop_comments()
 
-        annotate_types(statement, dialect=dialect, schema=object_mapping, overwrite_types=True)
+        annotate_types(statement, dialect=dialect, schema=object_mapping, overwrite_types=False)
+
+        # The position of this query within its parent's list of queries
+        self._index = statement_index
 
         self.statement: exp.Expr = statement
-        self._index = statement_index  # The position of this query within its parent's list of queries
         self.holder: QueryHolder | None = None
 
         self.source_info, self.target_info = self._resolve_source_and_target_info(source_info, target_info)

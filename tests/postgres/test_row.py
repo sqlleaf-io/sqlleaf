@@ -142,8 +142,8 @@ def test__row_whole_item_star_in_constructor(holder):
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.a]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "row[]", "column[public.dest.result]"],
     ]
 
 
@@ -155,12 +155,12 @@ def test__row_whole_item_stars_preserve_item_order(holder):
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["literal[7]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.other.x]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.other.y]", "function[ROW]", "column[public.dest.result]"],
-        ["literal[8]", "function[ROW]", "column[public.dest.result]"],
+        ["literal[7]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.a]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "row[]", "column[public.dest.result]"],
+        ["column[public.other.x]", "row[]", "column[public.dest.result]"],
+        ["column[public.other.y]", "row[]", "column[public.dest.result]"],
+        ["literal[8]", "row[]", "column[public.dest.result]"],
     ]
 
 
@@ -172,9 +172,9 @@ def test__row_whole_item_star_in_implicit_row(holder):
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["literal[7]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
+        ["literal[7]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.a]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "row[]", "column[public.dest.result]"],
     ]
 
 
@@ -186,9 +186,9 @@ def test__row_whole_item_star_in_nested_row(holder):
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["column[public.items.a]", "function[ROW]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "function[ROW]", "function[ROW]", "column[public.dest.result]"],
-        ["literal[7]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.a]", "row[]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "row[]", "row[]", "column[public.dest.result]"],
+        ["literal[7]", "row[]", "column[public.dest.result]"],
     ]
 
 
@@ -200,10 +200,10 @@ def test__row_whole_item_star_expands_relation_and_expression_stars(holder):
         "FROM public.items AS p CROSS JOIN public.other AS q"
     )
     assert h.paths == [
-        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.a]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
-        ["column[public.items.b]", "function[ROW]", "column[public.dest.result]"],
+        ["column[public.items.a]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.a]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "row[]", "column[public.dest.result]"],
+        ["column[public.items.b]", "row[]", "column[public.dest.result]"],
     ]
 
 
@@ -221,7 +221,10 @@ def test__row_fields_of_scalar_subqueries_with_inner_relation_stars(holder):
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         f"INSERT INTO public.dest (a, b) SELECT {row_query}.a AS a, {row_query}.b AS b"
     )
-    assert h.paths == [[f"column[public.items.{name}]", f"column[s.{name}]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+    assert h.paths == [
+        ["column[public.items.a]", "column[s.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[s.b]", "column[public.dest.b]"],
+    ]
 
 
 def test__row_fields_constructed_from_cte_star(holder):
@@ -237,7 +240,10 @@ def test__row_fields_constructed_from_cte_star(holder):
         "INSERT INTO public.dest (a, b) WITH c AS (SELECT p.a AS a, p.b AS b FROM public.items AS p) "
         "SELECT c.a AS a, c.b AS b FROM c AS c"
     )
-    assert h.paths == [[f"column[public.items.{name}]", f"column[c.{name}]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+    assert h.paths == [
+        ["column[public.items.a]", "column[c.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[c.b]", "column[public.dest.b]"],
+    ]
 
 
 def test__row_fields_constructed_from_derived_table_star(holder):
@@ -251,7 +257,10 @@ def test__row_fields_constructed_from_derived_table_star(holder):
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (a, b) SELECT p.a AS a, p.b AS b FROM public.items AS p"
     )
-    assert h.paths == [[f"column[public.items.{name}]", f"column[public.dest.{name}]"] for name in ("a", "b")]
+    assert h.paths == [
+        ["column[public.items.a]", "column[public.dest.a]"],
+        ["column[public.items.b]", "column[public.dest.b]"],
+    ]
 
 
 def test__row_expression_star_in_update(holder):
@@ -277,7 +286,7 @@ def test__row_alias_without_star_remains_one_item(holder):
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (result) SELECT ROW(p) AS result FROM public.items AS p CROSS JOIN public.other AS q"
     )
-    assert h.paths == [["column[public.items.*]", "function[ROW]", "column[public.dest.result]"]]
+    assert h.paths == [["column[public.items.*]", "row[]", "column[public.dest.result]"]]
 
 
 def test__row_whole_item_star_in_update(holder):
@@ -311,10 +320,10 @@ def test__row_whole_item_star_respects_source_scope(holder):
         "(SELECT ROW(p.x, p.y) AS _col_0 FROM public.other AS p) AS inner_row FROM public.items AS p"
     )
     assert h.paths == [
-        ["column[public.items.a]", "function[ROW]", "column[public.dest.outer_row]"],
-        ["column[public.items.b]", "function[ROW]", "column[public.dest.outer_row]"],
-        ["column[public.other.x]", "function[ROW]", "column[public.dest.inner_row]"],
-        ["column[public.other.y]", "function[ROW]", "column[public.dest.inner_row]"],
+        ["column[public.items.a]", "row[]", "column[public.dest.outer_row]"],
+        ["column[public.items.b]", "row[]", "column[public.dest.outer_row]"],
+        ["column[public.other.x]", "row[]", "column[public.dest.inner_row]"],
+        ["column[public.other.y]", "row[]", "column[public.dest.inner_row]"],
     ]
 
 
@@ -330,9 +339,9 @@ def test__row_whole_item_star_from_unnest(holder):
         "FROM UNNEST(ARRAY[1, 2]) WITH ORDINALITY AS f(f, ordinality)"
     )
     assert h.paths == [
-        ["literal[1]", "array[]", "function[UNNEST]", "column[f.f]", "function[ROW]", "column[public.dest.result]"],
-        ["literal[2]", "array[]", "function[UNNEST]", "column[f.f]", "function[ROW]", "column[public.dest.result]"],
-        ["series[]", "column[f.ordinality]", "function[ROW]", "column[public.dest.result]"],
+        ["literal[1]", "array[]", "function[UNNEST]", "column[f.f]", "row[]", "column[public.dest.result]"],
+        ["literal[2]", "array[]", "function[UNNEST]", "column[f.f]", "row[]", "column[public.dest.result]"],
+        ["series[]", "column[f.ordinality]", "row[]", "column[public.dest.result]"],
     ]
 
 
@@ -348,8 +357,8 @@ def test__row_whole_item_star_from_empty_source(holder):
         "INSERT INTO public.dest (a, b) SELECT ROW() AS a, ROW(7) AS b FROM public.empty_source AS e"
     )
     assert h.paths == [
-        ["function[ROW]", "column[public.dest.a]"],
-        ["literal[7]", "function[ROW]", "column[public.dest.b]"],
+        ["row[]", "column[public.dest.a]"],
+        ["literal[7]", "row[]", "column[public.dest.b]"],
     ]
 
 
@@ -412,13 +421,12 @@ def test__row_composite_column(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[4].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest2 (val) "
-        "SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS val FROM public.t1 AS t1"
+        "INSERT INTO public.dest2 (val) SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS val FROM public.t1 AS t1"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
+        ["column[public.t1.a]", "row[]", "column[public.dest2.val:a]"],
+        ["column[public.t1.b]", "row[]", "column[public.dest2.val:b]"],
+        ["column[public.t1.c]", "row[]", "column[public.dest2.val:c]"],
     ]
 
 
@@ -435,12 +443,12 @@ def test__row_literal_values(holder):
         "SELECT CAST(ROW(1, 'x', 2.0) AS my_type) AS val UNION ALL SELECT CAST(ROW(3, 'y', 4.0) AS my_type) AS val"
     )
     assert h.paths == [
-        ["literal[1]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ['literal["x"]', "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["literal[2.0]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["literal[3]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ['literal["y"]', "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["literal[4.0]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
+        ["literal[1]", "row[]", "column[public.dest2.val:a]"],
+        ['literal["x"]', "row[]", "column[public.dest2.val:b]"],
+        ["literal[2.0]", "row[]", "column[public.dest2.val:c]"],
+        ["literal[3]", "row[]", "column[public.dest2.val:a]"],
+        ['literal["y"]', "row[]", "column[public.dest2.val:b]"],
+        ["literal[4.0]", "row[]", "column[public.dest2.val:c]"],
     ]
 
 
@@ -472,9 +480,9 @@ def test__row_array_agg(holder):
         "SELECT ARRAY_AGG(CAST(ROW(t1.a, t1.b, t1.c) AS my_type)) AS val FROM public.t1 AS t1"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "function[ARRAY_AGG]", "column[public.dest3.val]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "function[ARRAY_AGG]", "column[public.dest3.val]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "function[ARRAY_AGG]", "column[public.dest3.val]"],
+        ["column[public.t1.a]", "row[]", "function[ARRAY_AGG]", "column[public.dest3.val]"],
+        ["column[public.t1.b]", "row[]", "function[ARRAY_AGG]", "column[public.dest3.val]"],
+        ["column[public.t1.c]", "row[]", "function[ARRAY_AGG]", "column[public.dest3.val]"],
     ]
 
 
@@ -494,22 +502,19 @@ def test__row_jsonb(holder):
         ['literal["data"]', "function[JSONB_BUILD_OBJECT]", "column[public.dest4.val]"],
         [
             "column[public.t1.a]",
-            "function[ROW]",
-            "function[CAST]",
+            "row[]",
             "function[JSONB_BUILD_OBJECT]",
             "column[public.dest4.val]",
         ],
         [
             "column[public.t1.b]",
-            "function[ROW]",
-            "function[CAST]",
+            "row[]",
             "function[JSONB_BUILD_OBJECT]",
             "column[public.dest4.val]",
         ],
         [
             "column[public.t1.c]",
-            "function[ROW]",
-            "function[CAST]",
+            "row[]",
             "function[JSONB_BUILD_OBJECT]",
             "column[public.dest4.val]",
         ],
@@ -531,31 +536,10 @@ def test__row_nested_row(holder):
         "FROM public.t1 AS t1"
     )
     assert h.paths == [
-        [
-            "column[public.t1.a]",
-            "function[ROW]",
-            "function[CAST]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[public.dest5.val]",
-        ],
-        [
-            "column[public.t1.b]",
-            "function[ROW]",
-            "function[CAST]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[public.dest5.val]",
-        ],
-        [
-            "column[public.t1.c]",
-            "function[ROW]",
-            "function[CAST]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[public.dest5.val]",
-        ],
-        ["literal[39]", "function[CHR]", "function[ROW]", "function[CAST]", "column[public.dest5.val]"],
+        ["column[public.t1.a]", "row[]", "row[]", "column[public.dest5.val:inner_val.a]"],
+        ["column[public.t1.b]", "row[]", "row[]", "column[public.dest5.val:inner_val.b]"],
+        ["column[public.t1.c]", "row[]", "row[]", "column[public.dest5.val:inner_val.c]"],
+        ["literal[39]", "function[CHR]", "row[]", "column[public.dest5.val:label]"],
     ]
 
 
@@ -574,9 +558,9 @@ def test__row_scalar_subquery(holder):
         "FROM public.t1 AS t1"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[MAX]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[public.dest2.val]"],
+        ["column[public.t1.a]", "function[MAX]", "row[]", "column[public.dest2.val:a]"],
+        ["column[public.t1.b]", "row[]", "column[public.dest2.val:b]"],
+        ["column[public.t1.c]", "row[]", "column[public.dest2.val:c]"],
     ]
 
 
@@ -641,8 +625,7 @@ def test__row_access_case_when(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[3].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a) "
-        "SELECT CASE WHEN t1.a > 2 THEN t1.a ELSE 0 END AS a FROM public.t1 AS t1"
+        "INSERT INTO public.dest (a) SELECT CASE WHEN t1.a > 2 THEN t1.a ELSE 0 END AS a FROM public.t1 AS t1"
     )
     assert h.paths == [
         ["literal[0]", "column[public.dest.a]"],
@@ -710,9 +693,19 @@ def test__row_access_lateral_over_derived_row_cast_from_udf(holder):
         "CROSS JOIN LATERAL (SELECT g.first_name AS first_name, g.last_name AS last_name) AS s"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[g.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
+        ],
         ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[g.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
+        ],
         ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
     ]
 
@@ -756,8 +749,18 @@ def test__row_access_star_over_row_cast_in_cte_from_udf(holder):
         "SELECT c.first_name AS first_name, c.last_name AS last_name FROM c AS c"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[g.first_name]", "column[c.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[g.last_name]", "column[c.last_name]", "column[public.target.last_name]"],
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "column[c.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "column[c.last_name]",
+            "column[public.target.last_name]",
+        ],
     ]
 
 
@@ -773,9 +776,9 @@ def test__row_cast_alias_to_composite_column(holder):
         "INSERT INTO public.dr (r) SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[public.dr.r]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[public.dr.r]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[public.dr.r]"],
+        ["column[public.t1.a]", "row[]", "column[public.dr.r:a]"],
+        ["column[public.t1.b]", "row[]", "column[public.dr.r:b]"],
+        ["column[public.t1.c]", "row[]", "column[public.dr.r:c]"],
     ]
 
 
@@ -793,9 +796,9 @@ def test__row_cast_alias_whole_record_from_cte(holder):
         "SELECT cte.r AS r FROM cte AS cte"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+        ["column[public.t1.a]", "row[]", "column[cte.r]", "column[public.dr.r:a]"],
+        ["column[public.t1.b]", "row[]", "column[cte.r]", "column[public.dr.r:b]"],
+        ["column[public.t1.c]", "row[]", "column[cte.r]", "column[public.dr.r:c]"],
     ]
 
 
@@ -813,9 +816,9 @@ def test__row_cast_alias_whole_record_in_function(holder):
         "SELECT TO_JSONB(cte.r) AS j FROM cte AS cte"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
+        ["column[public.t1.a]", "row[]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
+        ["column[public.t1.b]", "row[]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
+        ["column[public.t1.c]", "row[]", "column[cte.r]", "function[TO_JSONB]", "column[public.dj.j]"],
     ]
 
 
@@ -832,9 +835,9 @@ def test__row_cast_alias_whole_record_from_subquery(holder):
         "SELECT s.r AS r FROM (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1) AS s"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[s.r]", "column[public.dr.r]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[s.r]", "column[public.dr.r]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[s.r]", "column[public.dr.r]"],
+        ["column[public.t1.a]", "row[]", "column[s.r]", "column[public.dr.r:a]"],
+        ["column[public.t1.b]", "row[]", "column[s.r]", "column[public.dr.r:b]"],
+        ["column[public.t1.c]", "row[]", "column[s.r]", "column[public.dr.r:c]"],
     ]
 
 
@@ -852,12 +855,10 @@ def test__row_cast_alias_mixed_whole_record_and_field_access(holder):
         "SELECT cte.r AS r, (cte.r).a AS a FROM cte AS cte"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.a]"],
-        ["column[public.t1.a]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.a]"],
-        ["column[public.t1.b]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.a]"],
-        ["column[public.t1.c]", "function[ROW]", "function[CAST]", "column[cte.r]", "column[public.dr.r]"],
+        ["column[public.t1.a]", "row[]", "column[cte.r]", "column[public.dr.a]"],
+        ["column[public.t1.a]", "row[]", "column[cte.r]", "column[public.dr.r:a]"],
+        ["column[public.t1.b]", "row[]", "column[cte.r]", "column[public.dr.r:b]"],
+        ["column[public.t1.c]", "row[]", "column[cte.r]", "column[public.dr.r:c]"],
     ]
 
 
@@ -1006,63 +1007,19 @@ def test__row_cast_star_function_union_all(holder):
         [
             "column[public.users.first_name]",
             "column[g.first_name]",
-            "function[ROW]",
-            "function[CAST]",
+            "row[]",
             "column[v.r]",
             "column[public.target.first_name]",
         ],
-        [
-            "column[public.users.first_name]",
-            "column[g.first_name]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[v.r]",
-            "column[public.target.last_name]",
-        ],
-        [
-            "column[public.users.first_name]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[v.r]",
-            "column[public.target.first_name]",
-        ],
-        [
-            "column[public.users.first_name]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[v.r]",
-            "column[public.target.last_name]",
-        ],
+        ["column[public.users.first_name]", "row[]", "column[v.r]", "column[public.target.first_name]"],
         [
             "column[public.users.last_name]",
             "column[g.last_name]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[v.r]",
-            "column[public.target.first_name]",
-        ],
-        [
-            "column[public.users.last_name]",
-            "column[g.last_name]",
-            "function[ROW]",
-            "function[CAST]",
+            "row[]",
             "column[v.r]",
             "column[public.target.last_name]",
         ],
-        [
-            "column[public.users.last_name]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[v.r]",
-            "column[public.target.first_name]",
-        ],
-        [
-            "column[public.users.last_name]",
-            "function[ROW]",
-            "function[CAST]",
-            "column[v.r]",
-            "column[public.target.last_name]",
-        ],
+        ["column[public.users.last_name]", "row[]", "column[v.r]", "column[public.target.last_name]"],
     ]
 
 
@@ -1093,4 +1050,121 @@ def test__row_cast_star_column_alias_derived_table_expands_fields(holder):
             "column[g.last_name]",
             "column[public.target.last_name]",
         ],
+    ]
+
+
+def test__row_nested_into_composite_leaves(holder):
+    sql = """
+    CREATE TYPE "user" AS (x text, y text);
+    CREATE TYPE val AS (p text, q "user");
+    CREATE TABLE dest (v val);
+    INSERT INTO dest (v) SELECT ROW('a', ROW('b', 'c'))::val;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (v) SELECT CAST(ROW('a', ROW('b', 'c')) AS val) AS v"
+    )
+    assert h.paths == [
+        ['literal["a"]', "row[]", "column[public.dest.v:p]"],
+        ['literal["b"]', "row[]", "row[]", "column[public.dest.v:q.x]"],
+        ['literal["c"]', "row[]", "row[]", "column[public.dest.v:q.y]"],
+    ]
+
+
+def test__row_composite_column_copy_same_type(holder):
+    sql = """
+    CREATE TYPE pair AS (x INT, y TEXT);
+    CREATE TABLE s (v pair);
+    CREATE TABLE d (v pair);
+    INSERT INTO d (v) SELECT v FROM s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.d (v) SELECT s.v AS v FROM public.s AS s"
+    )
+    assert h.paths == [
+        ["column[public.s.v:x]", "column[public.d.v:x]"],
+        ["column[public.s.v:y]", "column[public.d.v:y]"],
+    ]
+
+
+def test__row_composite_field_access(holder):
+    sql = """
+    CREATE TYPE "user" AS (x text, y text);
+    CREATE TYPE val AS (p text, q "user");
+    CREATE TABLE s (v val);
+    CREATE TABLE d (u "user");
+    INSERT INTO d (u) SELECT (v).q FROM s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.d (u) SELECT (s.v).q AS u FROM public.s AS s"
+    )
+    assert h.paths == [
+        ["column[public.s.v:q.x]", "column[public.d.u:x]"],
+        ["column[public.s.v:q.y]", "column[public.d.u:y]"],
+    ]
+
+
+def test__row_to_jsonb_many_to_one(holder):
+    sql = """
+    CREATE TABLE s (a INT, b TEXT);
+    CREATE TABLE d (j JSONB);
+    INSERT INTO d (j) SELECT to_jsonb(ROW(a, b)) FROM s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.d (j) SELECT TO_JSONB(ROW(s.a, s.b)) AS j FROM public.s AS s"
+    )
+    assert h.paths == [
+        ["column[public.s.a]", "row[]", "function[TO_JSONB]", "column[public.d.j]"],
+        ["column[public.s.b]", "row[]", "function[TO_JSONB]", "column[public.d.j]"],
+    ]
+
+
+def test__row_anonymous_record(holder):
+    sql = """
+    CREATE TABLE s (a INT, b TEXT);
+    CREATE TABLE d (x INT);
+    INSERT INTO d (x) WITH c AS (SELECT ROW(a, b) AS r FROM s) SELECT (r).f1 FROM c;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.d (x) WITH c AS (SELECT ROW(s.a, s.b) AS r FROM public.s AS s) SELECT (c.r).f1 AS x FROM c AS c"
+    )
+    assert h.paths == [["column[public.s.a]", "row[]", "column[c.r]", "column[public.d.x]"]]
+    assert h.nodes_full == [
+        "row[type=record position=[query_depth=1 query_width=0 statement=2 select=0]]",
+        "column[name=r type=UNKNOWN properties=[kind=cte table=c] position=[statement=2]]",
+        "column[name=x type=INT properties=[kind=table table=d schema=public]]",
+        "column[name=a type=INT properties=[kind=table table=s schema=public]]",
+        "column[name=b type=TEXT properties=[kind=table table=s schema=public]]",
+    ]
+
+
+def test__row_case_branches(holder):
+    sql = """
+    CREATE TYPE val AS (p INT, q INT);
+    CREATE TABLE s (flag BOOLEAN, a INT, b INT, c INT, d INT);
+    CREATE TABLE dest (v val);
+    INSERT INTO dest (v) SELECT CASE WHEN flag THEN ROW(a, b)::val ELSE ROW(c, d)::val END FROM s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (v) SELECT CASE WHEN s.flag THEN CAST(ROW(s.a, s.b) AS val) "
+        "ELSE CAST(ROW(s.c, s.d) AS val) END AS v FROM public.s AS s"
+    )
+    assert sorted(h.paths) == [
+        ["column[public.s.a]", "row[]", "column[public.dest.v:p]"],
+        ["column[public.s.b]", "row[]", "column[public.dest.v:q]"],
+        ["column[public.s.c]", "row[]", "column[public.dest.v:p]"],
+        ["column[public.s.d]", "row[]", "column[public.dest.v:q]"],
     ]

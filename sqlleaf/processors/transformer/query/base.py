@@ -24,6 +24,7 @@ from sqlleaf.processors.transformer.expressions.row import (
     convert_tuples_to_rows,
     expand_expression_stars,
     expand_whole_item_stars,
+    restore_composite_column_types,
 )
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
@@ -134,6 +135,7 @@ class BaseQueryTransformer:
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
         # statement = self._add_missing_table_alias_columns(statement)
+        restore_composite_column_types(statement)
 
         if statement.find(exp.Values):
             raise exception.InvalidQueryError(

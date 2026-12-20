@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import typing as t
 from dataclasses import dataclass
@@ -19,9 +20,12 @@ from sqlleaf.models.node import (
     EdgeAttributes,
     NodeAttributes,
     NodeKind,
+    RowNode,
     TargetNodeType,
 )
-from sqlleaf.models.node.edges import EdgeSubtype, EdgeType
+from sqlleaf.models.node.edges import EdgeSubtype, EdgeType, FieldOp, FieldOpKind
+from sqlleaf.path import apply_field_ops
+from sqlleaf.util import type_resolver
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
@@ -354,19 +358,56 @@ def walk_expressions_and_build_graph(
 
             for parent in [parent_node] + inherited_columns_of_parent:
                 for child in [child_node] + inherited_columns_of_child:
-                    if gen_ctx.reverse_edges:
-                        add_nodes_with_edge_to_graph(child, parent, gen_ctx.graph, gen_ctx.query)
-                    else:
-                        add_nodes_with_edge_to_graph(parent, child, gen_ctx.graph, gen_ctx.query)
+                    # Every pair of leaves is linked; pairs that can never be on a valid path are dropped when added
+                    for (src, push), (dst, pop) in itertools.product(
+                        expand_composite_column(parent, FieldOpKind.PUSH, gen_ctx),
+                        expand_composite_column(child, FieldOpKind.POP, gen_ctx),
+                    ):
+                        field_ops = push + edge.field_ops + pop
+                        if gen_ctx.reverse_edges:
+                            add_nodes_with_edge_to_graph(dst, src, gen_ctx.graph, gen_ctx.query, field_ops=field_ops)
+                        else:
+                            add_nodes_with_edge_to_graph(src, dst, gen_ctx.graph, gen_ctx.query, field_ops=field_ops)
     return nodes_created
+
+
+def expand_composite_column(
+    node: NodeAttributes | None, kind: FieldOpKind, gen_ctx: GeneratorContext
+) -> list[tuple[NodeAttributes | None, tuple[FieldOp, ...]]]:
+    """
+    Split a stored composite column into one node per deepest field, each with the op for its field position.
+    Anything else, e.g. a scalar column or a CTE column, is returned unchanged with no op.
+
+    Example: the table `dest` has the column `v`, of composite type `val(p text, q user(x text, y text))`.
+    The leaves of `v` are `p`, `q.x` and `q.y`, at field positions (0,), (1, 0) and (1, 1).
+
+    - A write, as in `INSERT INTO dest (v) SELECT ROW(..)` (kind POP): the edge `row -> column[dest.v]` becomes
+      `row -> column[dest.v:q.x]`, among others, with `pop(1, 0)`.
+    - A read, as in `SELECT fn(src.v)` where `src.v` also has type `val` (kind PUSH): the edge
+      `column[src.v] -> fn` becomes `column[src.v:q.x] -> fn`, among others, with `push(1, 0)`.
+
+    For `expand_composite_column(column[dest.v], POP, gen_ctx)` the result is
+    `[(column[dest.v:p], (pop(0),)), (column[dest.v:q.x], (pop(1, 0),)), (column[dest.v:q.y], (pop(1, 1),))]`
+    """
+    if not isinstance(node, ColumnNode) or not node.is_object() or node.field_path or node.name == "*":
+        return [(node, ())]
+
+    mapping = gen_ctx.query.object_mapping
+    declared = type_resolver.get_declared_column_type(node.as_table(), node.name, mapping)
+    leaves = type_resolver.get_composite_leaves(declared, mapping)
+    result = [(node.with_field(names, str(leaf_type)), (FieldOp(kind, positions),)) for names, positions, leaf_type in leaves]
+    if result:
+        return result
+    else:
+        return [(node, ())]
 
 
 def find_inherited_columns_for_parent(
     column_node: NodeAttributes, generator: BaseGenerator, gen_ctx: GeneratorContext, pos_ctx: PositionContext
 ) -> list[ColumnNode]:
     """
-    Find the inherited columns for a particular column, but only for the form 'SELECT FROM ONLY <table>'
-    TODO fix comments etc
+    Find the inherited columns for a particular column, but only if 'ONLY' was in the query,
+    e.g. 'SELECT FROM ONLY <table>'
     """
     if not isinstance(column_node, ColumnNode) or column_node.parent_kind == TableType.CTE:
         return []
@@ -442,7 +483,8 @@ def add_nodes_with_edge_to_graph(
     child_node: NodeAttributes | None,
     graph: MultiDiGraph,
     query: Query,
-)-> None:
+    field_ops: tuple[FieldOp, ...] = (),
+) -> None:
     """
     Add two node and an edge between them to the graph.
     """
@@ -455,10 +497,17 @@ def add_nodes_with_edge_to_graph(
     if p_attrs and c_attrs:
         p_full_name = p_attrs.full_name
         c_full_name = c_attrs.full_name
+        field_ops = get_field_ops_for_edge(p_attrs, c_attrs, arg_index) + field_ops
+        if apply_field_ops((), field_ops) is None:
+            # No path can ever cross this edge, e.g. push(1,0) followed by pop(1,1)
+            return
 
         edges = graph.get_edge_data(p_full_name, c_full_name) or {}
+        if p_attrs.kind == NodeKind.ROW and any(data["attrs"].field_ops == field_ops for data in edges.values()):
+            # Branches such as CASE share one ROW node, so the same edge out of it is created once per branch
+            return
 
-        edge_type, edge_subtype = determine_edge_type_and_subtype(c_attrs, arg_index, query)
+        edge_type, edge_subtype = determine_edge_type_and_subtype(c_attrs, arg_index, query, p_attrs)
         logger.debug(f"Got edge subtype: {edge_subtype}")
 
         edge_attrs = EdgeAttributes(
@@ -467,17 +516,37 @@ def add_nodes_with_edge_to_graph(
             query=query,
             path_idx=len(edges),
             type=edge_type,
-            subtype=edge_subtype
+            subtype=edge_subtype,
+            field_ops=field_ops,
         )
-        if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES, NodeKind.ARRAY):
+        if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES, NodeKind.ARRAY, NodeKind.ROW):
             edge_attrs.arg_index = arg_index
 
         graph.add_edge(p_full_name, c_full_name, attrs=edge_attrs)
         logger.debug(f"Added edge between {p_full_name} [{id(p_attrs)}] -> {c_full_name} [{id(c_attrs)}]")
 
 
+def get_field_ops_for_edge(
+    parent_node: NodeAttributes, child_node: NodeAttributes, arg_index: int | None
+) -> tuple[FieldOp, ...]:
+    """
+    Determine the field operations an edge applies to the stack of a path crossing it.
+
+    - An argument of ROW(...) is pushed at its position: `lit['b'] -> row` gives push(0).
+    - A record consumed by any function is cleared: `row -> function[COALESCE]` gives clear.
+    """
+    ops: tuple[FieldOp, ...] = ()
+    if parent_node.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.WINDOW):
+        ops += (FieldOp(FieldOpKind.CLEAR),)
+
+    if child_node.kind == NodeKind.ROW:
+        position = None if parent_node.kind == NodeKind.STAR else arg_index
+        ops += (FieldOp(FieldOpKind.PUSH, (position,)),)
+    return ops
+
+
 def determine_edge_type_and_subtype(
-    child_node: NodeAttributes, arg_index: int | None, query: Query
+    child_node: NodeAttributes, arg_index: int | None, query: Query, parent_node: NodeAttributes | None = None
 ) -> tuple[EdgeType, EdgeSubtype]:
     """
     Determine the type and subtype of an edge based on the kinds of their nodes.
@@ -507,6 +576,9 @@ def determine_edge_type_and_subtype(
     if child_node.kind in [NodeKind.PIVOT]:
         return EdgeType.DIRECT, EdgeSubtype.AGGREGATE
 
+    if child_node.kind == NodeKind.ROW:
+        return EdgeType.DIRECT, get_row_edge_subtype(parent_node, child_node, arg_index, query.dialect)
+
     if query.dialect != "postgres":
         # Other dialects require their function lists first
         return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
@@ -527,6 +599,36 @@ def determine_edge_type_and_subtype(
         return EdgeType.DIRECT, func.get_arg(arg_index)
 
     return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
+
+
+def get_row_edge_subtype(
+    child_node: NodeAttributes, parent_node: NodeAttributes | None, arg_index: int | None, dialect: str,
+) -> EdgeSubtype:
+    """
+    An item entering a ROW is transformed if its type differs from the type of the field it fills.
+
+    Examples:
+        `ROW(1.5)::t` with `t(x int)` -> TRANSFORM
+        `ROW('a')::t` with `t(p text)` -> IDENTITY
+    """
+    if not isinstance(child_node, RowNode):
+        return EdgeSubtype.TRANSFORM
+
+    row_fields = child_node.row_fields
+    item_type = parent_node._data_type
+
+    if arg_index is None or arg_index >= len(row_fields) or not row_fields[arg_index][1]:
+        return EdgeSubtype.IDENTITY
+
+    if item_type.is_type(exp.DType.UNKNOWN):
+        return EdgeSubtype.IDENTITY
+
+    field_type = exp.DataType.build(row_fields[arg_index][1], dialect=dialect, udt=True)
+    both_text = item_type.this in exp.DataType.TEXT_TYPES and field_type.this in exp.DataType.TEXT_TYPES
+    if both_text or item_type.is_type(field_type):
+        return EdgeSubtype.IDENTITY
+
+    return EdgeSubtype.TRANSFORM
 
 
 def add_node_if_not_exists(node_attrs: NodeAttributes | None, graph: MultiDiGraph) -> tuple[NodeAttributes | None, bool]:

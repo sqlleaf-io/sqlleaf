@@ -9,7 +9,7 @@ from sqlglot import exp
 from sqlleaf import util
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import EdgeCategory
-from sqlleaf.models.node.edges import EdgeState, EdgeSubtype, EdgeType
+from sqlleaf.models.node.edges import EdgeState, EdgeSubtype, EdgeType, FieldOp
 from sqlleaf.models.query import Query, QueryHolder
 
 
@@ -144,6 +144,7 @@ class EdgeAttributes:
         arg_index: int | None = None,
         category: EdgeCategory = EdgeCategory.REGULAR,
         state: EdgeState = EdgeState.ACTIVE,
+        field_ops: tuple[FieldOp, ...] = (),
     ) -> None:
         self.parent = parent
         self.child = child
@@ -156,6 +157,8 @@ class EdgeAttributes:
         # The argument position of the parent when the child is a function
         # e.g. SUBSTRING(a, b, c) has the edge [b -> substring] as position 1
         self.arg_index = arg_index
+        # The record field operations applied when a path crosses this edge
+        self.field_ops = field_ops
 
     @cached_property
     def id(self) -> str:
@@ -183,6 +186,8 @@ class EdgeAttributes:
         }
         if self.arg_index is not None:
             result["arg_index"] = self.arg_index
+        if self.field_ops:
+            result["field_ops"] = [op.to_str() for op in self.field_ops]
         return result
 
 

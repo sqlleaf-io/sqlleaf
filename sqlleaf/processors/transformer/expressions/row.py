@@ -16,6 +16,33 @@ from sqlleaf.util import type_resolver as ts
 logger = logging.getLogger("sqlleaf")
 
 
+def restore_composite_column_types(statement: exp.Expr) -> None:
+    """
+    Restore the user-defined type name of a column that reads from a derived table.
+
+    sqlglot drops the name of a user-defined type when it merges the branches of a UNION, leaving a bare
+    `USER-DEFINED`. The type is copied from the projection the column reads instead.
+
+    Example:
+        `v.r` in `FROM (SELECT CAST(ROW(1) AS person) AS r UNION ALL SELECT ...) v` is typed `person`.
+    """
+    for scope in traverse_scope(statement):
+        for column in scope.find_all(exp.Column):
+            data_type = column.type
+            if not (isinstance(data_type, exp.DataType) and data_type.this == exp.DType.USERDEFINED):
+                continue
+            if data_type.args.get("kind"):
+                continue
+            source = scope.sources.get(column.table)
+            if not isinstance(source, Scope):
+                continue
+            projection = next((select for select in source.expression.selects if select.alias_or_name == column.name), None)
+            if projection is not None and isinstance(projection.type, exp.DataType) and projection.type.args.get("kind"):
+                new_type = projection.type.copy()
+                column.type = new_type
+                logger.debug(f"Set type on column '{column.type}' to '{new_type}'")
+
+
 def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> None:
     """
     Ensure parentheses surround composite field dereference on expressions used with dot notation.
