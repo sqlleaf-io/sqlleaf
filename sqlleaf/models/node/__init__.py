@@ -13,6 +13,7 @@ class NodeKind(StrEnum):
     PIVOT = auto()
     UNPIVOT = auto()
     PROGRAM = auto()
+    ROW = auto()
     SEQUENCE = auto()
     SERIES = auto()
     STAR = auto()
@@ -43,6 +44,7 @@ from sqlleaf.models.node.null_node import NullNode as NullNode
 from sqlleaf.models.node.pivot_node import PivotNode as PivotNode
 from sqlleaf.models.node.pivot_node import UnpivotNode as UnpivotNode
 from sqlleaf.models.node.program_node import ProgramNode as ProgramNode
+from sqlleaf.models.node.row_node import RowNode as RowNode
 from sqlleaf.models.node.sequence_node import SequenceNode as SequenceNode
 from sqlleaf.models.node.series_node import SeriesNode as SeriesNode
 from sqlleaf.models.node.star_node import StarNode as StarNode

@@ -26,17 +26,18 @@ def test_type_composite(holder, case: str):
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [
-        ['literal["apple"]', "function[ROW]", "column[public.target.name]"],
-        ["literal[5]", "function[ROW]", "column[public.target.name]"],
+        ['literal["apple"]', "row[]", "column[public.target.name:name]"],
+        ["literal[5]", "row[]", "column[public.target.name:age]"],
     ]
     assert h.nodes_full == [
+        "row[type=record position=[query_depth=0 query_width=0 statement=2 select=0]]",
         'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=0]]',
         "literal[name=5 type=INT position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=1]]",
-        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0]]",
-        f"column[name=name type={case}fruit properties=[kind=table table=target schema=public]]",
+        "column[name=name type=VARCHAR properties=[kind=table table=target schema=public field=name]]",
+        "column[name=name type=INT properties=[kind=table table=target schema=public field=age]]",
     ]
-    assert len(h.nodes) == 4
-    assert len(h.edges) == 3
+    assert len(h.nodes) == 5
+    assert len(h.edges) == 4
     assert [TypeQuery] == h.query_types[:1]
 
 
@@ -54,16 +55,16 @@ def test_type_composite_nested(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
     assert h.paths == [
-        ['literal["apple"]', "function[ROW]", "function[CAST]", "column[public.target.some]"],
-        ['literal["new"]', "function[ROW]", "function[ROW]", "function[CAST]", "column[public.target.some]"],
+        ['literal["apple"]', "row[]", "column[public.target.some:name]"],
+        ['literal["new"]', "row[]", "row[]", "column[public.target.some:status.kind]"],
     ]
     assert h.nodes_full == [
-        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:0 func_arg=0]]',
-        'literal[name="new" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:0:1 func_arg=0]]',
-        "function[name=CAST type=fruit position=[query_depth=0 query_width=0 statement=3 select=0]]",
-        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0 func_arg=0]]",
-        "function[name=ROW type=UNKNOWN position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:0 func_arg=1]]",
-        "column[name=some type=fruit properties=[kind=table table=target schema=public]]",
+        "row[type=fruit properties=[fields=name:VARCHAR,status:status] position=[query_depth=0 query_width=0 statement=3 select=0]]",
+        "row[type=status properties=[fields=kind:VARCHAR] position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0 func_arg=1]]",
+        'literal[name="apple" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0 func_arg=0]]',
+        'literal[name="new" type=VARCHAR position=[query_depth=0 query_width=0 statement=3 select=0 func_depth=0:1 func_arg=0]]',
+        "column[name=some type=VARCHAR properties=[kind=table table=target schema=public field=name]]",
+        "column[name=some type=VARCHAR properties=[kind=table table=target schema=public field=status.kind]]",
     ]
     assert len(h.edges) == 5
     assert [TypeQuery, TypeQuery] == h.query_types[:2]

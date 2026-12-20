@@ -133,7 +133,7 @@ def test__fn_selects_field_from_composite_column(holder):
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
         == "INSERT INTO public.target (value) SELECT (w.c).x AS value FROM public.source AS w"
     )
-    assert h.paths == [["column[public.source.c]", "column[public.target.value]"]]
+    assert h.paths == [["column[public.source.c:x]", "column[public.target.value]"]]
 
 
 @pytest.mark.parametrize("selection", ["x(ROW(1, 2)::pair)", "(ROW(1, 2)::pair).x"])

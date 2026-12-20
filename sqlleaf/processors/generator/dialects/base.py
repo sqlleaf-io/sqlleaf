@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import logging
 import typing as t
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from sqlleaf import exception, util
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.row_constructor import RowConstructor
+from sqlleaf.models.node.edges import FieldOp, FieldOpKind
 from sqlleaf.models.node import (
     ArrayNode,
     ColumnNode,
@@ -25,6 +27,7 @@ from sqlleaf.models.node import (
     NodeAttributes,
     NullNode,
     ProgramNode,
+    RowNode,
     SeriesNode,
     StageColumnNode,
     StarNode,
@@ -36,6 +39,7 @@ from sqlleaf.models.node import (
 )
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
+from sqlleaf.util import type_resolver
 from sqlleaf.util.scope import get_lateral_source
 
 logger = logging.getLogger("sqlleaf")
@@ -72,6 +76,7 @@ singledispatchmethodlogger = SingleDispatchMethodLogger
 class EdgeToCreate[NodeAttributes]:
     parent: NodeAttributes | None
     child: NodeAttributes | None
+    field_ops: tuple[FieldOp, ...] = ()
 
 
 class BaseGenerator:
@@ -139,7 +144,7 @@ class BaseGenerator:
             # creation of B; thus we set A is the previous node and C as the next, resulting in the path [A -> C].
             parent = gen_ctx.child_node
 
-        if parent.kind in ["function", "udf", "series", "array"]:
+        if parent.kind in ["function", "udf", "series", "array", "row"]:
             pos_ctx = pos_ctx.replace(function_depth=[*pos_ctx.function_depth, pos_ctx.function_arg_index])
 
         # Arguments are indexed relative to their parent, so reset rather than inherit the parent's own position
@@ -163,11 +168,43 @@ class BaseGenerator:
     def process_function(
         self, expr: exp.Func, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
+        if isinstance(expr, exp.Cast) and util.is_row_function(expr.this.unnest()) and type_resolver.is_record_type(expr.to):
+            # ROW(...)::composite folds the cast into the RowNode
+            yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
+            return
+
         parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         grandparents = util.get_function_args(expr=expr)
         yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
+
+    def process_row(
+        self, row: exp.Anonymous, cast_type: exp.DataType | None, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        A record constructor, optionally cast to a composite type: ROW('a', ROW('b', 'c'))::val
+
+        The type is the cast's, else the field type the enclosing ROW expects at this position, else `record`.
+        """
+        mapping = gen_ctx.query.object_mapping
+        data_type = cast_type
+        child = gen_ctx.child_node
+        if data_type is None and isinstance(child, RowNode) and pos_ctx.function_arg_index < len(child.row_fields):
+            expected = child.row_fields[pos_ctx.function_arg_index][1]
+            if expected:
+                data_type = exp.DataType.build(expected, dialect="postgres", udt=True)
+        if data_type is None:
+            data_type = exp.DataType.build("record", udt=True)
+
+        fields = type_resolver.lookup_composite_fields(data_type, mapping) or []
+        row_fields = tuple((f.name, f.kind.sql(dialect="postgres") if f.kind else "") for f in fields)
+
+        row_ctx = gen_ctx.replace(expr=row, new_data_type=data_type)
+        parent = self.create_node(RowNode(row_fields, str(data_type)).with_context(row_ctx).with_positions(pos_ctx))
+        yield EdgeToCreate(parent, gen_ctx.child_node)
+
+        yield from self.do_grandparents(row.expressions, parent, gen_ctx, pos_ctx)
 
     @process.register
     def process_lateral(
@@ -358,6 +395,10 @@ class BaseGenerator:
         sqlglot recognises most functions as 'Anonymous', so we assume they're functions
         unless they're in the mapping.
         """
+        if util.is_row_function(expr):
+            yield from self.process_row(expr, None, gen_ctx, pos_ctx)
+            return
+
         schema, function = util.get_udf_name(expr)
         node_args = expr.expressions
         # node_args = list(expr.flatten())
@@ -428,16 +469,24 @@ class BaseGenerator:
             logger.debug(f"Found {type(expr)} inside exp.Binary")
             base: exp.Expr = expr
             field = expr.expression if isinstance(expr, exp.Dot) else None
+            field_names: list[str] = []  # Innermost last
+            only_fields = True
             while isinstance(base, (exp.Dot, exp.Bracket)):
                 if self.dialect == "postgres" and isinstance(base, exp.Dot) and isinstance(base.expression, exp.Identifier):
                     field = base.expression
+                    field_names.append(base.expression.name)
+                else:
+                    only_fields = False
                 base = base.this.unnest() if self.dialect == "postgres" else base.this
 
             if isinstance(base, exp.Column):
                 # If the base is a Column, run it through normal Column handling.
                 logger.debug(f"Struct/Array access: processing base column {base.sql(dialect=self.dialect)}")
                 gen_ctx = gen_ctx.replace(expr=base)
-                yield from self.process(base, gen_ctx, pos_ctx)
+                if self.dialect == "postgres" and only_fields and field_names:
+                    yield from self.process_field_access(base, tuple(reversed(field_names)), gen_ctx, pos_ctx)
+                else:
+                    yield from self.process(base, gen_ctx, pos_ctx)
             elif (isinstance(base, exp.Subquery) or self.dialect == "postgres" and isinstance(base, exp.Query)) and (
                 isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier)
             ):
@@ -476,6 +525,20 @@ class BaseGenerator:
 
             grandparents = [expr.left, expr.right]
             yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
+
+    def process_field_access(
+        self, base: exp.Column, field_names: tuple[str, ...], gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the composite column a field path is read from, e.g. `(v).q.x`.
+
+        The edge pops the selected positions off the path's stack. For a stored column, leaves outside the
+        selection fail the pop and are pruned when the edge is created.
+        """
+        indexes = type_resolver.get_field_indexes(base.type, field_names, gen_ctx.query.object_mapping)
+        pop = FieldOp(FieldOpKind.POP, indexes)
+        for edge in self.process(base, gen_ctx, pos_ctx):
+            yield dataclasses.replace(edge, field_ops=edge.field_ops + (pop,))
 
     def process_field_source(
         self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext

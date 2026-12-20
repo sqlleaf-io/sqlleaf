@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import typing as t
 
@@ -45,6 +46,8 @@ class ColumnNode(NodeAttributes):
         self.metadata_field: str | None = None
         self.source_scope: TableOrScopeType | exp.Selectable | None = None
         self._source = source
+        # The names of the field of a stored composite column that this node stands for, e.g. ('q', 'x') for `v:q.x`
+        self.field_path: tuple[str, ...] = ()
 
     def with_context(self, gen_ctx: GeneratorContext) -> t.Self:
         super().with_context(gen_ctx)
@@ -67,7 +70,21 @@ class ColumnNode(NodeAttributes):
         })
         if self.metadata_field:
             d["metadata"] = self.metadata_field
+        if self.field_path:
+            d["field_path"] = list(self.field_path)
         return d
+
+    def with_field(self, field_path: tuple[str, ...], data_type: str) -> ColumnNode:
+        """
+        Return a copy of this composite column that stands for one of its fields.
+
+        Example: column[dest.v].with_field(('q', 'x'), 'text') -> column[dest.v:q.x]
+        """
+        leaf = copy.copy(self)
+        leaf.__dict__.pop("id", None)  # The cached id belongs to the original
+        leaf.field_path = field_path
+        leaf.data_type = data_type
+        return leaf
 
     def is_ordinality_column(self) -> bool:
         """
@@ -294,6 +311,8 @@ class ColumnNode(NodeAttributes):
     def get_name(self):
         tokens = [self.catalog, self.schema, self.table, self.name]
         name = ".".join([_quote_if_spaced(tok) for tok in tokens if tok])
+        if self.field_path:
+            name += ":" + ".".join(self.field_path)
         return name
 
     @property
@@ -321,6 +340,9 @@ class ColumnNode(NodeAttributes):
 
         if self.metadata_field:
             f["metadata"] = self.metadata_field
+
+        if self.field_path:
+            f["field"] = ".".join(self.field_path)
 
         if self.parent_kind == TableType.CTE and self.parent_subkind == TableSubtype.RECURSIVE:
             f["member"] = self.member

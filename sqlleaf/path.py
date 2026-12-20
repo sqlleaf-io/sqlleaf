@@ -9,9 +9,34 @@ from networkx import MultiDiGraph, descendants_at_distance
 
 from sqlleaf import exception, util
 from sqlleaf.models.node import EdgeCategory, EdgeAttributes, NodeAttributes
-from sqlleaf.models.node.edges import EdgeType, resolve_subtype
+from sqlleaf.models.node.edges import EdgeType, FieldOp, FieldOpKind, resolve_subtype
 
 logger = logging.getLogger("sqlleaf")
+
+FieldStack = tuple[int | None, ...]  # immutable; top of stack = last element
+
+
+def apply_field_ops(stack: FieldStack, ops: tuple[FieldOp, ...]) -> FieldStack | None:
+    """
+    Apply an edge's field operations to the current path's stack. Returns None if the branch must be pruned.
+
+    Example: apply_field_ops((0, 1), (FieldOp(POP, (1, 0)),)) -> ()   # matches 'b' reaching v:q.x
+             apply_field_ops((0, 1), (FieldOp(POP, (0,)),))   -> None # 'b' can't reach v:p
+    """
+    for op in ops:
+        if op.kind == FieldOpKind.PUSH:
+            stack = stack + tuple(reversed(op.path))
+        elif op.kind == FieldOpKind.CLEAR:
+            stack = ()
+        else:
+            for element in op.path:
+                if not stack:
+                    break
+                top = stack[-1]
+                if element is not None and top is not None and element != top:
+                    return None
+                stack = stack[:-1]
+    return stack
 
 
 class LineagePath:
@@ -110,7 +135,11 @@ def find_all_paths(
 
 
 def _find_edges_along_cycle_path(
-    g: MultiDiGraph, cycle: list[str], path: list[EdgeAttributes] | None = None, unique: bool = False
+    g: MultiDiGraph,
+    cycle: list[str],
+    path: list[EdgeAttributes] | None = None,
+    unique: bool = False,
+    stack: FieldStack = (),
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Given a cycle, find all the edges along it and return these as the new path.
@@ -128,7 +157,10 @@ def _find_edges_along_cycle_path(
         edges = g.get_edge_data(node_src, node_dst)
         for idx, data in _edges(edges, unique).items():
             hop = data["attrs"]
-            yield from _find_edges_along_cycle_path(g, cycle, path + [hop], unique)
+            new_stack = apply_field_ops(stack, hop.field_ops)
+            if new_stack is None:
+                continue
+            yield from _find_edges_along_cycle_path(g, cycle, path + [hop], unique, new_stack)
 
 
 def find_edges_from_root(
@@ -138,6 +170,7 @@ def find_edges_from_root(
     seen: set[str] | None = None,
     filters: dict[str, str] | None = None,
     unique: bool = False,
+    stack: FieldStack = (),
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Find all the complete paths in a graph by traversing the descendants of a node until we find
@@ -181,7 +214,7 @@ def find_edges_from_root(
         else:
             desc = sorted(desc)  # nx.desc() above is non-deterministic
             for n in desc:
-                yield from _traverse_path_along_edges(g, node, n, path, seen, filters, unique)
+                yield from _traverse_path_along_edges(g, node, n, path, seen, filters, unique, stack)
 
 
 def _traverse_path_along_edges(
@@ -192,6 +225,7 @@ def _traverse_path_along_edges(
     seen: set | None = None,
     filters: dict[str, str] | None = None,
     unique: bool = False,
+    stack: FieldStack = (),
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Get the list of edges between two node, and find the paths for each of them.
@@ -204,7 +238,7 @@ def _traverse_path_along_edges(
     edges = g.get_edge_data(node_src, node_dst)
     for idx, data in _edges(edges, unique).items():
         hop = data["attrs"]
-        yield from _merge_path(g, node_dst, hop, path, seen.union([node_src]), filters, unique)
+        yield from _merge_path(g, node_dst, hop, path, seen.union([node_src]), filters, unique, stack)
 
 
 def _merge_path(
@@ -215,6 +249,7 @@ def _merge_path(
     seen: set[str],
     filters: dict[str, str] | None,
     unique: bool = False,
+    stack: FieldStack = (),
 ) -> t.Generator[list[EdgeAttributes]]:
     """
     Append the hop to the path and continue from its node. If the node matches the filters, the hop is skipped
@@ -236,11 +271,15 @@ def _merge_path(
                         type=EdgeType.DIRECT,
                         subtype=resolve_subtype(hop.subtype, data["attrs"].subtype),
                         category=EdgeCategory.MERGED,
+                        field_ops=hop.field_ops + data["attrs"].field_ops,
                     )
-                    yield from _merge_path(g, child, bridge, path, seen.union([node]), filters, unique)
+                    yield from _merge_path(g, child, bridge, path, seen.union([node]), filters, unique, stack)
             return
 
-    yield from find_edges_from_root(g, node, path + [hop], seen, filters, unique)
+    new_stack = apply_field_ops(stack, hop.field_ops)
+    if new_stack is None:
+        return
+    yield from find_edges_from_root(g, node, path + [hop], seen, filters, unique, new_stack)
 
 
 def _matches_filters(node: NodeAttributes, filters: dict[str, str]) -> bool:
@@ -249,10 +288,17 @@ def _matches_filters(node: NodeAttributes, filters: dict[str, str]) -> bool:
 
 def _edges(edges: dict | None, unique: bool) -> dict:
     """
-    Keep only the first edge between two nodes when `unique` is set, otherwise keep all of them.
+    Keep only the first edge per distinct set of field operations between two nodes when `unique` is set,
+    otherwise keep all of them.
     """
     if unique and edges:
-        return dict([next(iter(edges.items()))])
+        seen_ops: set = set()
+        kept = {}
+        for key, data in edges.items():
+            if data["attrs"].field_ops not in seen_ops:
+                seen_ops.add(data["attrs"].field_ops)
+                kept[key] = data
+        return kept
     return edges
 
 

@@ -247,3 +247,6 @@ def test__udf_parameter_column_precedence(holder):
     insert_after_1 = ["INSERT INTO public.target (name) SELECT (SELECT people.name AS name FROM public.people AS people) AS name"]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
+
+# TODO: old syntax: SELECT concat_lower_or_upper(a := 'Hello', uppercase := true, b := 'World');
+# TODO: check that RETURNS SETOF == unsupported

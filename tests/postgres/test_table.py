@@ -493,3 +493,19 @@ def test__table_with_default_columns(holder):
     ]
     assert len(h.nodes) == 6
     assert len(h.edges) == 3
+
+# Insert into a zero-column table
+# CREATE TABLE counter ();
+# INSERT INTO counter DEFAULT VALUES;
+# -> empty table
+
+
+### Zero-column tables
+# CREATE TABLE void_log ();
+#
+# INSERT INTO void_log DEFAULT VALUES RETURNING *;
+# ->
+# ERROR:  RETURNING must have at least one column
+
+### ERROR Postgres: column name "ctid" conflicts with a system column name
+# CREATE TABLE users(ctid text);
