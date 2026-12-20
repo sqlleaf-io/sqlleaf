@@ -128,7 +128,7 @@ def _qualify(
                 functions.append((table, lateral))
 
     try:
-        return qualify.qualify(
+        qualified = qualify.qualify(
             expr,
             db=db,
             catalog=object_mapping.current_catalog,
@@ -138,10 +138,62 @@ def _qualify(
             validate_qualify_columns=validate_columns,
             quote_identifiers=False,
         )
+        unbind_self_referencing_columns(qualified)
+        return qualified
     finally:
         for table, lateral in reversed(functions):
             lateral.replace(table)
             table.set("this", lateral.this)
+
+
+def unbind_self_referencing_columns(expr: exp.Expr) -> None:
+    """
+    Remove the qualifier that sqlglot adds when it binds a column to the alias of the derived table or
+    LATERAL it sits in, which that subquery cannot see. A name that is a source of an enclosing query is
+    then a whole-row reference to it, as sqlglot would have made it had it not been misbound.
+
+    Example: `FROM users u, LATERAL (SELECT u AS u) s` is qualified as `LATERAL (SELECT s.u AS u) s`; this restores `u`.
+    """
+    for column in list(expr.find_all(exp.Column)):
+        if not column.table:
+            continue
+
+        child, node = column, column.parent
+        while node is not None:
+            if isinstance(node, exp.Select) and column.table in _get_source_names(node):
+                break
+            # A PIVOT clause is attached to the subquery but reads the subquery's output, so it may use its alias
+            if isinstance(node, (exp.Subquery, exp.Lateral)) and node.alias == column.table and child.arg_key == "this":
+                column.set("table", None)
+                if _is_source_of_enclosing_query(column.name, node):
+                    column.replace(exp.TableColumn(this=column.this))
+                break
+            child, node = node, node.parent
+
+
+def _is_source_of_enclosing_query(name: str, node: exp.Expr) -> bool:
+    """
+    Whether a source called `name` is read by any query enclosing the node.
+
+    Example: for the subquery in `SELECT 1 FROM users u, LATERAL (SELECT 2) s`, `u` gives True and `x` gives False.
+    """
+    select = node.parent_select
+    while select is not None:
+        if name in _get_source_names(select):
+            return True
+        select = select.parent_select
+    return False
+
+
+def _get_source_names(select: exp.Select) -> set[str]:
+    """
+    Names of the sources a SELECT reads from directly.
+
+    Example: `SELECT 1 FROM a AS x JOIN b ON TRUE` gives `{"x", "b"}`.
+    """
+    relations = [select.args["from_"].this] if select.args.get("from_") else []
+    relations += [join.this for join in select.args.get("joins") or []]
+    return {relation.alias_or_name for relation in relations}
 
 
 def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_mapping: mappings.ObjectMapping) -> None:

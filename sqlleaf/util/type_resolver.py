@@ -10,7 +10,7 @@ from sqlleaf import exception
 from sqlleaf.dialects.config import POPULATE_RECORD_FUNCTIONS
 from sqlleaf.mappings import ObjectMapping, match_callable_arguments
 from sqlleaf.models.query import UserDefinedFunctionQuery
-from sqlleaf.util.expression import get_row_alias, is_ambiguous_column
+from sqlleaf.util.expression import find_enclosing, get_row_alias, is_ambiguous_column
 
 
 def resolve_composite_fields(
@@ -109,6 +109,12 @@ def _resolve_column_type(
         table = expression.table or (
             identifier.name if (identifier := candidate.get_table(expression)) is not None else ""
         )
+
+        if not expression.table and _is_inside_source(expression, candidate, table):
+            if expression.name in candidate.scope.selected_sources:
+                return get_row_type(expression.name, candidate)
+            continue
+
         alias = None if table else get_row_alias(expression, candidate)
 
         if alias is not None:
@@ -136,6 +142,15 @@ def _resolve_column_type(
             return None
 
     return _UNRESOLVED
+
+
+def _is_inside_source(expression: exp.Expr, resolver: Resolver, table: str) -> bool:
+    """Whether the expression sits inside the derived table or lateral subquery bound to `table`, which cannot see its own alias.
+
+    Example: `u` in `FROM users u, LATERAL (SELECT u) s` is inside `s`, so it can't mean `s.u`.
+    """
+    source = resolver.scope.selected_sources.get(table, (None, None))[1]
+    return isinstance(source, Scope) and find_enclosing(expression, {id(source.expression): source}) is not None
 
 
 def _resolve_dot_field_type(

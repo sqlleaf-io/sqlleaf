@@ -653,6 +653,12 @@ class BaseGenerator:
             # A UDTF such as 'string_agg(my_table)'
             source_table = dict(scope.references).get(expr.name)  # Should be UNNEST()
 
+            # A subquery inside a LATERAL reads the row of a source of the outer query
+            outer = scope.parent
+            while source_table is None and outer is not None:
+                source_table = get_lateral_source(outer, expr.name)
+                outer = outer.parent
+
             parent = ColumnNode(
                 catalog="",
                 schema="",
