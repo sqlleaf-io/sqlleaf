@@ -9,14 +9,11 @@ from sqlleaf import exception
 def default_column_index_iterator(dialect: str, elems: list[t.Any]) -> t.Generator[str]:
     """
     Generates default columns defined for a specific SQL dialect.
+
+    Example: 2 elements -> `column_0, column_1` for mysql, `column1, column2` otherwise.
     """
     for i in range(len(elems)):
-        if dialect == "postgres":
-            yield f"column{i + 1}"
-        elif dialect == "mysql":
-            yield f"column_{i}"
-        else:
-            yield f"column{i + 1}"
+        yield f"column_{i}" if dialect == "mysql" else f"column{i + 1}"
 
 
 SUPPORTED_LANGUAGES = [

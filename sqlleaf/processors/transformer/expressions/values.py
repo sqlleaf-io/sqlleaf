@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import logging
-
 from sqlglot import exp
 
 from sqlleaf.util.log import transformation
@@ -10,21 +8,21 @@ from sqlleaf.util import column, expression as ex, iterators
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E
 
-logger = logging.getLogger("sqlleaf")
+# The alias sqlglot's qualify() gives to an unaliased VALUES
+VALUES_ALIAS = "_values"
 
 
 @transformation
-def unnest_values_inside_select(statement: E, dialect: str) -> None:
+def unnest_values_inside_select(statement: E) -> None:
     """
     Remove direct `SELECT * FROM (VALUES (...))` wrappers, including nested ones.
 
     Example:
         `SELECT 1 UNION SELECT * FROM (VALUES (2)) AS _values` becomes `SELECT 1 UNION VALUES (2)`.
     """
-    for values_expr in statement.find_all(exp.Values):
-        simplify_row_in_values(values_expr, dialect)
+    for values_expr in list(statement.find_all(exp.Values)):
         alias = values_expr.args.get("alias")
-        if alias and alias.name != "_values":
+        if alias and alias.name != VALUES_ALIAS:
             continue
 
         wrapper = values_expr
@@ -59,153 +57,83 @@ def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
     if isinstance(expr, exp.Values):
         return rewrite_values_statement(query, expression=expr, statement=expr)
 
-    # Walk the subtree and rewrite all Values occurrences
-    unresolved: set[int] = set()
-    while (values := _pick_next_values_node(expr, unresolved)) is not None:
-        handled, expr = _dispatch_values(query, values, expr)
-        if not handled:
-            unresolved.add(id(values))
+    # Rewrite every Values occurrence, innermost first, since rewriting an outer one copies the values inside it
+    for values in reversed(list(expr.find_all(exp.Values))):
+        _dispatch_values(query, values)
     return expr
 
 
-def _dispatch_values(query: Query, values: exp.Values, expr: exp.Expr) -> tuple[bool, exp.Expr]:
+def _dispatch_values(query: Query, values: exp.Values) -> None:
     """
-    Handle a single exp.Values node in its surrounding context.
+    Rewrite a single exp.Values node according to its surrounding context, if it is in a supported position.
+
+    Example:
+        `INSERT INTO t VALUES (1)` -> `INSERT INTO t SELECT 1 AS column1`
+        `SELECT * FROM (VALUES (1)) AS v(a)` -> `SELECT * FROM (SELECT 1 AS a) AS v`
     """
     parent = values.parent
 
-    # VALUES is directly the expression of an INSERT
-    if isinstance(parent, exp.Insert) and parent.expression is values:
-        converted = rewrite_values_statement(query, values, parent)
-        if isinstance(converted, exp.Insert) and (parent is expr):
-            expr = converted
-        return True, expr
-
-    # VALUES is directly the expression of a CREATE ... AS
-    if isinstance(parent, exp.Create) and parent.expression is values:
+    # The source of an INSERT or CREATE ... AS, an operand of a set operation, or a CTE body
+    if isinstance(parent, (exp.Insert, exp.Create, exp.SetOperation, exp.CTE)):
         rewrite_values_statement(query, values, parent)
-        return True, expr
+        return
 
-    # VALUES is one of the sides of a UNION
-    if isinstance(parent, exp.SetOperation):
-        rewrite_values_statement(query, values, parent)
-        return True, expr
-
-    # CTE body of a WITH that is not the statement's own (e.g. nested inside a subquery)
-    if isinstance(parent, exp.CTE) and parent.this is values:
-        rewrite_values_statement(query, values, parent)
-        return True, expr
-
-    # VALUES in a table position (wrapped by Subquery or direct FROM on SELECT/UPDATE)
-    from_ancestor = values.find_ancestor(exp.From)
-    if (
-        values.find_ancestor(exp.Subquery) is not None
-        or values.parent_select
-        or (from_ancestor is not None and from_ancestor.this is values)
-    ):
-        return _rewrite_values_in_table_position(values, query.dialect), expr
-
-    # Nothing matched: defer.
-    return False, expr
+    # Otherwise it is in a table position, or it is left alone
+    _rewrite_values_in_table_position(values, query.dialect)
 
 
-def _pick_next_values_node(statement: exp.Expr, unresolved: set[int]) -> exp.Values | None:
+def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
     """
-    Return the next exp.Values node in the statement not present in `unresolved`.
-    """
-    for candidate in statement.find_all(exp.Values):
-        if id(candidate) not in unresolved:
-            return candidate
-    return None
-
-
-def _ensure_subquery(node: exp.Expr) -> exp.Subquery:
-    """
-    Ensure the given expression is wrapped in a Subquery.
-    """
-    return node if isinstance(node, exp.Subquery) else node.subquery()
-
-
-def _unwrap_if_subquery(node: exp.Expr) -> exp.Expr:
-    """
-    If the given expression is a Subquery, return its inner expression; otherwise return as-is.
-    """
-    return node.this if isinstance(node, exp.Subquery) else node
-
-
-def _preserve_alias(dst: exp.Expr, src: exp.Expr) -> None:
-    """
-    Copy alias from src to dst if src has one and dst doesn't.
-    """
-    alias = src.args.get("alias")
-    if alias and not dst.args.get("alias"):
-        dst.set("alias", alias)
-
-
-def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> bool:
-    """
-    Rewrite VALUES used in FROM/JOIN/LATERAL positions.
+    Rewrite VALUES used in FROM/JOIN/LATERAL positions. Does nothing for any other position.
 
     Supports both:
     - Subquery(Values), which updates the inner expression and preserves the outer alias/columns.
-    - Direct 'From(Values)', which converts and transfers aliases.
+    - Direct 'From(Values)' on a SELECT/UPDATE/DELETE, which wraps it in a subquery and moves the alias.
+
+    Example:
+        `SELECT * FROM (VALUES (1)) AS v(a)` -> `SELECT * FROM (SELECT 1 AS a) AS v(a)`
+        `UPDATE t SET x = v.a FROM VALUES (1) AS v(a)` -> `... FROM (SELECT 1 AS a) AS v(a)`
     """
-    outer_subquery = values.find_ancestor(exp.Subquery)
-    column_names = None
-    if outer_subquery is not None and outer_subquery.this is values and isinstance(outer_subquery.parent, exp.Lateral):
-        column_names = outer_subquery.parent.alias_column_names
-        if dialect == "postgres" and column_names:
-            defaults = list(iterators.default_column_index_iterator(dialect, values.expressions[0].expressions))
-            column_names = column_names + defaults[len(column_names):]
+    parent = values.parent
+    if not isinstance(parent, (exp.Subquery, exp.From)):
+        return
 
-    converted = _values_to_select_expr(
-        values=values,
-        dialect=dialect,
-        column_names=column_names,
-    )
+    converted = _values_to_select_expr(values, _resolve_column_names(values, dialect, parent))
 
-    # SELECT (VALUES ...)
-    if outer_subquery is not None and outer_subquery.this is values:
-        converted = _unwrap_if_subquery(converted)
-        outer_subquery.set("this", converted)
-        return True
+    # SELECT/UPDATE/DELETE FROM VALUES ... needs a subquery, which takes over the alias
+    if isinstance(parent, exp.From):
+        converted = converted.subquery()
+        if alias := values.args.get("alias"):
+            converted.set("alias", alias.pop())
 
-    # SELECT/UPDATE/DELETE FROM (VALUES ...)
-    # Case A: VALUES appears in a SELECT's FROM
-    parent_select = values.parent_select
-    from_ = parent_select and parent_select.args.get("from_")
-    if from_ and from_.this is values:
-        # Ensure we have a Subquery in FROM and preserve the alias/column names
-        _preserve_alias(converted, values)
-        from_.set("this", converted)
-        return True
-
-    # Case B: VALUES appears directly under a FROM of non-SELECT (e.g., UPDATE ... FROM (VALUES ...))
-    from_ancestor = values.find_ancestor(exp.From)
-    if from_ancestor is not None and from_ancestor.this is values:
-        converted = _ensure_subquery(converted)
-        _preserve_alias(converted, values)
-        from_ancestor.set("this", converted)
-        return True
-
-    return False
+    values.replace(converted)
 
 
-def _resolve_values_column_names(parent: exp.Expr) -> list[str]:
+def _resolve_column_names(values: exp.Values, dialect: str, parent: exp.Expr) -> list[str]:
     """
-    Resolve column names for the expressions inside VALUES() based on its surrounding expressions.
+    Resolve the output column names of a VALUES from the expression holding it, falling back to the dialect's defaults.
+
+    Example:
+        `INSERT INTO t (a, b) VALUES (1, 2)` -> `["a", "b"]`
+        `WITH c(x) AS (VALUES (1))` -> `["x"]`
+        `INSERT INTO t VALUES (1, 2)` -> `["column1", "column2"]` (`["column_0", "column_1"]` in MySQL)
     """
-    columns = []
+    defaults = list(iterators.default_column_index_iterator(dialect, values.expressions[0].expressions))
+
+    names: list[str] = []
     if isinstance(parent, exp.CTE):
-        columns = parent.alias_column_names
-    elif not isinstance(parent, exp.Values):
-        columns = [e.name for e in parent.this.expressions]
+        names = parent.alias_column_names
+    elif isinstance(parent, exp.Subquery) and isinstance(parent.parent, exp.Lateral):
+        names = parent.parent.alias_column_names
+        if dialect == "postgres" and names:
+            names = names + defaults[len(names):]
+    elif isinstance(parent, (exp.Insert, exp.Create, exp.SetOperation)):
+        names = [e.name for e in parent.this.expressions]
 
-    # Returning empty will populate dialect defaults
-    return list(columns)
+    return names or defaults
 
 
-def _substitute_default_column_references(query: Query, values: exp.Values, target_table: exp.Table | None) -> None:
+def _substitute_default_column_references(values: exp.Values, table_columns: list[exp.ColumnDef]) -> None:
     """
     Replace the column names used inside `INSERT ... VALUES (...)` statements
     with the referenced column's DEFAULT expression (or NULL), per MySQL's semantics for
@@ -215,118 +143,66 @@ def _substitute_default_column_references(query: Query, values: exp.Values, targ
     e.g. VALUES(UPPER(name), age * 2).
 
     Example [given name's default is 5]:
-        INSERT INTO (name) VALUES (name)
+        INSERT INTO t (name) VALUES (name)
     ->
-        INSERT INTO (name) SELECT 5 AS name
+        INSERT INTO t (name) SELECT 5 AS name
     """
-    if target_table is None:
-        return
-
-    table_query = query.object_mapping.lookup_table_query(table=target_table, raise_on_missing=False)
-    if not table_query:
-        return
-
-    table_columns = table_query.get_column_defs()
-    table_column_names = {col.name for col in table_columns}
-
-    for value_expr in values.expressions:
-        if not isinstance(value_expr, exp.Tuple):
-            continue
-
-        # Replace each column with its default/generated expression
-        for tuple_expr in value_expr.expressions:
-            for column_ref in list(tuple_expr.find_all(exp.Column)):
-                if column_ref.name in table_column_names:
-                    col_def = next(c for c in table_columns if c.name == column_ref.name)
-                    if default_constraint := column.get_column_constraint_expression(col_def):
-                        column_ref.replace(default_constraint.this.copy())
-                    else:
-                        column_ref.replace(exp.Null())
+    columns_by_name = {col.name: col for col in table_columns}
+    for column_ref in list(values.find_all(exp.Column)):
+        if col_def := columns_by_name.get(column_ref.name):
+            column_ref.replace(column.get_column_default_expression(col_def))
 
 
-def _rewrite_empty_values_or_values_with_column_names(
-    query: Query, expression: exp.Values, statement: exp.Expr, columns: list[str]
-) -> list[str]:
+def _apply_mysql_insert_defaults(query: Query, values: exp.Values, insert: exp.Insert) -> list[str]:
     """
     MySQL-only handling for INSERT ... VALUES lists:
     - Expand empty VALUES() to refer to all target columns so DEFAULTs can be applied.
     - Replace target column-name references in VALUES(...) with that column's DEFAULT (or NULL).
+    - Drop the empty column list of `INSERT INTO t () VALUES ()`, which names no columns.
 
     Example:
       CREATE TABLE t(a INT DEFAULT 5, b INT);
-      INSERT INTO t () VALUES();            -> SELECT 5 AS a, NULL AS b
-      INSERT INTO t (a,b) VALUES(a, UPPER(b)) -> SELECT 5 AS a, UPPER(NULL) AS b
+      INSERT INTO t () VALUES();            -> INSERT INTO t SELECT 5 AS a, NULL AS b
+      INSERT INTO t (a,b) VALUES(a, UPPER(b)) -> INSERT INTO t (a, b) SELECT 5 AS a, UPPER(NULL) AS b
+
+    Returns the target column names when an empty VALUES() was expanded, otherwise an empty list.
     """
-    if isinstance(statement, exp.Insert) and query.dialect == "mysql":
-        into_table = statement.find(exp.Table)
+    columns: list[str] = []
+    table_query = query.object_mapping.lookup_table_query(table=query.get_target_as_table(), raise_on_missing=False)
+    if table_query:
+        table_columns = table_query.get_column_defs()
 
         # Expand an empty tuple to reference all target columns so substitution can occur
-        if (
-            expression.expressions
-            and isinstance(expression.expressions[0], exp.Tuple)
-            and len(expression.expressions[0].expressions) == 0
-        ):
-            table_query = (
-                query.object_mapping.lookup_table_query(table=into_table, raise_on_missing=False)
-                if into_table is not None
-                else None
-            )
-            if table_query:
-                # Replace the empty tuple values with references to each column name
-                columns = [c.name for c in table_query.get_column_defs()]
-                expression.expressions[0].set("expressions", [exp.column(c) for c in columns])
+        first_row = values.expressions[0] if values.expressions else None
+        if isinstance(first_row, exp.Tuple) and not first_row.expressions:
+            columns = [c.name for c in table_columns]
+            first_row.set("expressions", [exp.column(c) for c in columns])
 
-        _substitute_default_column_references(query, expression, into_table)
+        _substitute_default_column_references(values, table_columns)
+
+    if isinstance(insert.this, exp.Schema) and not insert.this.expressions:
+        insert.this.replace(insert.this.this)
 
     return columns
 
 
-def _rebuild_insert_with_expression(statement: exp.Insert, new_statement: exp.Expr) -> exp.Insert:
-    """
-    Rebuild an Insert node with a new source expression, preserving metadata.
-    """
-    into_table = statement.find(exp.Table)
-    insert_columns = statement.this.expressions
-
-    insert_expr = exp.insert(
-        expression=new_statement,
-        columns=insert_columns,
-        into=into_table or statement.this,
-        returning=statement.args.get("returning"),
-    )
-    insert_expr.set("conflict", statement.args.get("conflict"))
-    insert_expr.set("with_", statement.args.get("with_"))
-    statement.replace(insert_expr)
-    return insert_expr
-
-
-@transformation
 def rewrite_values_statement(query: Query, expression: exp.Values, statement: E) -> E:
     """
     Convert a `VALUES(...)` statement into a `SELECT ... UNION ALL SELECT ...` statement
     and rewrite the parent statement in-place.
     """
-    if not isinstance(expression, exp.Values):
-        return statement
-
-    columns = _resolve_values_column_names(statement)
-    columns = _rewrite_empty_values_or_values_with_column_names(query, expression, statement, columns)
+    columns = []
+    if isinstance(statement, exp.Insert) and query.dialect == "mysql":
+        columns = _apply_mysql_insert_defaults(query, expression, statement)
+    columns = columns or _resolve_column_names(expression, query.dialect, statement)
 
     # Build the 'SELECT ... UNION ALL SELECT ...'
-    new_statement = _values_to_select_expr(
-        values=expression,
-        dialect=query.dialect,
-        column_names=columns,
-    )
+    new_statement = _values_to_select_expr(values=expression, column_names=columns)
 
     # Rewrite the parent statement with the existing column list
-    if isinstance(statement, exp.Insert):
-        statement = _rebuild_insert_with_expression(statement, new_statement)
-    elif isinstance(statement, exp.Values):
+    if isinstance(statement, exp.Values):
         statement = new_statement
-    elif isinstance(statement, (exp.Create, exp.CTE, exp.SetOperation)):
-        if isinstance(statement, exp.CTE):
-            new_statement = _unwrap_if_subquery(new_statement)
+    elif isinstance(statement, (exp.Insert, exp.Create, exp.CTE, exp.SetOperation)):
         expression.replace(new_statement)
     else:
         raise exception.InvalidQueryError(message=f"Unknown statement type: {statement.__class__}")
@@ -334,37 +210,23 @@ def rewrite_values_statement(query: Query, expression: exp.Values, statement: E)
     return statement
 
 
-def _values_to_select_expr(
-    values: exp.Values,
-    dialect: str,
-    column_names: list[str] | None = None,
-) -> exp.Select | exp.Union | exp.Subquery:
+def _values_to_select_expr(values: exp.Values, column_names: list[str]) -> exp.Select | exp.Union:
     """
-    Convert an exp.Values into an exp.Select or exp.Union.
+    Convert an exp.Values into an unwrapped exp.Select or exp.Union, naming its columns with `column_names`.
 
     PostgreSQL whole-item stars are expanded in preprocess(), before this step assigns column names.
+
+    Example: `VALUES (1, 2), (3, 4)` with `["a", "b"]` -> `SELECT 1 AS a, 2 AS b UNION ALL SELECT 3 AS a, 4 AS b`
     """
-    values_lists: list[exp.Tuple] = values.expressions
-    if not column_names:
-        column_names = list(iterators.default_column_index_iterator(dialect, values_lists[0].expressions))
-
-    selects = []
-    for val_list in values_lists:
-        row_vals = val_list.expressions
-        cols = [exp.alias_(val, str(col)) for col, val in zip(column_names, row_vals)]
-        selects.append(cols)
-
-    if len(selects) > 1:
-        new_selects = [exp.select(*select) for select in selects]
-        return_expr = exp.union(*new_selects, distinct=False)
-    else:
-        return_expr = exp.select(*selects[0])
-
-    # Wrap the query in a subquery if it's not a top-level statement
-    return return_expr.subquery() if values.parent_select else return_expr
+    selects = [
+        exp.select(*[exp.alias_(val, col) for col, val in zip(column_names, row.expressions)])
+        for row in values.expressions
+    ]
+    return exp.union(*selects, distinct=False) if len(selects) > 1 else selects[0]
 
 
-def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
+@transformation
+def simplify_row_in_values(statement: E, dialect: str) -> None:
     """
     Simplify MySQL's `VALUES ROW(...)` table value constructor, where each ROW(...) is a row of
     the table rather than the ROW() function. sqlglot parses each such row as a one-element tuple
@@ -375,9 +237,12 @@ def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
     Example:
         VALUES ROW(1, 2), ROW(3, 4) -> VALUES (1, 2), (3, 4)
     """
-    if dialect == "mysql":
+    if dialect != "mysql":
+        return
+
+    for values_expr in statement.find_all(exp.Values):
         for tuple_node in values_expr.expressions:
             if isinstance(tuple_node, exp.Tuple) and len(tuple_node.expressions) == 1:
                 inner = tuple_node.expressions[0]
                 if ex.is_row_function(inner):
-                    tuple_node.set("expressions", [e.copy() for e in inner.expressions])
+                    tuple_node.set("expressions", inner.expressions)

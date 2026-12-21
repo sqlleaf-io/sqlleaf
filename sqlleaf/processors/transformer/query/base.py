@@ -18,6 +18,7 @@ from sqlleaf.processors.transformer.expressions import (
     rewrite_values_statement,
     simplify_operators,
     simplify_row,
+    simplify_row_in_values,
     unnest_scalar_subqueries,
     unnest_values_inside_select,
 )
@@ -91,7 +92,8 @@ class BaseQueryTransformer:
         """
         substitute.replace_variables_in_expression(statement, self.query)
         convert_tuples_to_rows(statement, self.query.dialect)
-        unnest_values_inside_select(statement, dialect=self.query.dialect)
+        simplify_row_in_values(statement, dialect=self.query.dialect)
+        unnest_values_inside_select(statement)
         unnest_scalar_subqueries(statement)
         self._unnest_to_query_to_select(statement)
         self._convert_table_to_select(statement)
@@ -480,11 +482,7 @@ class BaseQueryTransformer:
         """
         col_def = [col for col in table_columns if col.name == column_name]
         if col_def:
-            col_def = col_def[0]
-            if default_constraint := column.get_column_constraint_expression(col_def):
-                expression.replace(default_constraint.this.copy())
-            else:
-                expression.replace(exp.Null())
+            expression.replace(column.get_column_default_expression(col_def[0]))
 
     def _optimizer_rules(self, exclude_rules: list[str]):
         """

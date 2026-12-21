@@ -15,7 +15,7 @@ from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import transformer
 from sqlleaf.processors.qualifier import expander, qualifier
-from sqlleaf.processors.transformer.expressions import unnest_values_inside_select
+from sqlleaf.processors.transformer.expressions import simplify_row_in_values, unnest_values_inside_select
 
 logger = logging.getLogger("sqlleaf")
 
@@ -729,7 +729,8 @@ def _process_views_and_ctas(
         statement.set("expression", statement.expression.unnest())
 
     # The column definitions are derived here, before the Transformer runs
-    unnest_values_inside_select(statement, dialect=dialect)
+    simplify_row_in_values(statement, dialect=dialect)
+    unnest_values_inside_select(statement)
     qualifier.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
     col_defs = _determine_column_defs(statement, dialect, object_mapping)
 
