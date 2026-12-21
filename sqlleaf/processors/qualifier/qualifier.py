@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
+from sqlglot.optimizer.resolver import Resolver
+from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf.util.log import transformation
 from sqlleaf import mappings
 from sqlleaf.util import expression
+from sqlleaf.util.scope import find_source_scope
 from sqlleaf.processors.qualifier.expander import _align_ctas_columns, is_ctas_query, logger
 
 
@@ -196,6 +199,39 @@ def _unnest_whole_row_references(expr: exp.Expr) -> None:
         select = dot.parent_select
         if select is not None and _is_source_of_enclosing_query(column.name, select):
             dot.replace(exp.Column(this=exp.Star(), table=exp.to_identifier(column.name)))
+
+
+@transformation
+def expand_outer_table_stars_inside_lateral_subquery(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Expand `u.*` when `u` is a table of an enclosing query. sqlglot gives up on these when a scope in between has
+    a source with unexpanded stars, such as `v` below, so the star would reach the optimizer unexpanded.
+
+    Example: `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.*) v) s` becomes
+    `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.first_name, u.last_name) v) s`.
+    """
+    system_columns = {column.name for column in object_mapping.dialect_config.SYSTEM_COLUMNS}
+    for scope in traverse_scope(statement):
+        if not isinstance(scope.expression, exp.Select):
+            continue
+
+        projections = []
+        for projection in scope.expression.selects:
+            if (
+                isinstance(projection, exp.Column)
+                and isinstance(projection.this, exp.Star)
+                and projection.table
+                and projection.table not in scope.sources
+                and scope.parent
+                and (owner := find_source_scope(projection.table, scope.parent))
+            ):
+                columns = Resolver(owner, object_mapping).get_source_columns(projection.table, only_visible=True)
+                columns = [name for name in columns if name not in system_columns]
+                if columns and "*" not in columns:
+                    projections.extend(exp.column(name, table=projection.table) for name in columns)
+                    continue
+            projections.append(projection)
+        scope.expression.set("expressions", projections)
 
 
 def unbind_self_referencing_columns(expr: exp.Expr) -> None:

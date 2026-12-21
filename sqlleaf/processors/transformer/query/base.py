@@ -144,6 +144,7 @@ class BaseQueryTransformer:
         qualify_function_columns(statement, self.query.object_mapping)
         expand_expression_stars(statement, self.query.object_mapping)
         qualifier.rename_duplicate_star_source_columns(statement)
+        qualifier.expand_outer_table_stars_inside_lateral_subquery(statement, self.query.object_mapping)
         qualifier.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
