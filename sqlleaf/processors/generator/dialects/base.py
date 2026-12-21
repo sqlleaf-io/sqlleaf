@@ -42,7 +42,7 @@ from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
-from sqlleaf.util.scope import get_lateral_source, get_subquery_scope
+from sqlleaf.util.scope import get_lateral_source, get_select_scopes, get_subquery_scope
 
 logger = logging.getLogger("sqlleaf")
 
@@ -871,7 +871,7 @@ class BaseGenerator:
         2 is part of (SELECT 2 ...)
         (SELECT 2 ...) is part of SELECT 1 ...
         """
-        if len(expr.selects) > 1 or isinstance(expr.this, exp.Union):
+        if len(expr.selects) > 1:
             raise exception.GeneratorError("A subquery must return only one column")
 
         # Update the scope to be the subquery itself, as it is a subscope
@@ -883,8 +883,10 @@ class BaseGenerator:
 
         height, width = gen_ctx.scope_positions.get_position_for_expr(expr.this)
         child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
-        p_ctx = gen_ctx.replace(expr=expr.selects[0], scope=subquery_scope)
-        yield from self.process(p_ctx.expr, gen_ctx=p_ctx, pos_ctx=child_ctx)
+        # A UNION yields one source per branch, each read in its own scope
+        for select_scope in get_select_scopes(subquery_scope):
+            p_ctx = gen_ctx.replace(expr=select_scope.expression.selects[0], scope=select_scope)
+            yield from self.process(p_ctx.expr, gen_ctx=p_ctx, pos_ctx=child_ctx)
 
     def create_node_from_type(
         self,

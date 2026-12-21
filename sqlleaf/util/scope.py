@@ -31,6 +31,17 @@ def get_subquery_scope(scope: Scope, query: exp.Expr) -> Scope:
     return [s for s in candidate_scopes if s.expression == query][0]
 
 
+def get_select_scopes(scope: Scope) -> list[Scope]:
+    """
+    Get the SELECT scopes that produce the rows of a query, descending through UNION branches.
+
+    Example: for `SELECT a FROM x UNION ALL SELECT b FROM y`, returns the scopes of `SELECT a FROM x` and `SELECT b FROM y`.
+    """
+    if isinstance(scope.expression, exp.SetOperation):
+        return [select for branch in scope.set_operation_scopes for select in get_select_scopes(branch)]
+    return [scope]
+
+
 def get_lateral_source(scope: Scope, name: str) -> exp.Expr | None:
     """
     Get the expression that a lateral scope can reference by alias, resolving derived tables
