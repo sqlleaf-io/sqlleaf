@@ -143,6 +143,37 @@ def test__insert_on_conflict_do_update_subquery_references_outer_cte(holder):
     assert len(h.edges) == 6
 
 
+def test__insert_on_conflict_do_update_where_exists_references_outer_cte_and_target(holder):
+    sql = """
+    WITH c AS (SELECT name, kind FROM fruit.raw)
+    INSERT INTO fruit.processed (name, kind)
+    SELECT c.name, c.kind FROM c
+    ON CONFLICT (name)
+    DO UPDATE SET kind = fruit.processed.kind
+    WHERE EXISTS (SELECT 1 FROM c c2 WHERE c2.name = fruit.processed.name);
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+
+    assert (
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "WITH c AS (SELECT raw.name AS name, raw.kind AS kind FROM fruit.raw AS raw) "
+        "INSERT INTO fruit.processed (name, kind) SELECT c.name AS name, c.kind AS kind FROM c AS c"
+    )
+    assert (
+        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "WITH c AS (SELECT raw.name AS name, raw.kind AS kind FROM fruit.raw AS raw) "
+        "INSERT INTO fruit.processed (kind) SELECT processed.kind AS kind FROM c AS c CROSS JOIN fruit.processed AS processed"
+    )
+
+    assert h.paths == [
+        ["column[fruit.raw.name]", "column[c.name]", "column[fruit.processed.name]"],
+        ["column[fruit.raw.kind]", "column[c.kind]", "column[fruit.processed.kind]"],
+        ["column[fruit.processed.kind]", "column[fruit.processed.kind]"],
+    ]
+    assert len(h.nodes) == 6
+    assert len(h.edges) == 5
+
+
 # Not supported by sqlglot: exception - unexpected token 'OVERRIDING'
 def test__insert_overriding(holder):
     with pytest.raises(sqlglot.errors.ParseError) as e:
