@@ -3,7 +3,8 @@ from __future__ import annotations
 from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
 
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import helpers
 
 
 def unwrap_expression(expr: exp.Expr) -> exp.Expr:
@@ -148,7 +149,7 @@ def get_function_args(expr: exp.Func) -> list[exp.Expr]:
     Example: "a, b, c" in "SELECT my.func(a,b,c)"
     """
     function_args = list(expr.args.values())
-    function_args = util.flatten(function_args)
+    function_args = helpers.flatten(function_args)
     exclude = (exp.TableAlias,)  # SELECT FROM UNNEST() AS u
     result = []
     for arg in function_args:

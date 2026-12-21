@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
-from sqlleaf import util
+from sqlleaf.util import expression
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.processors.typing import type_resolver as ts
 
@@ -32,7 +32,7 @@ class RowConstructor:
 
         Example: `ROW(1, 2)` -> True, `(1, 2)` -> True, `p.x` -> False
         """
-        return isinstance(expr, exp.Tuple) or (expr is not None and util.is_row_function(expr))
+        return isinstance(expr, exp.Tuple) or (expr is not None and expression.is_row_function(expr))
 
     @classmethod
     def from_expression(cls, expr: exp.Expr, mapping: ObjectMapping) -> RowConstructor | None:

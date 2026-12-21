@@ -4,7 +4,8 @@ from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 
 from sqlleaf.util.log import transformation
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression
 from sqlleaf.processors.qualifier.expander import _align_ctas_columns, is_ctas_query, logger
 
 
@@ -15,7 +16,7 @@ def qualify_sequence_names(statement: exp.Expr, object_mapping: mappings.ObjectM
     can be looked up by its full name. A temporary sequence takes precedence over a permanent one, as in Postgres.
     """
     for node in list(statement.find_all(exp.Anonymous)):
-        schema, function = util.get_udf_name(node)
+        schema, function = expression.get_udf_name(node)
         if schema or function not in object_mapping.dialect_config.SEQUENCE_FUNCTIONS:
             continue
 

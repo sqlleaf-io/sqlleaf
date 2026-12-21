@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression as ex
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import TargetInfo
@@ -15,7 +16,7 @@ class TypeQuery(Query):
         self, statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
     ) -> None:
         source = None
-        target = util.get_table(statement)
+        target = ex.get_table(statement)
         qualifier.qualify_target_schema(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)

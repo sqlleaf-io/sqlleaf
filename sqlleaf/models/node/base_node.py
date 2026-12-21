@@ -6,7 +6,7 @@ from functools import cached_property
 
 from sqlglot import exp
 
-from sqlleaf import util
+from sqlleaf.util import helpers
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import EdgeCategory
 from sqlleaf.models.node.edges import EdgeState, EdgeSubtype, EdgeType, FieldOp
@@ -116,7 +116,7 @@ class NodeAttributes:
 
     @cached_property
     def id(self) -> str:
-        name = "node:" + util.short_sha256_hash(self.full_name)
+        name = "node:" + helpers.short_sha256_hash(self.full_name)
         return name
 
     def to_dict(self) -> dict:
@@ -170,7 +170,7 @@ class EdgeAttributes:
                 self.path_idx,
             ]
         ])
-        return "edge:" + util.short_sha256_hash(edge_id)
+        return "edge:" + helpers.short_sha256_hash(edge_id)
 
     def to_dict(self) -> dict:
         result = {

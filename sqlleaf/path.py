@@ -7,7 +7,8 @@ from functools import cached_property
 
 from networkx import MultiDiGraph, descendants_at_distance
 
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import helpers
 from sqlleaf.models.node import EdgeCategory, EdgeAttributes, NodeAttributes
 from sqlleaf.models.node.edges import EdgeType, FieldOp, FieldOpKind, resolve_subtype
 
@@ -46,7 +47,7 @@ class LineagePath:
 
     @cached_property
     def id(self) -> str:
-        return "path:" + util.short_sha256_hash(":".join(self.get_edge_ids()))
+        return "path:" + helpers.short_sha256_hash(":".join(self.get_edge_ids()))
 
     def node_hops(self) -> list[NodeAttributes]:
         """
@@ -313,7 +314,7 @@ def _get_cycles(graph: MultiDiGraph) -> t.Generator:
     for cycle in simple_cycles(graph):
         columns = [col for col in cycle if col.startswith("column")]
 
-        if len(util.unique(columns)) == 1:
+        if len(helpers.unique(columns)) == 1:
             # A valid cycle. This is a selfloop that passes through another node, e.g. a function.
             first_column = columns[0]
             idx = cycle.index(first_column)
@@ -324,8 +325,8 @@ def _get_cycles(graph: MultiDiGraph) -> t.Generator:
             if len(columns) == 0:
                 logger.error(f"A cycle must contain 1 column node: {cycle}")
                 errors = 1
-            elif len(util.unique(columns)) > 1:
-                logger.error(f"A cycle cannot contain more than 1 column (found {len(util.unique(columns))}): {cycle}")
+            elif len(helpers.unique(columns)) > 1:
+                logger.error(f"A cycle cannot contain more than 1 column (found {len(helpers.unique(columns))}): {cycle}")
                 errors = 1
 
         yield cycle, errors

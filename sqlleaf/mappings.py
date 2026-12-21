@@ -10,7 +10,8 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.schema import nested_set
 from sqlglot.trie import new_trie
 
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import expression
 from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.dialects.loader import get_system_objects
 from sqlleaf.dialects.plpgsql import pgexp
@@ -559,7 +560,7 @@ class ObjectMapping(MappingSchema):
         Looks up the UDF definition for a single exp.Anonymous node.
         Returns the matched UDF definition, or None if not found.
         """
-        function_schema, function_name = util.get_udf_name(node)
+        function_schema, function_name = expression.get_udf_name(node)
         udf_object = exp.table_(table=function_name, db=function_schema)
         candidates = self.lookup_udf_query(table=udf_object, raise_on_missing=False)
         if not candidates:

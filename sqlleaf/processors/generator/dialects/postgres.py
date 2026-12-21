@@ -6,7 +6,8 @@ import typing as t
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope
 
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import expression
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import (
     ColumnNode,
@@ -101,7 +102,7 @@ class PostgresGenerator(BaseGenerator):
 
         SELECT my.func() or SELECT nextval('my_sequence')
         """
-        schema, function = util.get_udf_name(expr)
+        schema, function = expression.get_udf_name(expr)
 
         # Process a sequence
         if not schema and function in [

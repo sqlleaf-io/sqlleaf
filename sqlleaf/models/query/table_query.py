@@ -5,11 +5,11 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
+from sqlleaf.util import expression as ex
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo
-from sqlleaf.util import validate_athena_table_options
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class TableQuery(Query):
         statement_index: int,
         metadata_field: str | None = None,
     ):
-        validate_athena_table_options(statement, dialect, is_ctas=False)
+        ex.validate_athena_table_options(statement, dialect, is_ctas=False)
 
         self.properties = TableQueryProperties.from_expression(statement, dialect)
         self.metadata_field = metadata_field
@@ -53,7 +53,7 @@ class TableQuery(Query):
             source = None
 
         # TODO: should this be done outside?
-        target = util.get_table(statement.this)
+        target = ex.get_table(statement.this)
         qualifier.qualify_target_table(target, statement, object_mapping)
 
         target_type = self._determine_expression_type(target, dialect)
@@ -72,7 +72,7 @@ class TableQuery(Query):
         self.inherits: list[TableQuery] = []
         self.inherited_by: list[TableQuery] = []
 
-        self.property: str = util.find_property(statement, self.target_info.expression, dialect)
+        self.property: str = ex.find_property(statement, self.target_info.expression, dialect)
 
     @property
     def location(self) -> exp.LocationProperty | None:
@@ -144,7 +144,7 @@ class TableQuery(Query):
                 # Re-assign the columns to a copy of the correct table
                 expr = self.target_info.expression
                 if expr.parent:
-                    schema = util.copy_expression(expr.parent)
+                    schema = ex.copy_expression(expr.parent)
                     for parent_col_def in parent_table_query.column_defs:
                         col_def = parent_col_def.copy()
                         schema.append("expressions", col_def)

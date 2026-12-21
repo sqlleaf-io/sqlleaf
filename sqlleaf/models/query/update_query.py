@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, TargetInfo
 
@@ -19,7 +20,7 @@ class UpdateQuery(Query):
         table: exp.Table | None = None,
     ):
         if not table:
-            table = util.get_table(statement)
+            table = expression.get_table(statement)
 
         if isinstance(statement, exp.OnConflict):
             source = statement

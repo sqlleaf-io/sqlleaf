@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.table_query import TableQuery
 from sqlleaf.processors.qualifier import qualifier
@@ -21,7 +22,7 @@ class ViewQuery(Query):
         columns: list[exp.ColumnDef] | None = None,
     ) -> None:
         source = statement.expression
-        target = util.get_table(statement)
+        target = expression.get_table(statement)
         qualifier.qualify_target_schema(target, statement, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
@@ -38,7 +39,7 @@ class ViewQuery(Query):
         self.column_defs: list[exp.ColumnDef] = columns or []
         self.inherited_by: list[TableQuery] = []
 
-        self.property: str = util.find_property(statement, self.target_info.expression, dialect)
+        self.property: str = expression.find_property(statement, self.target_info.expression, dialect)
 
     def is_automatically_updatable_view(self) -> bool:
         """
