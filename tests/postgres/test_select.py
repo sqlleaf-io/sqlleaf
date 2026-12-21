@@ -707,6 +707,26 @@ def test__select_parenthesized_star_over_function_in_derived_table(holder):
     ]
 
 
+def test__select_star_over_derived_table_with_duplicate_column_names(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+
+    INSERT INTO target (first_name, last_name)
+    SELECT s.* FROM (SELECT u.first_name AS first_name, u.last_name AS first_name FROM users u) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def test__select_table_as_table(holder):
     sql = """
     CREATE TABLE t1(name1 VARCHAR, name2 VARCHAR);
@@ -840,6 +860,16 @@ def test__select_prefixed_string_literal(holder, case: str, value: str):
         "column[name=name type=VARCHAR(50) properties=[kind=table table=target schema=public]]",
     ]
     assert len(h.edges) == 1
+
+
+def test__select_whole_row_of_typed_composite_literal_parse_error(holder):
+    with pytest.raises(sqlglot.errors.ParseError):
+        sql = """
+        CREATE TABLE target (first_name TEXT, last_name TEXT);
+        CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+        INSERT INTO public.target (first_name, last_name) SELECT (person '(Ann,Lee)').*;
+        """
+        holder(sql=sql, dialect=DIALECT)
 
 
 # TODO:

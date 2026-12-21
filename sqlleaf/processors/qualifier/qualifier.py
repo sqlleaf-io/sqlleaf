@@ -49,6 +49,29 @@ def qualify_next_value_for_sequences(statement: exp.Expr, object_mapping: mappin
         node.set("this", exp.table_(column.name, db=db, catalog=column.db or None))
 
 
+def rename_duplicate_star_source_columns(statement: exp.Expr) -> None:
+    """
+    Give the duplicate output names of a derived table that a star reads unique names, as qualify() cannot
+    expand the star over repeated names.
+
+    Example:
+        `SELECT s.* FROM (SELECT u.a AS x, u.b AS x FROM users u) s`
+        ->
+        `SELECT s.* FROM (SELECT u.a AS x, u.b AS x_2 FROM users u) s`
+    """
+    star_sources = {column.table for column in statement.find_all(exp.Column) if column.is_star}
+    for subquery in statement.find_all(exp.Subquery):
+        if subquery.alias not in star_sources or not isinstance(subquery.this, exp.Select):
+            continue
+
+        seen: dict[str, int] = {}
+        for projection in subquery.this.selects:
+            name = projection.alias_or_name
+            seen[name] = seen.get(name, 0) + 1
+            if seen[name] > 1:
+                projection.replace(projection.unalias().as_(f"{name}_{seen[name]}"))
+
+
 def qualify_temporary_tables_in_catalog(
     statement: exp.Expr, object_mapping: mappings.ObjectMapping, qualify_schema: bool = False
 ) -> None:

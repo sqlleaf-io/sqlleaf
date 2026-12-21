@@ -143,6 +143,7 @@ class BaseQueryTransformer:
         self._add_aliases_to_udfs(statement)
         qualify_function_columns(statement, self.query.object_mapping)
         expand_expression_stars(statement, self.query.object_mapping)
+        qualifier.rename_duplicate_star_source_columns(statement)
         qualifier.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
