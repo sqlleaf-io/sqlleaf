@@ -27,7 +27,8 @@ from sqlleaf.processors.transformer.expressions.row import (
 )
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
-from sqlleaf.util.type_annotator import annotate_statement
+from sqlleaf.processors.typing.type_annotator import annotate_statement
+from sqlleaf.util import column
 
 logger = logging.getLogger("sqlleaf")
 
@@ -436,7 +437,7 @@ class BaseQueryTransformer:
             statement.set("expression", values)
             statement.set("default", False)
 
-        named_columns = util.get_selected_column_names(statement)
+        named_columns = column.get_selected_column_names(statement)
 
         if not named_columns:
             # Use the associated column names from the mapping
@@ -465,7 +466,7 @@ class BaseQueryTransformer:
         col_def = [col for col in table_columns if col.name == column_name]
         if col_def:
             col_def = col_def[0]
-            if default_constraint := util.get_column_constraint_expression(col_def):
+            if default_constraint := column.get_column_constraint_expression(col_def):
                 expression.replace(default_constraint.this.copy())
             else:
                 expression.replace(exp.Null())
@@ -678,7 +679,7 @@ class BaseQueryTransformer:
             )
             raise exception.InvalidQueryError(message=message)
 
-        aliases = util.get_selected_column_names(statement)
+        aliases = column.get_selected_column_names(statement)
         if aliases != insert_columns:
             message = "Mismatched column names: column names (%s) do not match column aliases (%s)" % (
                 ",".join(insert_columns),

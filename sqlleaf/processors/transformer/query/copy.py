@@ -8,7 +8,7 @@ from sqlleaf import exception
 from sqlleaf.models.query import CopyQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.typing import SqlObjectType
-from sqlleaf.util import expression as util
+from sqlleaf.util.column import column_def_to_column
 
 
 class CopyTransformer(BaseQueryTransformer):
@@ -61,7 +61,7 @@ class CopyTransformer(BaseQueryTransformer):
             target_cols = query.get_sources()
 
         for c in target_cols:
-            column = util.column_def_to_column(c.copy())
+            column = column_def_to_column(c.copy())
             column.set("catalog", "")
             column.set("schema", "")
             column.set("table", "")

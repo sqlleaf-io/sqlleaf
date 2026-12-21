@@ -8,7 +8,7 @@ from sqlglot.optimizer.scope import Scope
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.processors.qualifier.functions import qualify_function_columns
-from sqlleaf.util.expression import find_source_scope
+from sqlleaf.util.scope import find_source_scope
 
 
 def resolve_source_columns(alias: str, scope: Scope, object_mapping: ObjectMapping) -> list[str] | None:

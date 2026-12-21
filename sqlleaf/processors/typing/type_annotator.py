@@ -6,9 +6,9 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.util.expression import find_enclosing, get_column_table_name, get_row_alias, is_ambiguous_column
+from sqlleaf.util.expression import find_enclosing, get_row_alias, is_ambiguous_column
 from sqlleaf.util.scope import build_row_scopes
-from sqlleaf.util.type_resolver import (
+from sqlleaf.processors.typing.type_resolver import (
     get_composite_table,
     get_row_type,
     get_source_column_type,
@@ -310,3 +310,14 @@ def is_composite_type(data_type: exp.DataType | None) -> bool:
     while isinstance(data_type, exp.DataType) and data_type.is_type(exp.DType.ARRAY) and data_type.expressions:
         data_type = data_type.expressions[0]
     return get_composite_table(data_type) is not None
+
+
+def get_column_table_name(column: exp.Column, resolver: Resolver) -> str:
+    """Return a column's table name, as written or else as resolved by the resolver, or "" if unknown.
+
+    Example: `p.items` gives `p`; a bare `items` over `FROM items_t p` gives `p`.
+    """
+    if column.table:
+        return column.table
+    identifier = resolver.get_table(column)
+    return identifier.name if identifier is not None else ""

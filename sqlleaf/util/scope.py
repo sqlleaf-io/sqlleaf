@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from sqlglot import exp
 from sqlglot.optimizer import Scope
 from sqlglot.optimizer.scope import build_scope, traverse_scope
@@ -65,3 +67,15 @@ def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
         scopes[id(dml)] = build_scope(probe)
 
     return scopes
+
+
+def find_source_scope(alias: str, scope: Scope) -> Scope | None:
+    """Find the scope exposing a FROM source alias, walking out through correlated parent scopes.
+
+    Example: in `SELECT (SELECT p.x) FROM items p`, the alias `p` is found on the outer scope.
+    """
+    while alias not in scope.selected_sources:
+        if not scope.can_be_correlated or scope.parent is None:
+            return None
+        scope = scope.parent
+    return scope
