@@ -513,6 +513,18 @@ def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> Non
     table_alias.set("columns", columns[:idx] + [exp.to_identifier(field) for field in fields] + columns[idx + 1 :])
 
 
+def _get_output_name(alias_node: exp.Alias) -> str:
+    """
+    The name the enclosing query sees for an aliased projection: the owner's alias column list renames it.
+
+    Example: `r` for `x` in `(SELECT ROW(a, b)::t AS x) AS q(r)`, and `x` in `(SELECT ROW(a, b)::t AS x) AS q`.
+    """
+    owner = alias_node.find_ancestor(exp.Subquery, exp.Lateral, exp.CTE)
+    table_alias = owner.args.get("alias") if owner is not None else None
+    columns = table_alias.columns if isinstance(table_alias, exp.TableAlias) else []
+    return columns[alias_node.index].name if alias_node.index < len(columns) else alias_node.alias
+
+
 def _is_only_used_for_field_access(alias_node: exp.Alias, fields: list[str], statement: exp.Expr) -> bool:
     """Check that every reference to the alias is a field access, i.e. `(r).field` or `(r).*`.
 
@@ -522,7 +534,7 @@ def _is_only_used_for_field_access(alias_node: exp.Alias, fields: list[str], sta
         `SELECT to_jsonb(r) FROM cte` -> False
     """
     for column in statement.find_all(exp.Column):
-        if column.name != alias_node.alias:
+        if column.name != _get_output_name(alias_node):
             continue
 
         parent = column.parent
@@ -604,7 +616,7 @@ def _rewrite_field_references(
         dot_right = dot.expression
         if not (
             isinstance(inner_col, exp.Column)
-            and inner_col.name == alias_node.alias
+            and inner_col.name == _get_output_name(alias_node)
             and isinstance(dot_right, exp.Identifier)
             and dot_right.name in fields
         ):
