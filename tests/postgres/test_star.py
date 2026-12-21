@@ -461,6 +461,43 @@ def test__star_expression_over_lateral_derived_table_nested_cte_selecting_outer_
     ]
 
 
+def test__star_expression_in_update_set_from_subquery_selecting_derived_table_star(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    UPDATE public.target t SET (first_name, last_name) = (SELECT s.* FROM (SELECT u.* FROM public.users u) s LIMIT 1);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target AS t (first_name, last_name) SELECT u.first_name AS first_name, "
+        "u.last_name AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__star_expression_in_update_set_from_subquery_selecting_lateral_star(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    UPDATE public.target t SET (first_name, last_name) = (SELECT s.* FROM public.users u CROSS JOIN LATERAL (SELECT (u).*) s LIMIT 1);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target AS t (first_name, last_name) SELECT s.first_name AS first_name, "
+        "s.last_name AS last_name FROM public.users AS u CROSS JOIN LATERAL "
+        "(SELECT u.first_name AS first_name, u.last_name AS last_name) AS s"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def test__star_expression_keeps_composite_column_access_next_to_row_constructor(holder):
     sql = """
     CREATE TYPE pair AS (x INT, y TEXT);

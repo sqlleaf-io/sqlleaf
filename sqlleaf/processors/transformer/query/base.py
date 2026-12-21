@@ -753,6 +753,7 @@ class BaseQueryTransformer:
         alias_names = []
         new_expressions = []
         subquery_from = None
+        subquery_joins = None
         for expr in statement.expressions:
             if isinstance(expr, exp.EQ):
                 if isinstance(expr.left, exp.Paren) and isinstance(expr.right, exp.Subquery):
@@ -763,6 +764,7 @@ class BaseQueryTransformer:
                     for col_expr in subquery.expressions:
                         column_values.append(col_expr.unalias())
                     subquery_from = subquery.args.get("from_")
+                    subquery_joins = subquery.args.get("joins")
                 if isinstance(expr.left, exp.Tuple) and isinstance(expr.right, exp.Subquery):
                     # UPDATE x SET (a,b) = (SELECT a, b FROM ...)
                     column_names = expr.left.expressions
@@ -771,6 +773,7 @@ class BaseQueryTransformer:
                     for col_expr in subquery.expressions:
                         column_values.append(col_expr.unalias())
                     subquery_from = subquery.args.get("from_")
+                    subquery_joins = subquery.args.get("joins")
 
                 elif isinstance(expr.left, exp.Tuple):
                     # UPDATE x SET (a,b) = (1,2)
@@ -781,6 +784,13 @@ class BaseQueryTransformer:
                     # UPDATE x SET a = 1
                     column_names = [expr.left]
                     column_values = [expr.right]
+
+                if any(value.is_star or isinstance(value, exp.Star) for value in column_values):
+                    # A star stands for several columns, so keep it unaliased and let the INSERT's column list
+                    # name them, e.g. SET (a, b) = (SELECT s.* ...) -> INSERT (a, b) SELECT s.* ...
+                    alias_names.extend(name_expr.this for name_expr in column_names)
+                    new_expressions.extend(column_values)
+                    continue
 
                 new_columns = zip(column_names, column_values)
                 for name_expr, value_expr in new_columns:
@@ -826,6 +836,8 @@ class BaseQueryTransformer:
         if subquery_from:
             # If the SET used a subquery, use its FROM clause
             select_statement = select_statement.from_(subquery_from.this)
+            if subquery_joins:
+                select_statement.set("joins", [join.copy() for join in subquery_joins])
         elif not from_table:
             # If the table is a self-reference
             select_statement = select_statement.from_(into_table)
