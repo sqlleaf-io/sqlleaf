@@ -104,6 +104,16 @@ def get_column_constraint_expression(expr: exp.ColumnDef) -> exp.ColumnConstrain
     return t.cast(exp.ColumnConstraintKind, constraints[0]) if constraints else None
 
 
+def get_column_default_expression(expr: exp.ColumnDef) -> exp.Expr:
+    """
+    Get a copy of the DEFAULT or GENERATED expression for this column, or NULL if it has none.
+
+    Example: `a INT DEFAULT 5` -> `5`, `b INT` -> `NULL`
+    """
+    constraint = get_column_constraint_expression(expr)
+    return constraint.this.copy() if constraint else exp.Null()
+
+
 def get_identity_constraint(expr: exp.ColumnDef) -> exp.GeneratedAsIdentityColumnConstraint | None:
     """
     Get the GENERATED ... AS IDENTITY constraint for this column, if it exists.
