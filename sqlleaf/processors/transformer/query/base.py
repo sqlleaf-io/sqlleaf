@@ -13,6 +13,7 @@ from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.qualifier import expander, qualifier
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
+    inline_scalar_subqueries,
     normalize_values,
     rewrite_functional_notation_columns,
     rewrite_values_statement,
@@ -153,6 +154,7 @@ class BaseQueryTransformer:
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
+        inline_scalar_subqueries(statement)
         annotate_statement(statement, self.query.object_mapping)
         # statement = self._add_missing_table_alias_columns(statement)
 

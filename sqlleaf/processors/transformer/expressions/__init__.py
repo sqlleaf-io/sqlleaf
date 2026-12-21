@@ -12,6 +12,7 @@ from sqlleaf.processors.transformer.expressions.row import (
     simplify_row as simplify_row,
 )
 from sqlleaf.processors.transformer.expressions.subquery import (
+    inline_scalar_subqueries as inline_scalar_subqueries,
     unnest_scalar_subqueries as unnest_scalar_subqueries,
 )
 from sqlleaf.processors.transformer.expressions.values import (
