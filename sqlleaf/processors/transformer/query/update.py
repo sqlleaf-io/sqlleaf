@@ -105,7 +105,7 @@ class UpdateTransformer(BaseQueryTransformer):
                     else:
                         # Set it to the unaliased expression from the outer INSERT/SELECT
                         select_expr = [
-                            alias_expr for alias_expr in parent_insert_expr.selects if alias_expr.alias == col.name
+                            alias_expr for alias_expr in parent_insert_expr.selects if alias_expr.alias_or_name == col.name
                         ][0]
                         new_expr = select_expr.unalias().copy()
 

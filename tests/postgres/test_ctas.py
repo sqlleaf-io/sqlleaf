@@ -232,3 +232,20 @@ def test__ctas_with_cte(holder):
     ]
     assert len(h.nodes) == 6
     assert len(h.edges) == 4
+
+
+def test__ctas_temp_table_unqualified_source(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TEMP TABLE tmp_c AS SELECT first_name, last_name FROM users;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.queries_transformed[1].statement.sql(dialect=DIALECT)
+        == "CREATE TEMPORARY TABLE pg_temp.tmp_c AS SELECT users.first_name AS first_name, users.last_name AS last_name FROM public.users AS users"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[pg_temp.tmp_c.first_name]"],
+        ["column[public.users.last_name]", "column[pg_temp.tmp_c.last_name]"],
+    ]

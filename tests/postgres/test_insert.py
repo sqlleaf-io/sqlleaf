@@ -59,6 +59,35 @@ def test__insert_on_conflict_with_table(holder):
     assert len(h.edges) == 5
 
 
+def test__insert_on_conflict_excluded_with_unaliased_columns(holder):
+    sql = """
+    INSERT INTO fruit.processed (name, kind)
+    SELECT name, kind
+    FROM fruit.raw
+    ON CONFLICT (name)
+    DO UPDATE SET
+        kind = EXCLUDED.kind;
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+
+    assert (
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed (name, kind) SELECT raw.name AS name, raw.kind AS kind FROM fruit.raw AS raw"
+    )
+    assert (
+        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed (kind) SELECT raw.kind AS kind FROM fruit.raw AS raw"
+    )
+
+    assert h.paths == [
+        ["column[fruit.raw.name]", "column[fruit.processed.name]"],
+        ["column[fruit.raw.kind]", "column[fruit.processed.kind]"],
+        ["column[fruit.raw.kind]", "column[fruit.processed.kind]"],
+    ]
+    assert len(h.nodes) == 4
+    assert len(h.edges) == 3
+
+
 def test__insert_on_conflict_with_values(holder):
     sql = """
     INSERT INTO fruit.processed (name, created_at)
