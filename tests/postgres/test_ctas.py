@@ -269,3 +269,26 @@ def test__ctas_star_from_table_returning_udf(holder):
         ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.new_t.first_name]"],
         ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.new_t.last_name]"],
     ]
+
+
+def test__ctas_returns_table_udf_row_in_cte_field_access(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE new_t AS WITH c AS (SELECT get_pairs() AS p) SELECT (c.p).first_name, (c.p).last_name FROM c;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS WITH c AS (SELECT ROW(CAST('a' AS TEXT), CAST('b' AS TEXT)) AS p) "
+        "SELECT (c.p).first_name AS first_name, (c.p).last_name AS last_name FROM c AS c"
+    )
+    # TODO: should 'a' be going thru last_name? Seems like a path finding bug
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.first_name]"],
+        ['literal["a"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.last_name]"],
+        ['literal["b"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.first_name]"],
+        ['literal["b"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.last_name]"],
+    ]

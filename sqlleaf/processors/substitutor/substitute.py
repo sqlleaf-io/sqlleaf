@@ -548,33 +548,31 @@ def _replace_scalar_call(target_node: exp.Expr, replacement_expr: exp.Expr) -> N
 
 def _wrap_composite_return(replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> exp.Expr:
     """
-    Wraps the projections of a scalar UDF body in `ROW(...)::<return type>` when the UDF returns a named composite type,
-    so the call evaluates to a single value of that type.
+    Wraps the projections of a scalar UDF body in `ROW(...)` so the call evaluates to a single value:
+    `ROW(...)::<return type>` for a named composite type, or an uncast `ROW(...)` (an anonymous record)
+    for a function with several `RETURNS TABLE`/`OUT` columns.
 
     Example:
         Given `get_users()` declared as `RETURNS person` with body `SELECT m.* FROM users m LIMIT 1`:
-            → SELECT ROW(m.*)::person FROM users AS m LIMIT 1
+            -> SELECT ROW(m.*)::person FROM users AS m LIMIT 1
+        Given `get_pairs()` declared as `RETURNS TABLE(a TEXT, b TEXT)` with body `SELECT 'x', 'y'`:
+            -> SELECT ROW('x', 'y')
     """
-    # TODO: can this rely more on the UDF's properties?
     return_type = query.return_type
-    if (
-        not isinstance(replacement_expr, exp.Select)
-        or return_type is None
-        or not return_type.args.get("kind")
-        or not query.return_columns
-    ):
+    if not isinstance(replacement_expr, exp.Select) or return_type is None or not query.return_columns:
         return replacement_expr
 
-    # A RETURNS TABLE(...) function returns rows, not a single composite value
-    returns = query.statement.find(exp.ReturnsProperty)
-    if returns is not None and (isinstance(returns.this, exp.Schema) or returns.args.get("is_table")):
+    is_record = not return_type.args.get("kind")
+    if is_record and len(query.return_columns) < 2:
         return replacement_expr
 
     projections = [projection.unalias().copy() for projection in replacement_expr.selects]
     if len(projections) == 1 and isinstance(projections[0], exp.Cast) and projections[0].to == return_type:
         return replacement_expr
 
-    row = exp.Cast(this=exp.func("ROW", *projections, dialect=query.dialect), to=return_type.copy())
+    row = exp.func("ROW", *projections, dialect=query.dialect)
+    if not is_record:
+        row = exp.Cast(this=row, to=return_type.copy())
     replacement_expr = replacement_expr.copy()
     replacement_expr.set("expressions", [row])
     return replacement_expr
