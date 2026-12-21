@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
+from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TargetInfo
@@ -89,7 +90,7 @@ class CopyQuery(Query):
         source, target = self.get_source_and_target_expressions(statement, dialect)
 
         if dialect == "snowflake":
-            util.rename_if_stage(source, target)
+            expression.rename_if_stage(source, target)
 
         qualifier.qualify_and_annotate(source, dialect, object_mapping)
 

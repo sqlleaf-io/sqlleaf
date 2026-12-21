@@ -2,7 +2,7 @@ import logging
 
 from sqlglot import exp
 
-from sqlleaf import util
+from sqlleaf.util import expression
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import Query
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
@@ -20,7 +20,7 @@ def transform_statement(query: Query) -> exp.Expr:
 
     The caller (the Collector) is responsible for building a Query from the returned statement.
     """
-    initial_statement = util.copy_expression(query.statement)
+    initial_statement = expression.copy_expression(query.statement)
     transformed_statement = _transform_statement(statement=initial_statement, query=query)
 
     if isinstance(initial_statement, pgexp.PGOpen):

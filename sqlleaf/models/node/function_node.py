@@ -4,7 +4,7 @@ import typing as t
 
 from sqlglot import exp
 
-from sqlleaf import util
+from sqlleaf.util import expression
 from sqlleaf.models.context import GeneratorContext
 from sqlleaf.models.node import NodeAttributes, NodeKind
 
@@ -20,9 +20,9 @@ class FunctionNode(NodeAttributes):
         elif isinstance(expr, exp.Case):
             name = "CASE"
         elif isinstance(expr, exp.Anonymous):
-            _, name = util.get_udf_name(expr)
+            _, name = expression.get_udf_name(expr)
         else:
-            name = util.calculate_function_name(expr, gen_ctx.query.dialect)
+            name = expression.calculate_function_name(expr, gen_ctx.query.dialect)
 
         self.name = name
         super().with_context(gen_ctx)

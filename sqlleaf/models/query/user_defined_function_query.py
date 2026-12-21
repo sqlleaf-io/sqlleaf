@@ -5,7 +5,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression as ex, iterators
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import TargetInfo
 
@@ -31,14 +32,14 @@ class UserDefinedFunctionParameters:
         # Filter parameters to only include those that can be passed as input
         input_parameters = [p for p in parameters if p.is_input or p.is_variadic]
 
-        language = util.get_language_property(expr)
+        language = ex.get_language_property(expr)
 
         body_expr = expr.args.get("expression")
         inner_statements = []
 
         if body_expr:
             inner_statements = _convert_return_statements(
-                util.iter_inner_statements(body_expr, object_mapping.dialect, wrap=True)
+                iterators.iter_inner_statements(body_expr, object_mapping.dialect, wrap=True)
             )
 
         return cls(

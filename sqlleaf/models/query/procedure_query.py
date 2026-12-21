@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression, iterators
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.user_defined_function_query import FunctionParam, _extract_function_info
 from sqlleaf.typing import TargetInfo
@@ -23,14 +24,14 @@ class ProcedureQueryProperties:
 
     @classmethod
     def from_expression(cls, expr: exp.Create, object_mapping: mappings.ObjectMapping) -> ProcedureQueryProperties:
-        table = util.get_table(expr)
+        table = expression.get_table(expr)
         schema_name = table.db or ""
         procedure_name = table.name
 
         # Full signature as string (e.g., etl.my_proc(v_session_id VARCHAR))
         signature = str(expr.this)
 
-        language = util.get_language_property(expr) or object_mapping.dialect_config.DEFAULT_PROCEDURE_LANGUAGE
+        language = expression.get_language_property(expr) or object_mapping.dialect_config.DEFAULT_PROCEDURE_LANGUAGE
         _, _, parameters = _extract_function_info(expr)
 
         args = [{"name": p.name, "type": str(p.type)} for p in parameters]
@@ -39,7 +40,7 @@ class ProcedureQueryProperties:
         body_expr = expr.expression
         inner_statements = []
         if body_expr:
-            inner_statements = util.iter_inner_statements(
+            inner_statements = iterators.iter_inner_statements(
                 body_expr, object_mapping.dialect, wrap=True, language=language
             )
             inner_statements = [
@@ -74,7 +75,7 @@ class ProcedureQuery(Query):
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
-        table = util.get_table(statement)
+        table = expression.get_table(statement)
         target_type = self._determine_expression_type(table, dialect)
 
         super().__init__(

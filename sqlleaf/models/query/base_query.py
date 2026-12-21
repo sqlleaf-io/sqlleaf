@@ -8,7 +8,8 @@ from functools import cached_property
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
+from sqlleaf.util import helpers
 from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
 
@@ -291,7 +292,7 @@ class Query:
 
     @cached_property
     def id(self) -> str:
-        return "query:" + util.short_sha256_hash(
+        return "query:" + helpers.short_sha256_hash(
             self.statement.sql(dialect=self.dialect) + ":" + str(self.statement_index)
         )
 

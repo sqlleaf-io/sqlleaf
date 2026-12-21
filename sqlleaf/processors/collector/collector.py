@@ -7,7 +7,8 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
+from sqlleaf.util import expression, iterators
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
 from sqlleaf.processors.collector import classify
@@ -108,7 +109,7 @@ def process_statement(
     Classify, transform, and build a query holder for a single statement.
     """
     if dialect == "tsql":
-        statement = util.restore_temporary_prefix(statement)
+        statement = expression.restore_temporary_prefix(statement)
 
     if not kind:
         statement, kind, supported = _classify_statement(statement, dialect)
@@ -353,7 +354,7 @@ def _collect_sequential_children(
                 object_mapping.variables.declare_variable(target_name, val_expr)
 
                 for stmt in query.inner_statements:
-                    stmt_copy = util.copy_expression(stmt)
+                    stmt_copy = expression.copy_expression(stmt)
                     process_statement(stmt_copy, dialect, object_mapping, statement_idx, parent_holder=holder)
                     statement_idx += 1
         else:
@@ -565,7 +566,7 @@ def _collect_merge_children(parent_query: MergeQuery, parent_holder: QueryHolder
 
     for i, when in enumerate(whens):
         # Ensure the full expression tree is kept
-        when_expr = util.copy_expression(when)
+        when_expr = expression.copy_expression(when)
 
         if isinstance(when_expr, exp.Update):
             update_query = _make_query(
@@ -594,7 +595,7 @@ def _collect_multitable_insert_children(parent_query: MultitableInsertQuery, par
         if not isinstance(insert_expr, exp.Insert):
             continue
 
-        copied_expr = util.copy_expression(insert_expr)
+        copied_expr = expression.copy_expression(insert_expr)
 
         if not copied_expr.expression and not copied_expr.args.get("source"):
             # If the branch doesn't have its own source, use the parent's shared source.
@@ -822,7 +823,7 @@ def _determine_column_defs(
         types = [val.type for val in statement.expression.expressions[0].expressions]
 
         if not columns:
-            columns = util.default_column_index_iterator(dialect, types)
+            columns = iterators.default_column_index_iterator(dialect, types)
 
         col_defs = [exp.ColumnDef(this=col_name, kind=col_type) for col_name, col_type in zip(columns, types)]
     elif exec_prop := statement.find(exp.ExecuteAsProperty):

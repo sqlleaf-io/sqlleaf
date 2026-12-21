@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SqlObjectType, TargetInfo
 
@@ -15,7 +16,7 @@ class SchemaQueryProperties:
 
     @classmethod
     def from_expression(cls, expr: exp.Create, dialect: str):
-        location = util.get_location_property(expr, dialect)
+        location = expression.get_location_property(expr, dialect)
         return cls(location=location)
 
 

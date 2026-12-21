@@ -10,7 +10,8 @@ from sqlglot import exp
 from sqlglot.optimizer import Scope
 from sqlglot.optimizer.scope import ScopeType
 
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import column, expression as ex
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.row_constructor import RowConstructor
@@ -40,7 +41,6 @@ from sqlleaf.models.node import (
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.processors.typing import type_resolver
-from sqlleaf.util import column
 from sqlleaf.util.scope import get_lateral_source, get_subquery_scope
 
 logger = logging.getLogger("sqlleaf")
@@ -169,7 +169,7 @@ class BaseGenerator:
     def process_function(
         self, expr: exp.Func, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        if isinstance(expr, exp.Cast) and util.is_row_function(expr.this.unnest()) and type_resolver.is_record_type(expr.to):
+        if isinstance(expr, exp.Cast) and ex.is_row_function(expr.this.unnest()) and type_resolver.is_record_type(expr.to):
             # ROW(...)::composite folds the cast into the RowNode
             yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
             return
@@ -177,7 +177,7 @@ class BaseGenerator:
         parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
-        grandparents = util.get_function_args(expr=expr)
+        grandparents = ex.get_function_args(expr=expr)
         yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
     def process_row(
@@ -301,7 +301,7 @@ class BaseGenerator:
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         func = expr.this.this if isinstance(expr.this, (exp.IgnoreNulls, exp.RespectNulls)) else expr.this
-        grandparents = util.get_function_args(expr=func)
+        grandparents = ex.get_function_args(expr=func)
         yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
     @process.register(exp.Literal)
@@ -378,11 +378,11 @@ class BaseGenerator:
         sqlglot recognises most functions as 'Anonymous', so we assume they're functions
         unless they're in the mapping.
         """
-        if util.is_row_function(expr):
+        if ex.is_row_function(expr):
             yield from self.process_row(expr, None, gen_ctx, pos_ctx)
             return
 
-        schema, function = util.get_udf_name(expr)
+        schema, function = ex.get_udf_name(expr)
         node_args = expr.expressions
         # node_args = list(expr.flatten())
 
@@ -411,7 +411,7 @@ class BaseGenerator:
         parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
-        grandparents = util.get_function_args(expr=expr.this) + [ordered.this for ordered in expr.expression.expressions]
+        grandparents = ex.get_function_args(expr=expr.this) + [ordered.this for ordered in expr.expression.expressions]
         yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
     @process.register

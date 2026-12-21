@@ -5,10 +5,10 @@ import logging
 from sqlglot import exp
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import column, expression as ex, iterators
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E
-from sqlleaf.util import column, default_column_index_iterator
 
 logger = logging.getLogger("sqlleaf")
 
@@ -181,7 +181,7 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> bool:
     if outer_subquery is not None and outer_subquery.this is values and isinstance(outer_subquery.parent, exp.Lateral):
         column_names = outer_subquery.parent.alias_column_names
         if dialect == "postgres" and column_names:
-            defaults = list(default_column_index_iterator(dialect, values.expressions[0].expressions))
+            defaults = list(iterators.default_column_index_iterator(dialect, values.expressions[0].expressions))
             column_names = column_names + defaults[len(column_names):]
 
     converted = _values_to_select_expr(
@@ -372,7 +372,7 @@ def _values_to_select_expr(
     """
     values_lists: list[exp.Tuple] = values.expressions
     if not column_names:
-        column_names = list(default_column_index_iterator(dialect, values_lists[0].expressions))
+        column_names = list(iterators.default_column_index_iterator(dialect, values_lists[0].expressions))
 
     selects = []
     for val_list in values_lists:
@@ -405,5 +405,5 @@ def simplify_row_in_values(values_expr: exp.Values, dialect: str) -> None:
         for tuple_node in values_expr.expressions:
             if isinstance(tuple_node, exp.Tuple) and len(tuple_node.expressions) == 1:
                 inner = tuple_node.expressions[0]
-                if util.is_row_function(inner):
+                if ex.is_row_function(inner):
                     tuple_node.set("expressions", [e.copy() for e in inner.expressions])

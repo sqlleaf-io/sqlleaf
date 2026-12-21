@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, TargetInfo
 
@@ -23,7 +24,7 @@ class PutQuery(Query):
         source = statement.this
         target = statement.args["target"]
 
-        util.rename_if_stage(source, target)
+        expression.rename_if_stage(source, target)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)

@@ -9,7 +9,7 @@ from networkx import MultiDiGraph
 from sqlglot import exp
 from sqlglot.optimizer import Scope, traverse_scope
 
-from sqlleaf import util
+from sqlleaf.util import expression
 from sqlleaf.typing import TableOrScopeType
 
 if t.TYPE_CHECKING:
@@ -86,7 +86,7 @@ class GeneratorContext[Q, NodeAttributes]:
         Called via replace() or if a new object is instantiated
         """
         expr_type = new_data_type if new_data_type else self.get_data_type_of_expr(self.expr)
-        unwrapped_expr = util.unwrap_expression(self.expr)
+        unwrapped_expr = expression.unwrap_expression(self.expr)
 
         object.__setattr__(self, "data_type", expr_type)
         object.__setattr__(self, "expr", unwrapped_expr)

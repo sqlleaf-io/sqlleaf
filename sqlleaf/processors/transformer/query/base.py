@@ -6,7 +6,7 @@ from sqlglot.optimizer import RULES, optimize
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, util
+from sqlleaf import exception
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, ViewQuery
 from sqlleaf.processors.substitutor import substitute
@@ -29,7 +29,7 @@ from sqlleaf.processors.transformer.expressions.row import (
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
 from sqlleaf.processors.typing.type_annotator import annotate_statement
-from sqlleaf.util import column
+from sqlleaf.util import column, expression as ex
 
 logger = logging.getLogger("sqlleaf")
 
@@ -834,7 +834,7 @@ class BaseQueryTransformer:
             "expressions": new_expressions,
         })
 
-        into_table = util.get_table(statement)
+        into_table = ex.get_table(statement)
         if subquery_from:
             # If the SET used a subquery, use its FROM clause
             select_statement = select_statement.from_(subquery_from.this)

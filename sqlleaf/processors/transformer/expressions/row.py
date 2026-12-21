@@ -6,7 +6,8 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, util
+from sqlleaf import exception
+from sqlleaf.util import expression as ex
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 from sqlleaf.models.row_constructor import RowConstructor
@@ -29,7 +30,7 @@ def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> 
     """
     for dot in statement.find_all(exp.Dot):
         left = dot.this
-        is_row_cast = isinstance(left, exp.Cast) and util.is_row_function(left.this)
+        is_row_cast = isinstance(left, exp.Cast) and ex.is_row_function(left.this)
         is_postgres_access = (
             dialect == "postgres"
             and isinstance(dot.expression, (exp.Identifier, exp.Star))
@@ -326,7 +327,7 @@ def _collect_row_functions(statement: exp.Expr, mapping: ObjectMapping) -> list[
     return [
         RowConstructor.from_expression(node.parent if isinstance(node.parent, exp.Cast) else node, mapping)
         for node in statement.find_all(exp.Anonymous)
-        if util.is_row_function(node)
+        if ex.is_row_function(node)
     ]
 
 
@@ -714,7 +715,7 @@ def transform_row_function_to_subquery(replacement_expr: exp.Expr, query: UserDe
 
     for cast_node in list(replacement_expr.find_all(exp.Cast)):
         row_expr = cast_node.this
-        if util.is_row_function(row_expr):
+        if ex.is_row_function(row_expr):
             # Don't replace if it's being used for field access, as it's likely
             # already been handled or needs to be preserved.
             if not (isinstance(cast_node.parent, exp.Paren) and isinstance(cast_node.parent.parent, exp.Dot)):

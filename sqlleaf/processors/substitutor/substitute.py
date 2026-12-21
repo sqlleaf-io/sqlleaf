@@ -6,7 +6,8 @@ from sqlglot import exp
 from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
+from sqlleaf.util import expression as ex
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
 from sqlleaf.processors.qualifier.qualifier import apply_qualify
@@ -142,7 +143,7 @@ def _build_parameter_maps(
 
             # If the parameter is a table type and the argument is a ROW expression without a cast,
             # we need to add the cast to the expected type.
-            if util.is_row_function(arg_expr) and (
+            if ex.is_row_function(arg_expr) and (
                 isinstance(param.type, exp.DataType) and param.type.this == exp.DataType.Type.USERDEFINED
             ):
                 arg_expr = exp.Cast(
@@ -422,7 +423,7 @@ def _substitute_udf(node: exp.Anonymous, query: UserDefinedFunctionQuery) -> lis
 
     replacement_exprs = []
     for stmt in query.inner_statements:
-        stmt = util.copy_expression(stmt)
+        stmt = ex.copy_expression(stmt)
         replacement_exprs.append(_transform_inner_query(stmt, param_map, query, positional_map))
 
     return replacement_exprs
@@ -721,7 +722,7 @@ def _replace_composite_udf_access(
         fields = [field for field in fields if field.name == dot.expression.name]
     elif not isinstance(dot.expression, exp.Star):
         return False
-    elif item.arg_key != "expressions" or not (isinstance(host, (exp.Select, exp.Tuple)) or util.is_row_function(host)):
+    elif item.arg_key != "expressions" or not (isinstance(host, (exp.Select, exp.Tuple)) or ex.is_row_function(host)):
         return True
     if not fields or not isinstance(body, exp.Select):
         return True

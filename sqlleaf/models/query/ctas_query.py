@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf import mappings, util
+from sqlleaf import mappings
+from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.table_query import TableQuery
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TargetInfo
-from sqlleaf.util import validate_athena_table_options
 
 
 class CTASQuery(Query):
@@ -22,14 +22,14 @@ class CTASQuery(Query):
         columns: list[exp.ColumnDef] | None = None,
     ) -> None:
         columns = columns or []
-        validate_athena_table_options(statement, dialect, is_ctas=True)
+        expression.validate_athena_table_options(statement, dialect, is_ctas=True)
 
         source = statement.expression
         if source is None:
             if exec_prop := statement.find(exp.ExecuteAsProperty):
                 source = exec_prop.this
 
-        target = util.get_table(statement)
+        target = expression.get_table(statement)
         qualifier.qualify_target_table(target, statement, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
@@ -55,7 +55,7 @@ class CTASQuery(Query):
             if load_data := props.find(exp.WithDataProperty):
                 self.load_data: bool = not load_data.args["no"]
 
-        self.property: str = util.find_property(statement, self.target_info.expression, dialect)
+        self.property: str = expression.find_property(statement, self.target_info.expression, dialect)
 
     @staticmethod
     def _is_invisible(col_def: exp.ColumnDef) -> bool:

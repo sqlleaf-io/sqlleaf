@@ -4,7 +4,7 @@ import sqlglot
 from sqlglot import TokenType, exp
 
 from sqlleaf import exception
-from sqlleaf.util import restore_temporary_prefix
+from sqlleaf.util import expression as ex
 
 logger = logging.getLogger("sqlleaf")
 
@@ -32,7 +32,7 @@ def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, s
         elif dialect in ["postgres", "redshift", "tsql"]:
             # Convert the statement into a CTAS for simplicity TODO: find a way to do in transformer?
             if dialect == "tsql":
-                statement = restore_temporary_prefix(statement.copy())
+                statement = ex.restore_temporary_prefix(statement.copy())
             select = statement.copy()
             into = select.args["into"]
             select.set("into", None)

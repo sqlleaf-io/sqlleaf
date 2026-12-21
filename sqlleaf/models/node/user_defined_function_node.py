@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import typing as t
 
-from sqlleaf import util
+from sqlleaf.util import expression
 from sqlleaf.models.context import GeneratorContext
 from sqlleaf.models.node import NodeAttributes, NodeKind
 
@@ -16,7 +16,7 @@ class UserDefinedFunctionNode(NodeAttributes):
         self.schema = schema
 
     def with_context(self, gen_ctx: GeneratorContext) -> t.Self:
-        schema, function = util.get_udf_name(gen_ctx.expr)
+        schema, function = expression.get_udf_name(gen_ctx.expr)
         self.schema = schema
         self.name = function
         super().with_context(gen_ctx)
