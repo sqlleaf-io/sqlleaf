@@ -39,7 +39,8 @@ from sqlleaf.models.node import (
 )
 from sqlleaf.models.query import TableQuery
 from sqlleaf.typing import SqlObjectType
-from sqlleaf.util import type_resolver
+from sqlleaf.processors.typing import type_resolver
+from sqlleaf.util import column
 from sqlleaf.util.scope import get_lateral_source, get_subquery_scope
 
 logger = logging.getLogger("sqlleaf")
@@ -954,8 +955,8 @@ class BaseGenerator:
                 process_defaults
                 and isinstance(child_node, ColumnNode)
                 and (
-                    util.get_column_constraint_expression(child_node.expr)
-                    or util.get_identity_constraint(child_node.expr)
+                column.get_column_constraint_expression(child_node.expr)
+                or column.get_identity_constraint(child_node.expr)
                 )
                 and not selected_node  # Don't double-process the default node
             ):

@@ -4,9 +4,9 @@ from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
-from sqlleaf import exception, mappings, util
-from sqlleaf.util.type_annotator import CompositeTypeAnnotator
-from sqlleaf.util.type_resolver import lookup_composite_fields
+from sqlleaf import exception, mappings
+from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
+from sqlleaf.processors.typing.type_resolver import lookup_composite_fields
 
 
 def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
@@ -201,7 +201,7 @@ def _get_function_columns_by_type(
 
     if function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS and function.expressions:
         argument = function.expressions[0].unnest()
-        data_type = annotator.type_of(argument) if annotator else util.get_declared_type(argument)
+        data_type = annotator.type_of(argument) if annotator else get_declared_type(argument)
         if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.USERDEFINED:
             return []
         return _get_type_columns(data_type, alias, mapping)
@@ -292,3 +292,12 @@ def _find_whole_row_source(expression: exp.Expr, resolver: Resolver | None) -> e
     if expression.name not in resolver.all_columns and not resolver.has_unknown_sources:
         return source
     return None
+
+
+def get_declared_type(expr: exp.Expr) -> exp.DataType | None:
+    """Return a cast's target type, or the expression's annotated type otherwise.
+
+    Example:
+        `CAST(x AS pair)` gives `pair`, while a column annotated as `INT` gives `INT`.
+    """
+    return expr.to if isinstance(expr, exp.Cast) else expr.type

@@ -7,7 +7,7 @@ from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import util
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.util import type_resolver as ts
+from sqlleaf.processors.typing import type_resolver as ts
 
 
 @dataclass

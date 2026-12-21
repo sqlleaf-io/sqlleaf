@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-import typing as t
-
-from sqlglot import exp, expressions
+from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
-from sqlglot.optimizer.scope import Scope
 
 from sqlleaf import exception, util
-from sqlleaf.typing import E
-
-T = t.TypeVar("T")
 
 
 def unwrap_expression(expr: exp.Expr) -> exp.Expr:
@@ -25,7 +19,7 @@ def unwrap_expression(expr: exp.Expr) -> exp.Expr:
     return ex
 
 
-def copy_expression(expr: E) -> E:
+def copy_expression[E: exp.Expr](expr: E) -> E:
     """
     Copy an expression.
 
@@ -53,7 +47,7 @@ def calculate_function_name(expr: exp.Expr, dialect: str) -> str:
     try:
         # Get the name without its parameters
         name = expr.__class__().sql(dialect=dialect)
-    except (TypeError, AttributeError, ValueError, KeyError):
+    except TypeError, AttributeError, ValueError, KeyError:
         # Some classes can't be converted to SQL using this method (e.g. CONCAT() in Postgres)
         try:
             name = expr.__class__().sql()
@@ -104,9 +98,9 @@ def find_property(statement: exp.Create, child_object: exp.Expr, dialect: str) -
     return prop
 
 
-def get_language_property(expression: exp.Create) -> str | None:
+def get_language_property(expr: exp.Create) -> str | None:
     """Extracts the language from a CREATE FUNCTION expression."""
-    props = expression.args.get("properties", {})
+    props = expr.args.get("properties", {})
     if props:
         for prop in props.expressions:
             if isinstance(prop, exp.LanguageProperty):
@@ -124,34 +118,6 @@ def get_location_property(expr: exp.Create, dialect: str) -> str | None:
             if location_expr := props.find(exp.LocationProperty):
                 location = location_expr.name
     return location
-
-
-def column_def_to_column(column_def: exp.ColumnDef, parent_table: exp.Table | None = None) -> exp.Column:
-    """
-    Convert an exp.ColumnDef to an exp.Column
-    """
-    if parent_table:
-        table = parent_table
-    elif isinstance(column_def.parent, exp.Schema):
-        table: exp.Table = column_def.parent.this
-    else:
-        table = column_def.parent
-
-    col = exp.column(
-        column_def.name,
-        table=table.name if table else None,
-        db=table.db if table else None,
-        catalog=table.catalog if table else None,
-    )
-    col.type = column_def.kind
-    return col
-
-
-def str_to_column_def(name: str) -> exp.ColumnDef:
-    """
-    Convert a string into a ColumnDef.
-    """
-    return exp.ColumnDef(this=exp.to_identifier(name), kind=exp.DType.UNKNOWN.into_expr())
 
 
 def get_table(expr: exp.Expr) -> exp.Table:
@@ -215,92 +181,11 @@ def rename_if_stage(source: exp.Expr, target: exp.Expr) -> None:
                 target.this.set("this", str(target).upper())
 
 
-def get_selected_column_names(statement: exp.Expr) -> list[str]:
-    if isinstance(statement.expression, exp.Values):
-        return [s.name for s in statement.this.expressions]
-    return [s.alias_or_name for s in statement.selects]
-
-
 def is_row_function(expr: exp.Expr) -> bool:
     """
     Returns True if the given expression is the ROW() function.
     """
     return isinstance(expr, exp.Anonymous) and expr.name.upper() == "ROW"
-
-
-def get_expression_for_column(column: exp.Column | int, expr: exp.Expr) -> tuple[exp.Expr, int]:
-    """
-    Get the expression that matches the given column name, along with its index (position) in the SELECT.
-    For example, given "SELECT 1 AS a, 2 AS b", column 'b' maps to expression 2.
-    """
-    if isinstance(column, int):
-        # The index of the query in "SELECT 1 UNION SELECT 2"
-        select = getattr(expr, "selects")[column]
-        idx = column
-    else:
-        if isinstance(expr, exp.Lateral):
-            selects = [(expr, 0)]
-        else:
-            # Common path
-            selects = [
-                (select, idx)
-                for idx, select in enumerate(getattr(expr, "selects"))
-                if select.alias_or_name == column.name
-            ]
-
-        if len(selects) > 1:
-            message = f"Column reference '{column}' is ambiguous ({len(selects)} possible options)"
-            raise exception.MappingError(message)
-
-        if selects:
-            select, idx = selects[0]
-        else:
-            select = expr
-            idx = -1
-    return select, idx
-
-
-def get_column_index(column: exp.Column | int, expr: exp.Expr) -> int:
-    """
-    Return the positional index of a column within a SELECT list.
-    Raises if the column cannot be found.
-    """
-    index = (
-        column
-        if isinstance(column, int)
-        else next(
-            (i for i, sel in enumerate(getattr(expr, "selects")) if sel.alias_or_name == column.name),
-            -1,  # a negative index should never be returned on success
-        )
-    )
-    if index == -1:
-        col_name = column if isinstance(column, int) else column.name
-        raise exception.MappingError(message=f"Could not find {col_name} in {expr}")
-    return index
-
-
-def get_column_constraint_expression(expr: exp.ColumnDef) -> exp.ColumnConstraintKind | None:
-    """
-    Get the DEFAULT or GENERATED expression for this column, if it exists.
-    There is only one, but this
-    """
-    types = (exp.DefaultColumnConstraint, exp.ComputedColumnConstraint)
-    constraints = [
-        c.kind for c in expr.constraints if isinstance(c, exp.ColumnConstraint) and isinstance(c.kind, types)
-    ]
-    return t.cast(exp.ColumnConstraintKind, constraints[0]) if constraints else None
-
-
-def get_identity_constraint(expr: exp.ColumnDef) -> exp.GeneratedAsIdentityColumnConstraint | None:
-    """
-    Get the GENERATED ... AS IDENTITY constraint for this column, if it exists.
-    """
-    constraints = [
-        c.kind
-        for c in expr.constraints
-        if isinstance(c, exp.ColumnConstraint) and isinstance(c.kind, exp.GeneratedAsIdentityColumnConstraint)
-    ]
-    return constraints[0] if constraints else None
 
 
 def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool) -> None:
@@ -325,24 +210,13 @@ def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool)
 
     if is_ctas:
         if "external_location" in options:
-            raise exception.InvalidQueryError(
-                message="'external_location' is not supported for ICEBERG tables"
-            )
+            raise exception.InvalidQueryError(message="'external_location' is not supported for ICEBERG tables")
         if is_external_flag := options.get("is_external"):
             if is_external_flag.args["value"].this:
                 raise exception.InvalidQueryError(message="'is_external' must be false for ICEBERG tables")
 
         if not any(isinstance(p, exp.LocationProperty) for p in expressions):
             raise exception.InvalidQueryError(message="'location' is required for ICEBERG CTAS tables")
-
-
-def get_declared_type(expr: exp.Expr) -> exp.DataType | None:
-    """Return a cast's target type, or the expression's annotated type otherwise.
-
-    Example:
-        `CAST(x AS pair)` gives `pair`, while a column annotated as `INT` gives `INT`.
-    """
-    return expr.to if isinstance(expr, exp.Cast) else expr.type
 
 
 def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifier | None:
@@ -361,17 +235,6 @@ def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifi
     return alias if alias is not None and alias.name in resolver.scope.selected_sources else None
 
 
-def get_column_table_name(column: exp.Column, resolver: Resolver) -> str:
-    """Return a column's table name, as written or else as resolved by the resolver, or "" if unknown.
-
-    Example: `p.items` gives `p`; a bare `items` over `FROM items_t p` gives `p`.
-    """
-    if column.table:
-        return column.table
-    identifier = resolver.get_table(column)
-    return identifier.name if identifier is not None else ""
-
-
 def is_ambiguous_column(name: str, resolver: Resolver) -> bool:
     """Check whether a bare identifier's source can't be conclusively determined.
 
@@ -380,7 +243,7 @@ def is_ambiguous_column(name: str, resolver: Resolver) -> bool:
     return name in resolver.all_columns or resolver.has_unknown_sources
 
 
-def find_enclosing(node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
+def find_enclosing[T](node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
     """Walk up from a node, inclusive, to the nearest ancestor registered in `by_id` by its identity.
 
     Example: `find_enclosing(column, {id(select): scope})` returns `scope` when `column` sits inside `select`.
@@ -390,18 +253,6 @@ def find_enclosing(node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
             return by_id[id(node)]
         node = node.parent
     return None
-
-
-def find_source_scope(alias: str, scope: Scope) -> Scope | None:
-    """Find the scope exposing a FROM source alias, walking out through correlated parent scopes.
-
-    Example: in `SELECT (SELECT p.x) FROM items p`, the alias `p` is found on the outer scope.
-    """
-    while alias not in scope.selected_sources:
-        if not scope.can_be_correlated or scope.parent is None:
-            return None
-        scope = scope.parent
-    return scope
 
 
 def build_row_field_access(operand: exp.Expr, field: exp.Identifier, row_alias: exp.Identifier | None) -> exp.Expr:

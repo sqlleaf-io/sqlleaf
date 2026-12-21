@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlleaf import exception, util
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E
-from sqlleaf.util import default_column_index_iterator
+from sqlleaf.util import column, default_column_index_iterator
 
 logger = logging.getLogger("sqlleaf")
 
@@ -254,7 +254,7 @@ def _substitute_default_column_references(query: Query, values: exp.Values, targ
             for column_ref in list(tuple_expr.find_all(exp.Column)):
                 if column_ref.name in table_column_names:
                     col_def = next(c for c in table_columns if c.name == column_ref.name)
-                    if default_constraint := util.get_column_constraint_expression(col_def):
+                    if default_constraint := column.get_column_constraint_expression(col_def):
                         column_ref.replace(default_constraint.this.copy())
                     else:
                         column_ref.replace(exp.Null())

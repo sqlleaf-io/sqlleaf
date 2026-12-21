@@ -12,7 +12,7 @@ from sqlglot.optimizer import Scope, build_scope
 if t.TYPE_CHECKING:
     pass
 
-from sqlleaf import exception, mappings, util
+from sqlleaf import exception, mappings
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import (
@@ -25,7 +25,7 @@ from sqlleaf.models.node import (
 )
 from sqlleaf.models.node.edges import EdgeSubtype, EdgeType, FieldOp, FieldOpKind
 from sqlleaf.path import apply_field_ops
-from sqlleaf.util import type_resolver
+from sqlleaf.processors.typing import type_resolver
 from sqlleaf.models.query import (
     CTASQuery,
     CopyQuery,
@@ -42,7 +42,7 @@ from sqlleaf.models.query import (
 )
 from sqlleaf.processors.generator.dialects.base import BaseGenerator
 from sqlleaf.typing import TableOrScopeType, TableType, SqlObjectType
-from sqlleaf.util.expression import get_column_index, get_expression_for_column
+from sqlleaf.util.column import column_def_to_column, get_column_index, get_column_constraint_expression, get_expression_for_column, get_identity_constraint
 
 logger = logging.getLogger("sqlleaf")
 
@@ -205,11 +205,11 @@ def walk_column_constraints(
     Walk the DEFAULT or GENERATED expression of a table column. An IDENTITY constraint is walked too, when the column
     is not selected, so that it can be given a source.
     """
-    constraint_expr = util.get_column_constraint_expression(column_node.expr)
+    constraint_expr = get_column_constraint_expression(column_node.expr)
     if constraint_expr and constraint_expr.this:
         expr = constraint_expr.this
     elif include_identity:
-        expr = util.get_identity_constraint(column_node.expr)
+        expr = get_identity_constraint(column_node.expr)
     else:
         return
 
@@ -469,7 +469,7 @@ def find_inherited_columns(
     # Collect any columns from inherited tables with the same name
     for inh_table in getattr(table_query, "inherited_by", []):
         col_def = [c for c in inh_table.get_column_defs() if c.name == column_node.name][0]
-        col = util.column_def_to_column(column_def=col_def, parent_table=inh_table.get_target_as_table())
+        col = column_def_to_column(column_def=col_def, parent_table=inh_table.get_target_as_table())
         col_ctx = gen_ctx.replace(expr=col, scope=None)  # Remove the node so that the column isn't renamed
         for edge in generator.process_column(col, col_ctx, pos_ctx):
             inh_node_attrs = edge.parent

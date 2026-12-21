@@ -12,7 +12,7 @@ from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias, is_ambiguous_column
 from sqlleaf.util.scope import build_row_scopes
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
-from sqlleaf.util.type_annotator import CompositeTypeAnnotator
+from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 
 logger = logging.getLogger("sqlleaf")
 

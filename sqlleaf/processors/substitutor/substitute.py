@@ -11,7 +11,7 @@ from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFu
 from sqlleaf.processors.qualifier.qualifier import apply_qualify
 from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
 from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
-from sqlleaf.util.expression import get_expression_for_column
+from sqlleaf.util.column import get_expression_for_column
 
 logger = logging.getLogger("sqlleaf")
 
