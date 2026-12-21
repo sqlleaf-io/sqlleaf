@@ -72,14 +72,6 @@ def _dispatch_values(query: Query, values: exp.Values, expr: exp.Expr) -> tuple[
     """
     Handle a single exp.Values node in its surrounding context.
     """
-    # Determine if there is a CTE ancestor within the current statement scope
-    cte = _cte_ancestor_in_scope(expr, values)
-    if cte is not None:
-        if cte.this is values:
-            rewrite_values_statement(query, values, cte)
-            return True, expr
-        return False, expr
-
     parent = values.parent
 
     # VALUES is directly the expression of an INSERT
@@ -125,24 +117,6 @@ def _pick_next_values_node(statement: exp.Expr, unresolved: set[int]) -> exp.Val
         if id(candidate) not in unresolved:
             return candidate
     return None
-
-
-def _cte_ancestor_in_scope(statement: exp.Expr, values: exp.Values) -> exp.CTE | None:
-    """
-    Return the enclosing CTE only if it belongs to the current statement's WITH clause.
-    """
-    cte = values.find_ancestor(exp.CTE)
-    if not cte:
-        return None
-
-    # The WITH node that owns this CTE
-    cte_with = cte.find_ancestor(exp.With)
-    if not cte_with:
-        return None
-
-    # The CTE is in scope only if both WITHs are the same object
-    statement_with = statement.args.get("with_")
-    return cte if cte_with is statement_with else None
 
 
 def _ensure_subquery(node: exp.Expr) -> exp.Subquery:

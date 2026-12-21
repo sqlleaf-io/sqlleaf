@@ -11,6 +11,9 @@ from sqlleaf.processors.transformer.expressions.row import (
     add_parens_for_composite_field_access as add_parens_for_composite_field_access,
     simplify_row as simplify_row,
 )
+from sqlleaf.processors.transformer.expressions.subquery import (
+    unnest_scalar_subqueries as unnest_scalar_subqueries,
+)
 from sqlleaf.processors.transformer.expressions.values import (
     normalize_values as normalize_values,
     rewrite_values_statement as rewrite_values_statement,

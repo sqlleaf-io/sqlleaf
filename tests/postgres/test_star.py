@@ -43,8 +43,8 @@ def test__star_expression_on_nested_scalar_subquery(holder):
     h = holder(sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT (SELECT p FROM items p LIMIT 1))).*"), dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b) SELECT (SELECT (SELECT p AS p FROM public.items AS p LIMIT 1) AS _col_0).a AS a, "
-        "(SELECT (SELECT p AS p FROM public.items AS p LIMIT 1) AS _col_0).b AS b"
+        "INSERT INTO public.dest (a, b) SELECT (SELECT p AS p FROM public.items AS p LIMIT 1).a AS a, "
+        "(SELECT p AS p FROM public.items AS p LIMIT 1).b AS b"
     )
     assert h.paths == [
         ["column[public.items.a]", "column[public.dest.a]"],

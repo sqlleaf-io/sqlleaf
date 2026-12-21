@@ -46,8 +46,8 @@ def test__udf_variadic_parameter(holder):
     insert_query = h.holders[2]
     insert_after = [
         "INSERT INTO public.target (name1) "
-        "SELECT (SELECT 'Hi ' || STRING_AGG(unpacked_name.unpacked_name, ' and ') AS _col_0 "
-        "FROM UNNEST(ARRAY['Alice', 'Bob', 'Charlie']) AS unpacked_name) AS name1"
+        "SELECT 'Hi ' || STRING_AGG(unpacked_name.unpacked_name, ' and ') AS name1 "
+        "FROM UNNEST(ARRAY['Alice', 'Bob', 'Charlie']) AS unpacked_name"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
@@ -180,7 +180,7 @@ def test__udf_mleast_variadic_parameter_empty(holder):
 
     insert_query = h.holders[2]
     insert_after = [
-        "INSERT INTO public.target (age) SELECT (SELECT MIN((CAST(ARRAY[] AS DECIMAL[]))[g.i]) AS _col_0 FROM GENERATE_SUBSCRIPTS(CAST(ARRAY[] AS DECIMAL[]), 1) AS g(i)) AS age"
+        "INSERT INTO public.target (age) SELECT MIN((CAST(ARRAY[] AS DECIMAL[]))[g.i]) AS age FROM GENERATE_SUBSCRIPTS(CAST(ARRAY[] AS DECIMAL[]), 1) AS g(i)"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
@@ -200,7 +200,7 @@ def test__udf_mleast_variadic_parameter_array(holder):
 
     insert_query = h.holders[2]
     insert_after = [
-        "INSERT INTO public.target (age) SELECT (SELECT MIN((ARRAY[10, -1, 5, 4.4])[g.i]) AS _col_0 FROM GENERATE_SUBSCRIPTS(ARRAY[10, -1, 5, 4.4], 1) AS g(i)) AS age"
+        "INSERT INTO public.target (age) SELECT MIN((ARRAY[10, -1, 5, 4.4])[g.i]) AS age FROM GENERATE_SUBSCRIPTS(ARRAY[10, -1, 5, 4.4], 1) AS g(i)"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
@@ -237,7 +237,7 @@ def test__udf_mleast_variadic_parameter_args(holder):
 
     insert_query = h.holders[2]
     insert_after = [
-        "INSERT INTO public.target (age) SELECT (SELECT MIN((ARRAY[10, -1, 5, 4.4])[g.i]) AS _col_0 FROM GENERATE_SUBSCRIPTS(ARRAY[10, -1, 5, 4.4], 1) AS g(i)) AS age"
+        "INSERT INTO public.target (age) SELECT MIN((ARRAY[10, -1, 5, 4.4])[g.i]) AS age FROM GENERATE_SUBSCRIPTS(ARRAY[10, -1, 5, 4.4], 1) AS g(i)"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after

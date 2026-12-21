@@ -482,6 +482,25 @@ def test__cte_with_values(holder):
     assert len(h.edges) == 6
 
 
+def test__cte_body_selects_from_values(holder):
+    sql = """
+    WITH cte AS (
+        SELECT v.age, v.name FROM (VALUES (1, 'apple'), (2, 'banana')) v(age, name)
+    )
+    INSERT INTO fruit.processed (age, name)
+    SELECT age, name FROM cte;
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+    assert h.paths == [
+        ['literal["apple"]', "column[v.name]", "column[cte.name]", "column[fruit.processed.name]"],
+        ['literal["banana"]', "column[v.name]", "column[cte.name]", "column[fruit.processed.name]"],
+        ["literal[1]", "column[v.age]", "column[cte.age]", "column[fruit.processed.age]"],
+        ["literal[2]", "column[v.age]", "column[cte.age]", "column[fruit.processed.age]"],
+    ]
+    assert len(h.nodes) == 10
+    assert len(h.edges) == 8
+
+
 def test__cte_with_union(holder):
     sql = """
     WITH cte (age, name) AS (
