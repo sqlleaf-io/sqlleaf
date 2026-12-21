@@ -96,6 +96,11 @@ def _dispatch_values(query: Query, values: exp.Values, expr: exp.Expr) -> tuple[
         rewrite_values_statement(query, values, parent)
         return True, expr
 
+    # CTE body of a WITH that is not the statement's own (e.g. nested inside a subquery)
+    if isinstance(parent, exp.CTE) and parent.this is values:
+        rewrite_values_statement(query, values, parent)
+        return True, expr
+
     # VALUES in a table position (wrapped by Subquery or direct FROM on SELECT/UPDATE)
     from_ancestor = values.find_ancestor(exp.From)
     if (
@@ -103,8 +108,7 @@ def _dispatch_values(query: Query, values: exp.Values, expr: exp.Expr) -> tuple[
         or values.parent_select
         or (from_ancestor is not None and from_ancestor.this is values)
     ):
-        _rewrite_values_in_table_position(values, query.dialect)
-        return True, expr
+        return _rewrite_values_in_table_position(values, query.dialect), expr
 
     # Nothing matched: defer.
     return False, expr
@@ -161,7 +165,7 @@ def _preserve_alias(dst: exp.Expr, src: exp.Expr) -> None:
         dst.set("alias", alias)
 
 
-def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
+def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> bool:
     """
     Rewrite VALUES used in FROM/JOIN/LATERAL positions.
 
@@ -187,7 +191,7 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
     if outer_subquery is not None and outer_subquery.this is values:
         converted = _unwrap_if_subquery(converted)
         outer_subquery.set("this", converted)
-        return
+        return True
 
     # SELECT/UPDATE/DELETE FROM (VALUES ...)
     # Case A: VALUES appears in a SELECT's FROM
@@ -197,7 +201,7 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
         # Ensure we have a Subquery in FROM and preserve the alias/column names
         _preserve_alias(converted, values)
         from_.set("this", converted)
-        return
+        return True
 
     # Case B: VALUES appears directly under a FROM of non-SELECT (e.g., UPDATE ... FROM (VALUES ...))
     from_ancestor = values.find_ancestor(exp.From)
@@ -205,6 +209,9 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
         converted = _ensure_subquery(converted)
         _preserve_alias(converted, values)
         from_ancestor.set("this", converted)
+        return True
+
+    return False
 
 
 def _resolve_values_column_names(parent: exp.Expr) -> list[str]:

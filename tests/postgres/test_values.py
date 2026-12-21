@@ -363,3 +363,26 @@ def test__values_union_values_simple(holder):
         ["literal[1]", "column[fruit.raw.age]"],
         ["literal[10]", "column[fruit.raw.age]"],
     ]
+
+
+def test__values_in_cte_nested_in_subquery(holder):
+    sql = """
+    CREATE TABLE fruit.raw (name TEXT, kind TEXT);
+    INSERT INTO fruit.raw (name, kind)
+    SELECT s.* FROM (WITH v(a, b) AS (VALUES ('yellow', 'banana'), ('orange', 'apple')) SELECT v.* FROM v) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.raw (name, kind) "
+           "SELECT s.a AS name, s.b AS kind FROM (WITH v AS ("
+           "SELECT 'yellow' AS a, 'banana' AS b UNION ALL SELECT 'orange' AS a, 'apple' AS b) "
+           "SELECT v.a AS a, v.b AS b FROM v AS v) AS s"
+    )
+    assert h.paths == [
+        ['literal["yellow"]', "column[v.a]", "column[s.a]", "column[fruit.raw.name]"],
+        ['literal["orange"]', "column[v.a]", "column[s.a]", "column[fruit.raw.name]"],
+        ['literal["banana"]', "column[v.b]", "column[s.b]", "column[fruit.raw.kind]"],
+        ['literal["apple"]', "column[v.b]", "column[s.b]", "column[fruit.raw.kind]"],
+    ]
