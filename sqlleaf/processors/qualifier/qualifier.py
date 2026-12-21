@@ -210,6 +210,7 @@ def expand_outer_table_stars_inside_lateral_subquery(statement: exp.Expr, object
     Example: `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.*) v) s` becomes
     `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.first_name, u.last_name) v) s`.
     """
+    _unnest_whole_row_references(statement)
     system_columns = {column.name for column in object_mapping.dialect_config.SYSTEM_COLUMNS}
     for scope in traverse_scope(statement):
         if not isinstance(scope.expression, exp.Select):

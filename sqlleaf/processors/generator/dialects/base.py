@@ -11,11 +11,8 @@ from sqlglot.optimizer import Scope
 from sqlglot.optimizer.scope import ScopeType
 
 from sqlleaf import exception
-from sqlleaf.util import column, expression as ex
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
-from sqlleaf.models.row_constructor import RowConstructor
-from sqlleaf.models.node.edges import FieldOp, FieldOpKind
 from sqlleaf.models.node import (
     ArrayNode,
     ColumnNode,
@@ -38,12 +35,19 @@ from sqlleaf.models.node import (
     VarNode,
     WindowNode,
 )
+from sqlleaf.models.node.edges import FieldOp, FieldOpKind
 from sqlleaf.models.query import TableQuery
-from sqlleaf.typing import SqlObjectType
+from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.typing import type_resolver
+from sqlleaf.typing import SqlObjectType
+from sqlleaf.util import column
+from sqlleaf.util import expression as ex
 from sqlleaf.util.scope import get_lateral_source, get_subquery_scope
 
 logger = logging.getLogger("sqlleaf")
+
+# Scopes that can be nested inside another scope
+NESTED_SCOPE_TYPES = frozenset({ScopeType.SUBQUERY, ScopeType.SET_OPERATION, ScopeType.DERIVED_TABLE, ScopeType.CTE})
 
 
 class SingleDispatchMethodLogger(singledispatchmethod):
@@ -169,7 +173,11 @@ class BaseGenerator:
     def process_function(
         self, expr: exp.Func, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        if isinstance(expr, exp.Cast) and ex.is_row_function(expr.this.unnest()) and type_resolver.is_record_type(expr.to):
+        if (
+            isinstance(expr, exp.Cast)
+            and ex.is_row_function(expr.this.unnest())
+            and type_resolver.is_record_type(expr.to)
+        ):
             # ROW(...)::composite folds the cast into the RowNode
             yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
             return
@@ -455,7 +463,11 @@ class BaseGenerator:
             field_names: list[str] = []  # Innermost last
             only_fields = True
             while isinstance(base, (exp.Dot, exp.Bracket)):
-                if self.dialect == "postgres" and isinstance(base, exp.Dot) and isinstance(base.expression, exp.Identifier):
+                if (
+                    self.dialect == "postgres"
+                    and isinstance(base, exp.Dot)
+                    and isinstance(base.expression, exp.Identifier)
+                ):
                     field = base.expression
                     field_names.append(base.expression.name)
                 else:
@@ -495,7 +507,9 @@ class BaseGenerator:
                 selected_expr = selected.unalias()
                 selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
                 yield from self.process(selected_expr, selected_ctx, child_ctx)
-            elif self.dialect == "postgres" and isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier):
+            elif (
+                self.dialect == "postgres" and isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier)
+            ):
                 yield from self.process_postgres_field_source(base, field, gen_ctx, pos_ctx)
             else:
                 # If the base isn't a Column (e.g., a schema-qualified routine),
@@ -545,8 +559,10 @@ class BaseGenerator:
 
         Example: `(SELECT p FROM items p).a` processes `p` inside the subquery for the field `a`.
         """
-        selected = base.selects[0] if len(base.selects) == 1 else next(
-            (sel for sel in base.selects if sel.alias_or_name == field.name), None
+        selected = (
+            base.selects[0]
+            if len(base.selects) == 1
+            else next((sel for sel in base.selects if sel.alias_or_name == field.name), None)
         )
         if selected is None:
             return
@@ -630,8 +646,10 @@ class BaseGenerator:
     ) -> t.Iterator[EdgeToCreate]:
         scope = gen_ctx.scope
 
-        if isinstance(scope, Scope) and isinstance(expr, exp.TableColumn) and (
-            self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY)
+        if (
+            isinstance(scope, Scope)
+            and isinstance(expr, exp.TableColumn)
+            and (self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY))
         ):
             # A UDTF such as 'string_agg(my_table)'
             source_table = dict(scope.references).get(expr.name)  # Should be UNNEST()
@@ -642,13 +660,17 @@ class BaseGenerator:
                 source_table = get_lateral_source(outer, expr.name)
                 outer = outer.parent
 
-            parent = ColumnNode(
-                catalog="",
-                schema="",
-                table=expr.name,
-                column=expr.name,
-                source=source_table,
-            ).with_context(gen_ctx).with_positions(pos_ctx)
+            parent = (
+                ColumnNode(
+                    catalog="",
+                    schema="",
+                    table=expr.name,
+                    column=expr.name,
+                    source=source_table,
+                )
+                .with_context(gen_ctx)
+                .with_positions(pos_ctx)
+            )
             # Preserve the object as we need to access the object's properties below
             if maybe_parent := self.create_node(parent):
                 yield EdgeToCreate(maybe_parent, gen_ctx.child_node)
@@ -667,27 +689,22 @@ class BaseGenerator:
             if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
                 source_table = get_lateral_source(scope, expr.table)
 
-            elif scope.scope_type in (
-                ScopeType.SUBQUERY,
-                ScopeType.SET_OPERATION,
-                ScopeType.DERIVED_TABLE,
-            ) and isinstance(expr, exp.Column):
+            else:
                 source_table = dict(scope.references).get(expr.table)
 
-                if not source_table:
+                if not source_table and scope.scope_type in NESTED_SCOPE_TYPES:
                     # Check the scope's parents recursively for the actual source.
                     # This occurs in a subquery, e.g. SELECT ((SELECT r.name)) FROM fruit.raw r
                     # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
                     parent = scope.parent
                     while parent:
-                        source_table = dict(parent.references).get(expr.table) or get_lateral_source(
-                            parent, expr.table
-                        )
-                        if source_table or parent.scope_type not in (ScopeType.SUBQUERY, ScopeType.SET_OPERATION):
+                        source_table = dict(parent.references).get(expr.table)
+                        if not source_table:
+                            source_table = get_lateral_source(parent, expr.table)
+
+                        if source_table or parent.scope_type not in NESTED_SCOPE_TYPES:
                             break
                         parent = parent.parent
-            else:
-                source_table = dict(scope.references).get(expr.table)
 
             if source_table:
                 if not isinstance(
@@ -696,13 +713,17 @@ class BaseGenerator:
                 ):
                     raise exception.GeneratorError(message=f"Unexpected source type: {type(source_table)}")
 
-        parent = ColumnNode(
-            catalog=expr.catalog,
-            schema=expr.db,
-            table=expr.table,
-            column=expr.name,
-            source=source_table,
-        ).with_context(gen_ctx).with_positions(pos_ctx)
+        parent = (
+            ColumnNode(
+                catalog=expr.catalog,
+                schema=expr.db,
+                table=expr.table,
+                column=expr.name,
+                source=source_table,
+            )
+            .with_context(gen_ctx)
+            .with_positions(pos_ctx)
+        )
         # Preserve the object as we need to access the object's properties below
         if maybe_parent := self.create_node(parent):
             yield EdgeToCreate(maybe_parent, gen_ctx.child_node)
@@ -716,6 +737,7 @@ class BaseGenerator:
         source = parent.source_scope
         if isinstance(source, Scope) and isinstance(source.expression, exp.Unnest):
             # Traverse into the UNNEST function, e.g. UNNEST(ARRAY['a']) WITH ORDINALITY AS src(name, age)
+            # A LATERAL UNNEST is not followed here, as process_lateral() already processes it
             source = source.expression
 
         if isinstance(source, (exp.Table, exp.Unnest)):
@@ -781,12 +803,16 @@ class BaseGenerator:
 
             child_node = gen_ctx.child_node
             for json_def in json_defs:
-                parent = self.create_node(JsonPathNode().with_context(gen_ctx.replace(expr=json_def)).with_positions(pos_ctx))
+                parent = self.create_node(
+                    JsonPathNode().with_context(gen_ctx.replace(expr=json_def)).with_positions(pos_ctx)
+                )
                 yield EdgeToCreate(parent, child_node)
                 child_node = parent
 
             # The row path of the JSON_TABLE, e.g. '$[*]', is applied to the data before any column path
-            parent = self.create_node(JsonPathNode().with_context(gen_ctx.replace(expr=json_table)).with_positions(pos_ctx))
+            parent = self.create_node(
+                JsonPathNode().with_context(gen_ctx.replace(expr=json_table)).with_positions(pos_ctx)
+            )
             is_row_path_in_graph = gen_ctx.graph.has_node(parent.full_name)
             yield EdgeToCreate(parent, child_node)
 
@@ -874,28 +900,40 @@ class BaseGenerator:
         match object_type:
             case SqlObjectType.FILE:
                 file_format = gen_ctx.query.get_original_self().parameters.file_format
-                new_node = FileColumnNode(
-                    column=column_name,
-                    file_format=file_format,
-                    path=expression.name,
-                ).with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = (
+                    FileColumnNode(
+                        column=column_name,
+                        file_format=file_format,
+                        path=expression.name,
+                    )
+                    .with_context(gen_ctx)
+                    .with_positions(pos_ctx)
+                )
 
             case SqlObjectType.STAGE:
                 stage_expression = expression.this if isinstance(expression, exp.Table) else expression
                 stage_query = gen_ctx.query.object_mapping.get_table_or_stage(table=expression, raise_on_missing=False)
-                new_node = StageColumnNode(
-                    column=column_name,
-                    stage=stage_expression.name.removeprefix("@").replace('"', ""),
-                    path=stage_query.path if stage_query else "",
-                ).with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = (
+                    StageColumnNode(
+                        column=column_name,
+                        stage=stage_expression.name.removeprefix("@").replace('"', ""),
+                        path=stage_query.path if stage_query else "",
+                    )
+                    .with_context(gen_ctx)
+                    .with_positions(pos_ctx)
+                )
 
             case SqlObjectType.TABLE:
-                new_node = ColumnNode(
-                    catalog=expression.catalog if isinstance(expression, exp.Table) else "",
-                    schema=expression.db if isinstance(expression, exp.Table) else "",
-                    table=expression.name,
-                    column=column_name,
-                ).with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = (
+                    ColumnNode(
+                        catalog=expression.catalog if isinstance(expression, exp.Table) else "",
+                        schema=expression.db if isinstance(expression, exp.Table) else "",
+                        table=expression.name,
+                        column=column_name,
+                    )
+                    .with_context(gen_ctx)
+                    .with_positions(pos_ctx)
+                )
 
             case SqlObjectType.STREAM:
                 new_node = StreamNode(name=expression.name).with_context(gen_ctx).with_positions(pos_ctx)
@@ -959,8 +997,8 @@ class BaseGenerator:
                 process_defaults
                 and isinstance(child_node, ColumnNode)
                 and (
-                column.get_column_constraint_expression(child_node.expr)
-                or column.get_identity_constraint(child_node.expr)
+                    column.get_column_constraint_expression(child_node.expr)
+                    or column.get_identity_constraint(child_node.expr)
                 )
                 and not selected_node  # Don't double-process the default node
             ):

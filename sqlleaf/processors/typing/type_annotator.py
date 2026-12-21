@@ -6,7 +6,7 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.util.expression import find_enclosing, get_row_alias, is_ambiguous_column
+from sqlleaf.util.expression import find_enclosing, get_row_alias, get_unnest, is_ambiguous_column, unwrap_relation
 from sqlleaf.util.scope import build_row_scopes
 from sqlleaf.processors.typing.type_resolver import (
     get_composite_table,
@@ -182,11 +182,8 @@ class CompositeTypeAnnotator:
         """
         node, source = resolver.scope.selected_sources[alias]
         relation = source.expression if isinstance(source, Scope) else node
-        unnest = relation.this if isinstance(relation, exp.Lateral) else relation
-        if isinstance(unnest, exp.Table):
-            rows_from = unnest.args.get("rows_from") or []
-            unnest = rows_from[0] if len(rows_from) == 1 else None
-        if not isinstance(unnest, exp.Unnest):
+        unnest = get_unnest(relation, include_rows_from=True)
+        if unnest is None:
             return None
         return self.type_of(unnest, resolver)
 
@@ -276,8 +273,7 @@ def find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.E
     renamed = source.expression.parent.args.get("alias") if source.expression.parent else None
     if isinstance(renamed, exp.TableAlias) and renamed.columns:
         outputs = [column.name for column in renamed.columns] + outputs[len(renamed.columns) :]
-    relation = source.expression.this if isinstance(source.expression, exp.Lateral) else source.expression
-    relation = relation.unnest()
+    relation = unwrap_relation(source).unnest()
     if not isinstance(relation, exp.Query):
         return None
     selects = relation.selects

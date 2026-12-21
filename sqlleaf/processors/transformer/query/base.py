@@ -548,21 +548,10 @@ class BaseQueryTransformer:
             FROM (SELECT 'x' AS column1, UPPER('y') AS column2) AS v(column1, column2)
         """
 
-        def _in_from_join_lateral(node: exp.Expr | None) -> bool:
-            """Return True if the node appears in a table position (FROM/JOIN/LATERAL).
-
-            Scalar/value subqueries should return False so no alias column list is attached there.
-            """
-            p = node
-            # Walk up until we hit a boundary that tells us our role
-            while p is not None and not isinstance(p, (exp.Select, exp.From, exp.Join, exp.Lateral)):
-                p = p.parent
-            return isinstance(p, (exp.From, exp.Join, exp.Lateral))
-
         def _resolve_representative_select(inner: exp.Expr | None) -> exp.Select | None:
             """Given an inner derived expression, return a Select to read output names from.
 
-            Handles Select, Subquery(Select/Union), and Union.
+            Handles Select, Subquery(Select/SetOperation), and SetOperation (UNION, INTERSECT, EXCEPT).
             """
             if inner is None:
                 return None
@@ -570,7 +559,7 @@ class BaseQueryTransformer:
                 return inner
             if isinstance(inner, exp.Subquery):
                 return _resolve_representative_select(inner.this)
-            if isinstance(inner, exp.Union):
+            if isinstance(inner, exp.SetOperation):
                 return inner.find(exp.Select)
             return None
 
@@ -579,9 +568,7 @@ class BaseQueryTransformer:
 
             # Identify derived-table hosts we can read columns from
             inner: exp.Expr | None = None
-            if isinstance(parent, exp.Subquery) and _in_from_join_lateral(parent):
-                inner = parent.this
-            elif isinstance(parent, exp.Lateral) and _in_from_join_lateral(parent):
+            if isinstance(parent, (exp.Subquery, exp.Lateral)) and ex.is_table_position(parent):
                 inner = parent.this
             else:
                 # Not a derived table alias in FROM/JOIN/LATERAL position

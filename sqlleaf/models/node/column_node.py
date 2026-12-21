@@ -12,6 +12,7 @@ from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext
 from sqlleaf.models.node import NodeAttributes, NodeKind
 from sqlleaf.typing import TableOrScopeType, TableSubtype, TableType
+from sqlleaf.util.expression import unwrap_relation
 from sqlleaf.util.scope import get_lateral_scope
 
 logger = logging.getLogger("sqlleaf")
@@ -90,12 +91,7 @@ class ColumnNode(NodeAttributes):
         """
         The column appended by 'WITH ORDINALITY' is the last alias column, or 'ordinality' if unaliased.
         """
-        source = self.source_scope
-        if isinstance(source, Scope):
-            source = source.expression
-
-        if isinstance(source, exp.Lateral):
-            source = source.this
+        source = unwrap_relation(self.source_scope)
 
         if isinstance(source, exp.Unnest):
             offset = source.args.get("offset")
