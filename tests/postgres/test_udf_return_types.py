@@ -457,3 +457,42 @@ def test__udf_composite_scalar_call_wrapped_in_row_cast(holder):
         "SELECT x.first_name AS first_name, x.last_name AS last_name "
         "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS x"
     )
+
+
+def test__udf_returns_table_scalar_call_is_anonymous_row(holder):
+    sql = """
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name TEXT, last_name TEXT) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE target (p RECORD);
+    INSERT INTO target (p) SELECT get_pairs();
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (p) SELECT ROW(CAST('a' AS TEXT), CAST('b' AS TEXT)) AS p"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "row[]", "column[public.target.p]"],
+        ['literal["b"]', "function[CAST]", "row[]", "column[public.target.p]"],
+    ]
+
+
+def test__udf_returns_table_from_call_is_two_columns(holder):
+    sql = """
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name TEXT, last_name TEXT) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO target SELECT * FROM get_pairs();
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT get_pairs.first_name AS first_name, "
+        "get_pairs.last_name AS last_name FROM (SELECT CAST('a' AS TEXT) AS first_name, CAST('b' AS TEXT) AS last_name) AS get_pairs"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.target.first_name]"],
+        ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.target.last_name]"],
+    ]
