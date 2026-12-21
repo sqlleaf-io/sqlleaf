@@ -710,6 +710,39 @@ def test__row_access_lateral_over_derived_row_cast_from_udf(holder):
     ]
 
 
+def test__row_access_comma_lateral_whole_row_of_function_alias(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE FUNCTION get_user() RETURNS users AS $$ SELECT m.* FROM users m LIMIT 1 $$ LANGUAGE SQL;
+    INSERT INTO public.target (first_name, last_name) SELECT s.* FROM get_user() g, LATERAL (SELECT (g).*) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT s.first_name AS first_name, s.last_name AS last_name "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g, "
+        "LATERAL (SELECT g.first_name AS first_name, g.last_name AS last_name) AS s"
+    )
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[g.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
+        ],
+        ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        [
+            "column[public.users.last_name]",
+            "column[g.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
+        ],
+        ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def test__row_access_lateral_star_over_row_cast_from_column_pair(holder):
     sql = """
     CREATE TABLE users (first_name TEXT, last_name TEXT);

@@ -127,6 +127,9 @@ def _qualify(
                 table.replace(lateral)
                 functions.append((table, lateral))
 
+        # Lift nested whole references out
+        _unnest_whole_row_references(expr)
+
     try:
         qualified = qualify.qualify(
             expr,
@@ -144,6 +147,26 @@ def _qualify(
         for table, lateral in reversed(functions):
             lateral.replace(table)
             table.set("this", lateral.this)
+
+
+def _unnest_whole_row_references(expr: exp.Expr) -> None:
+    """
+    Rewrite `(name).*` to `name.*` when `name` is a source of an enclosing query, as sqlglot cannot bind a bare
+    name there. Both expand the whole row of the source.
+
+    Example: `FROM get_user() g, LATERAL (SELECT (g).*) s` becomes `LATERAL (SELECT g.*) s`.
+    """
+    for dot in list(expr.find_all(exp.Dot)):
+        if not isinstance(dot.expression, exp.Star) or not isinstance(dot.this, exp.Paren):
+            continue
+
+        column = dot.this.this
+        if not isinstance(column, exp.Column) or column.table:
+            continue
+
+        select = dot.parent_select
+        if select is not None and _is_source_of_enclosing_query(column.name, select):
+            dot.replace(exp.Column(this=exp.Star(), table=exp.to_identifier(column.name)))
 
 
 def unbind_self_referencing_columns(expr: exp.Expr) -> None:
