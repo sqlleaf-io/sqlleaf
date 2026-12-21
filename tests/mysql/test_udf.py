@@ -40,4 +40,4 @@ def test__udf_insert_and_return(holder):
     assert [p.name for p in query.parameters] == ["p1"]
 
     insert_query = h.holders[3]
-    assert to_sql([insert_query.transformed.statement]) == ["INSERT INTO target (v) SELECT (SELECT 7 AS `7`) AS v"]
+    assert to_sql([insert_query.transformed.statement]) == ["INSERT INTO target (v) SELECT 7 AS v"]

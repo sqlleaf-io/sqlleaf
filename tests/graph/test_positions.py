@@ -33,7 +33,7 @@ def test__subquery(holder, substr):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "literal[name=1 type=INT position=[query_depth=1 query_width=0 statement=1 select=0]]",
+        "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table table=person schema=public]]",
     ]
     assert h.paths == [["literal[1]", "column[public.person.age]"]]
@@ -156,7 +156,7 @@ def test__subquery_function(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.nodes_full == [
-        "function[name=COUNT type=BIGINT position=[query_depth=1 query_width=0 statement=2 select=0]]",
+        "function[name=COUNT type=BIGINT position=[query_depth=0 query_width=0 statement=2 select=0]]",
         "column[name=age type=INT properties=[kind=table table=person schema=public]]",
         "column[name=num type=INT properties=[kind=table table=person2 schema=public]]",
     ]

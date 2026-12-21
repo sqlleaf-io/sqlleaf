@@ -151,7 +151,7 @@ def test__udf_void_return(holder):
     assert len(h.edges) == 1
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT NULL AS _col_0) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT NULL AS age"]
 
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -449,11 +449,11 @@ def test__udf_composite_scalar_call_wrapped_in_row_cast(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert sorted(h.paths) == [
-        ["column[public.users.first_name]", "row[]", "column[x.r]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "row[]", "column[x.r]", "column[public.target.last_name]"],
+        ["column[public.users.first_name]", "column[x.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[x.last_name]", "column[public.target.last_name]"],
     ]
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "SELECT (x.r).first_name AS first_name, (x.r).last_name AS last_name "
-        "FROM (SELECT (SELECT CAST(ROW(m.first_name, m.last_name) AS person) AS row FROM public.users AS m LIMIT 1) AS r) AS x"
+        "SELECT x.first_name AS first_name, x.last_name AS last_name "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS x"
     )

@@ -135,7 +135,7 @@ def test_procedure_perform_simple_select(holder):
         h.holders[3].downstream_holders[0].downstream_holders[0].parent_holder.downstream_holders[0].transformed
     )
     assert isinstance(perform_query, PerformQuery)
-    assert perform_query.statement.sql(dialect=DIALECT) == "PERFORM (SELECT 5 AS _col_0) AS my_adder"
+    assert perform_query.statement.sql(dialect=DIALECT) == "PERFORM 5 AS my_adder"
     assert h.paths == []
 
 

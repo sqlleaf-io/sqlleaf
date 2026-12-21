@@ -41,7 +41,7 @@ def test__udf_params(holder):
     assert len(h.edges) == 1
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello world' AS _col_0) AS name"]
+    insert_after = ["INSERT INTO public.target (name) SELECT 'Hello world' AS name"]
 
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -76,7 +76,7 @@ def test__udf_positional_params(holder):
 
     insert_query = h.holders[2]
     insert_after = [
-        "INSERT INTO public.target (name) SELECT (SELECT 'Hello ' || COALESCE('world', 'Guest') AS _col_0) AS name"
+        "INSERT INTO public.target (name) SELECT 'Hello ' || COALESCE('world', 'Guest') AS name"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -107,7 +107,7 @@ def test__udf_inout_params(holder):
 
     insert_query = h.holders[2]
     # $1 is replaced by 'world'
-    insert_after = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello world' AS _col_0) AS name"]
+    insert_after = ["INSERT INTO public.target (name) SELECT 'Hello world' AS name"]
 
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -141,11 +141,11 @@ def test__udf_default_params(holder):
     assert len(h.edges) == 2
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello World' AS _col_0) AS name"]
+    insert_after = ["INSERT INTO public.target (name) SELECT 'Hello World' AS name"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 
-    insert_after_2 = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello There' AS _col_0) AS name"]
+    insert_after_2 = ["INSERT INTO public.target (name) SELECT 'Hello There' AS name"]
     actual_after = [h.holders[3].transformed.statement]
     assert to_sql(actual_after) == insert_after_2
 
@@ -172,7 +172,7 @@ def test__udf_return_parameter(holder):
     assert len(h.edges) == 1
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT 'World' AS world) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT 'World' AS age"]
 
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -194,7 +194,7 @@ def test__udf_any_type_fallback(holder):
 
     # In Postgres, columns from tables take precedence over columns from tables if their names match
     insert_query_1 = h.holders[2]
-    insert_after_1 = ['INSERT INTO public.target (age) SELECT (SELECT 2 AS "2") AS age']
+    insert_after_1 = ['INSERT INTO public.target (age) SELECT 2 AS age']
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
 
@@ -222,7 +222,7 @@ def test__udf_null_on_null_input(holder, case: str):
 
     # In Postgres, columns from tables take precedence over columns from tables if their names match
     insert_query_1 = h.holders[2]
-    insert_after_1 = ["INSERT INTO public.target (age) SELECT (SELECT NULL AS _col_0) AS age"]
+    insert_after_1 = ["INSERT INTO public.target (age) SELECT NULL AS age"]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
 
@@ -244,7 +244,7 @@ def test__udf_parameter_column_precedence(holder):
 
     # In Postgres, columns from tables take precedence over columns from tables if their names match
     insert_query_1 = h.holders[3]
-    insert_after_1 = ["INSERT INTO public.target (name) SELECT (SELECT people.name AS name FROM public.people AS people) AS name"]
+    insert_after_1 = ["INSERT INTO public.target (name) SELECT people.name AS name FROM public.people AS people"]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
 

@@ -18,6 +18,7 @@ from sqlleaf.processors.transformer.expressions import (
     rewrite_values_statement,
     simplify_operators,
     simplify_row,
+    unnest_scalar_subqueries,
     unnest_values_inside_select,
 )
 from sqlleaf.processors.qualifier.functions import qualify_function_columns
@@ -91,6 +92,7 @@ class BaseQueryTransformer:
         substitute.replace_variables_in_expression(statement, self.query)
         convert_tuples_to_rows(statement, self.query.dialect)
         unnest_values_inside_select(statement, dialect=self.query.dialect)
+        unnest_scalar_subqueries(statement)
         self._unnest_to_query_to_select(statement)
         self._convert_table_to_select(statement)
         self._convert_exclude_columns_to_except(statement)

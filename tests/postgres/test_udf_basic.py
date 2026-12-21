@@ -36,7 +36,7 @@ def test__udf_simple(holder):
     assert query.language == "sql"
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello' AS hello) AS name"]
+    insert_after = ["INSERT INTO public.target (name) SELECT 'Hello' AS name"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 
@@ -65,7 +65,7 @@ def test__udf_schema(holder):
     assert query.language == "sql"
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello' AS hello) AS name"]
+    insert_after = ["INSERT INTO public.target (name) SELECT 'Hello' AS name"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 
@@ -108,10 +108,10 @@ def test__udf_schema_distinction(holder):
     assert udf2.schema_name == "greetings"
 
     assert to_sql([h.holders[3].transformed.statement]) == [
-        "INSERT INTO public.target (age) SELECT (SELECT 'no_schema' AS no_schema) AS age"
+        "INSERT INTO public.target (age) SELECT 'no_schema' AS age"
     ]
     assert to_sql([h.holders[4].transformed.statement]) == [
-        "INSERT INTO public.target (age) SELECT (SELECT 'yes_schema' AS yes_schema) AS age"
+        "INSERT INTO public.target (age) SELECT 'yes_schema' AS age"
     ]
 
     assert h.paths == [
@@ -140,7 +140,7 @@ def test__udf_select(holder):
     assert query.language == "sql"
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (name) SELECT (SELECT 'Hello' AS hello) AS name"]
+    insert_after = ["INSERT INTO public.target (name) SELECT 'Hello' AS name"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 

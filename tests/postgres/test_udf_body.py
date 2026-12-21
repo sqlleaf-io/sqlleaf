@@ -40,7 +40,7 @@ def test__udf_cte(holder):
 
     insert_query_1 = h.holders[2]
     insert_after_1 = [
-        "INSERT INTO public.target (age) SELECT (WITH cte AS (SELECT 'Hello Alice' AS msg) SELECT cte.msg AS msg FROM cte AS cte) AS age"
+        "INSERT INTO public.target (age) WITH cte AS (SELECT 'Hello Alice' AS msg) SELECT cte.msg AS age FROM cte AS cte"
     ]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
@@ -69,7 +69,7 @@ def test__udf_multi_statement_params(holder):
     assert query.language == "sql"
 
     insert_query = h.holders[2]
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT 'Hello Alice' AS _col_0) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT 'Hello Alice' AS age"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 
@@ -97,7 +97,7 @@ def test__udf_nested_invocation(holder):
 
     insert_query = h.holders[2]
     insert_after = [
-        "INSERT INTO public.target (age) SELECT (SELECT 'Hello ' || (SELECT 'Hello There' AS _col_0) AS _col_0) AS age"
+        "INSERT INTO public.target (age) SELECT 'Hello ' || (SELECT 'Hello There' AS _col_0) AS age"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -131,7 +131,7 @@ def test__udf_referencing_another(holder):
     assert isinstance(udf_hello, UserDefinedFunctionQuery)
     assert udf_hello.function_name == "hello"
 
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT (SELECT MY_UNKNOWN('Hello') AS _col_0) AS _col_0) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT MY_UNKNOWN('Hello') AS age"]
     actual_after = [h.holders[3].transformed.statement]
     assert to_sql(actual_after) == insert_after
 
@@ -175,27 +175,27 @@ def test__udf_overloading(holder):
     assert isinstance(query, UserDefinedFunctionQuery)
 
     insert_query_1 = h.holders[6]
-    insert_after_1 = ["INSERT INTO public.target (name1) SELECT (SELECT 'Hello' AS hello) AS name1"]
+    insert_after_1 = ["INSERT INTO public.target (name1) SELECT 'Hello' AS name1"]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after_1
 
     insert_query_2 = h.holders[7]
-    insert_after_2 = ["INSERT INTO public.target (name1) SELECT (SELECT 'Hello INT' AS \"Hello INT\") AS name1"]
+    insert_after_2 = ["INSERT INTO public.target (name1) SELECT 'Hello INT' AS name1"]
     actual_after_2 = [insert_query_2.transformed.statement]
     assert to_sql(actual_after_2) == insert_after_2
 
     insert_query_3 = h.holders[8]
-    insert_after_3 = ["INSERT INTO public.target (name1) SELECT (SELECT 'Hello TEXT' AS \"Hello TEXT\") AS name1"]
+    insert_after_3 = ["INSERT INTO public.target (name1) SELECT 'Hello TEXT' AS name1"]
     actual_after_3 = [insert_query_3.transformed.statement]
     assert to_sql(actual_after_3) == insert_after_3
 
     insert_query_4 = h.holders[9]
-    insert_after_4 = ["INSERT INTO public.target (name1) SELECT (SELECT 'Hello DOUBLE' AS \"Hello DOUBLE\") AS name1"]
+    insert_after_4 = ["INSERT INTO public.target (name1) SELECT 'Hello DOUBLE' AS name1"]
     actual_after_4 = [insert_query_4.transformed.statement]
     assert to_sql(actual_after_4) == insert_after_4
 
     insert_query_5 = h.holders[10]
-    insert_after_5 = ["INSERT INTO public.target (name1) SELECT (SELECT 'Hello TEXT, TEXT' AS \"Hello TEXT, TEXT\") AS name1"]
+    insert_after_5 = ["INSERT INTO public.target (name1) SELECT 'Hello TEXT, TEXT' AS name1"]
     actual_after_5 = [insert_query_5.transformed.statement]
     assert to_sql(actual_after_5) == insert_after_5
 
@@ -297,7 +297,7 @@ def test__udf_row_parameter(holder):
     assert query.parameters[0].type.this == exp.DataType.Type.USERDEFINED
     assert query.parameters[0].type.args.get("kind").this == "people"
 
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT 6 AS age) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT 6 AS age"]
     actual_after_1 = [h.holders[3].transformed.statement]
     assert to_sql(actual_after_1) == insert_after
 
@@ -330,7 +330,7 @@ def test__udf_insert_returning(holder):
     assert isinstance(query, UserDefinedFunctionQuery)
 
     insert_query = h.holders[3]
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT people.age AS age FROM public.people AS people) AS age"]
+    insert_after = ["INSERT INTO public.target (age) SELECT people.age AS age FROM public.people AS people"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 
@@ -357,7 +357,7 @@ def test__udf_delete_returning_positional(holder):
     assert isinstance(query, UserDefinedFunctionQuery)
 
     insert_query = h.holders[3]
-    insert_after_2 = ['INSERT INTO public.target (age) SELECT (SELECT 6 AS "6") AS age']
+    insert_after_2 = ['INSERT INTO public.target (age) SELECT 6 AS age']
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after_2
 
@@ -386,6 +386,6 @@ def test__udf_merge_returning(holder):
     insert_query = h.holders[3]
     # This is technically invalid as merge_action() can only be used inside a MERGE,
     # but we do this anyway for lineage purposes.
-    insert_after_2 = ["INSERT INTO public.target (age) SELECT (SELECT MERGE_ACTION() AS _col_0) AS age"]
+    insert_after_2 = ["INSERT INTO public.target (age) SELECT MERGE_ACTION() AS age"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after_2
