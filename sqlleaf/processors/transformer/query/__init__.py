@@ -15,6 +15,7 @@ from sqlleaf.processors.transformer.query.replace import ReplaceTransformer
 from sqlleaf.processors.transformer.query.unload import UnloadTransformer
 from sqlleaf.processors.transformer.query.update import UpdateTransformer
 from sqlleaf.processors.transformer.query.values import ValuesTransformer
+from sqlleaf.processors.transformer.query.view import ViewTransformer
 
 __all__ = [
     "AssignmentTransformer",
@@ -34,4 +35,5 @@ __all__ = [
     "UnloadTransformer",
     "UpdateTransformer",
     "ValuesTransformer",
+    "ViewTransformer",
 ]

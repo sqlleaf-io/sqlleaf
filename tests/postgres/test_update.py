@@ -486,3 +486,19 @@ def test__update_single_column_tuple(holder):
         'literal[name="foo" type=VARCHAR position=[query_depth=0 query_width=0 statement=0 select=0]]',
         "column[name=name type=VARCHAR properties=[kind=table table=raw schema=fruit]]",
     ]
+
+
+def test__update_scalar_subquery_lateral_references_target_alias(holder):
+    sql = """
+    UPDATE fruit.processed p
+    SET label = (SELECT s.v FROM LATERAL (SELECT UPPER(p.name) AS v) s)
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+
+    assert (
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed AS p (label) SELECT (SELECT s.v AS v FROM LATERAL (SELECT UPPER(p.name) AS v) AS s) AS label FROM fruit.processed AS p"
+    )
+    assert h.paths == [
+        ["column[fruit.processed.name]", "function[UPPER]", "column[s.v]", "column[fruit.processed.label]"]
+    ]

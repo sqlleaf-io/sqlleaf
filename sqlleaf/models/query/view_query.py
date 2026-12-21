@@ -23,7 +23,7 @@ class ViewQuery(Query):
     ) -> None:
         source = statement.expression
         target = expression.get_table(statement)
-        qualifier.qualify_target_schema(target, statement, object_mapping)
+        qualifier.qualify_target_table(target, statement, object_mapping)
 
         source_type = self._determine_expression_type(source, dialect)
         target_type = self._determine_expression_type(target, dialect)
@@ -36,10 +36,16 @@ class ViewQuery(Query):
             source_info=SourceInfo(expression=source, type=source_type),
             target_info=TargetInfo(expression=target, type=target_type),
         )
-        self.column_defs: list[exp.ColumnDef] = columns or []
+        self.set_column_defs(columns)
         self.inherited_by: list[TableQuery] = []
 
         self.property: str = expression.find_property(statement, self.target_info.expression, dialect)
+
+    def set_column_defs(self, columns: list[exp.ColumnDef] | None) -> None:
+        """
+        Set the columns of the view, e.g. once they are known from the transformed statement.
+        """
+        self.column_defs: list[exp.ColumnDef] = columns or []
 
     def is_automatically_updatable_view(self) -> bool:
         """
@@ -87,7 +93,8 @@ class ViewQuery(Query):
         else:
             base_columns = {col.name: col.name for col in base.get_column_defs()}
 
-        select = self.source_info.expression
+        # The transformed select has its stars expanded and its projections named after the view's columns
+        select = self.get_transformed_self().source_info.expression
         pairs: list[tuple[str, str | None]] = []
         for expr in select.expressions:
             column = expr.unalias()

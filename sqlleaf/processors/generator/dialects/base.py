@@ -696,13 +696,14 @@ class BaseGenerator:
                     # Check the scope's parents recursively for the actual source.
                     # This occurs in a subquery, e.g. SELECT ((SELECT r.name)) FROM fruit.raw r
                     # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
+                    # or in a subquery inside a lateral, e.g. SELECT (SELECT s.v FROM LATERAL (SELECT r.name AS v) s) FROM fruit.raw r
                     parent = scope.parent
                     while parent:
                         source_table = dict(parent.references).get(expr.table)
                         if not source_table:
                             source_table = get_lateral_source(parent, expr.table)
 
-                        if source_table or parent.scope_type not in NESTED_SCOPE_TYPES:
+                        if source_table or parent.scope_type not in NESTED_SCOPE_TYPES | {ScopeType.UDTF}:
                             break
                         parent = parent.parent
 
