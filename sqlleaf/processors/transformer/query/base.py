@@ -826,6 +826,9 @@ class BaseQueryTransformer:
         elif not from_table:
             # If the table is a self-reference
             select_statement = select_statement.from_(into_table)
+        elif self._references_table_in_expressions(new_expressions, into_table):
+            # The SET refers to the target's own columns alongside a FROM clause, so the target must be in scope
+            select_statement = select_statement.join(into_table, join_type="cross")
 
         # Convert the statement into an insert
         insert_expr = exp.insert(
@@ -840,6 +843,17 @@ class BaseQueryTransformer:
 
         statement.replace(insert_expr)
         return insert_expr
+
+    @staticmethod
+    def _references_table_in_expressions(expressions: list[exp.Expr], table: exp.Table) -> bool:
+        """
+        Return True if any column in the expressions is qualified by the table's name or alias.
+
+        Example:
+            For `fruit.processed AS t`, the column `t.kind` in `SET kind = t.kind` returns True.
+        """
+        names = {table.name, table.alias_or_name}
+        return any(col.table in names for expr in expressions for col in expr.find_all(exp.Column))
 
     def _redirect_updatable_view_target(self, statement: exp.Expr) -> None:
         """
