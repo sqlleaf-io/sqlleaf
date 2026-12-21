@@ -414,6 +414,53 @@ def test__star_expression_over_lateral_derived_table_selecting_outer_whole_row_s
     ]
 
 
+def test__star_expression_over_lateral_nested_cte_selecting_outer_whole_row_star(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO public.target (first_name, last_name)
+    SELECT s.* FROM public.users u CROSS JOIN LATERAL (WITH x AS (SELECT u.*) SELECT x.* FROM x) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT s.first_name AS first_name, s.last_name AS last_name "
+        "FROM public.users AS u CROSS JOIN LATERAL (WITH x AS (SELECT u.first_name AS first_name, u.last_name AS last_name) "
+        "SELECT x.first_name AS first_name, x.last_name AS last_name FROM x AS x) AS s"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[x.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[x.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__star_expression_over_lateral_derived_table_nested_cte_selecting_outer_whole_row_star(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO public.target (first_name, last_name)
+    SELECT s.* FROM public.users u CROSS JOIN LATERAL (SELECT x.* FROM (WITH y AS (SELECT u.*) SELECT y.* FROM y) x) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT s.first_name AS first_name, s.last_name AS last_name "
+        "FROM public.users AS u CROSS JOIN LATERAL (SELECT x.first_name AS first_name, x.last_name AS last_name "
+        "FROM (WITH y AS (SELECT u.first_name AS first_name, u.last_name AS last_name) "
+        "SELECT y.first_name AS first_name, y.last_name AS last_name FROM y AS y) AS x) AS s"
+    )
+    assert h.paths == [
+        [
+            "column[public.users.first_name]", "column[y.first_name]", "column[x.first_name]",
+            "column[s.first_name]", "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]", "column[y.last_name]", "column[x.last_name]",
+            "column[s.last_name]", "column[public.target.last_name]",
+        ],
+    ]
+
+
 def test__star_expression_keeps_composite_column_access_next_to_row_constructor(holder):
     sql = """
     CREATE TYPE pair AS (x INT, y TEXT);

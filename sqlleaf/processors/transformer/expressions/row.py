@@ -11,7 +11,15 @@ from sqlleaf.util import expression as ex
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 from sqlleaf.models.row_constructor import RowConstructor
-from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias, is_ambiguous_column
+from sqlleaf.util.expression import (
+    build_row_field_access,
+    find_enclosing,
+    get_owning_relation,
+    get_row_alias,
+    get_unnest,
+    is_ambiguous_column,
+    is_table_position,
+)
 from sqlleaf.util.scope import build_row_scopes
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
@@ -297,8 +305,8 @@ def _preserve_unnest_columns(scope: Scope | None, name: str, columns: list[str])
     if not isinstance(source, Scope):
         return
     relation = source.expression
-    unnest = relation.this if isinstance(relation, exp.Lateral) else relation
-    if not isinstance(unnest, exp.Unnest):
+    unnest = get_unnest(relation)
+    if unnest is None:
         return
 
     identifiers = [exp.to_identifier(col, quoted=True if col != col.lower() else None) for col in columns]
@@ -493,14 +501,7 @@ def _is_inside_derived_table(node: exp.Expr) -> bool:
     `WITH cte AS (SELECT <node>) ...` -> True
     `INSERT INTO t SELECT <node>` -> False
     """
-    parent = node.parent
-    while parent is not None:
-        if isinstance(parent, (exp.CTE, exp.Lateral)):
-            return True
-        if isinstance(parent, exp.Subquery) and isinstance(parent.parent, (exp.From, exp.Join)):
-            return True
-        parent = parent.parent
-    return False
+    return get_owning_relation(node) is not None
 
 
 def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> None:
@@ -510,7 +511,7 @@ def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> Non
     Example:
         `SELECT (q.r).a FROM (SELECT ROW(a, b)::t AS r FROM t1) AS q(r)` -> the alias list becomes `q(a, b)`
     """
-    owner = alias_node.find_ancestor(exp.Subquery, exp.Lateral, exp.CTE)
+    owner = get_owning_relation(alias_node)
     table_alias = owner.args.get("alias") if owner is not None else None
     if not isinstance(table_alias, exp.TableAlias) or not table_alias.columns:
         return
@@ -528,7 +529,7 @@ def _get_output_name(alias_node: exp.Alias) -> str:
 
     Example: `r` for `x` in `(SELECT ROW(a, b)::t AS x) AS q(r)`, and `x` in `(SELECT ROW(a, b)::t AS x) AS q`.
     """
-    owner = alias_node.find_ancestor(exp.Subquery, exp.Lateral, exp.CTE)
+    owner = get_owning_relation(alias_node)
     table_alias = owner.args.get("alias") if owner is not None else None
     columns = table_alias.columns if isinstance(table_alias, exp.TableAlias) else []
     return columns[alias_node.index].name if alias_node.index < len(columns) else alias_node.alias
@@ -584,7 +585,7 @@ def _find_subquery_table_alias(select_parent: exp.Expr) -> str | None:
     """
     p = select_parent.parent
     while p is not None:
-        if isinstance(p, (exp.Subquery, exp.Lateral)) and p.alias:
+        if isinstance(p, (exp.Subquery, exp.Lateral)) and is_table_position(p) and p.alias:
             return p.alias
         if isinstance(p, exp.CTE):
             break

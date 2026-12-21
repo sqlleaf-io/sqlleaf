@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sqlglot import exp
+from sqlglot.optimizer import Scope
 from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
@@ -18,6 +19,71 @@ def unwrap_expression(expr: exp.Expr) -> exp.Expr:
             break
         ex = ex.unnest()
     return ex
+
+
+def unwrap_relation(source: exp.Expr | Scope | None) -> exp.Expr | None:
+    """
+    Get the relation behind a Scope and a LATERAL.
+
+    Example: the Scope of `LATERAL UNNEST(t.arr) AS u(x)` -> `UNNEST(t.arr)`
+    """
+    if isinstance(source, Scope):
+        source = source.expression
+    if isinstance(source, exp.Lateral):
+        source = source.this
+    return source
+
+
+def get_unnest(source: exp.Expr | Scope | None, include_rows_from: bool = False) -> exp.Unnest | None:
+    """
+    Get the UNNEST behind a relation, looking through a Scope and a LATERAL, or None if it isn't one.
+
+    With `include_rows_from`, a table holding a single `ROWS FROM (UNNEST(..))` function also counts.
+
+    Example: `LATERAL UNNEST(t.arr) AS u(x)` (or the Scope of it) -> `UNNEST(t.arr)`
+    """
+    source = unwrap_relation(source)
+    if include_rows_from and isinstance(source, exp.Table):
+        rows_from = source.args.get("rows_from") or []
+        source = rows_from[0] if len(rows_from) == 1 else None
+    return source if isinstance(source, exp.Unnest) else None
+
+
+def is_table_position(node: exp.Expr) -> bool:
+    """
+    Check if a node is the relation of a FROM, JOIN or LATERAL, as opposed to a scalar expression or a condition.
+
+    Examples:
+        `FROM (SELECT 1) AS s` -> True for the subquery
+        `SELECT (SELECT 1) AS s` -> False for the subquery
+        `JOIN t ON t.a IN (SELECT 1)` -> False for the subquery, as it sits in the `on` argument
+    """
+    child = node
+    while (parent := child.parent) is not None:
+        if isinstance(parent, (exp.From, exp.Join, exp.Lateral)):
+            return child.arg_key == "this"
+        if isinstance(parent, exp.Select):
+            return child.arg_key == "laterals"
+        child = parent
+    return False
+
+
+def get_owning_relation(node: exp.Expr) -> exp.CTE | exp.Subquery | exp.Lateral | None:
+    """
+    Get the closest CTE, or derived table / lateral in table position, that a node is part of.
+
+    Scalar subqueries are skipped.
+
+    Example: for `x` in `FROM (SELECT (SELECT 1) AS x) AS q`, the owner is the derived table `q`, not the scalar subquery.
+    """
+    ancestor = node.parent
+    while ancestor is not None:
+        if isinstance(ancestor, exp.CTE):
+            return ancestor
+        if isinstance(ancestor, (exp.Subquery, exp.Lateral)) and is_table_position(ancestor):
+            return ancestor
+        ancestor = ancestor.parent
+    return None
 
 
 def copy_expression[E: exp.Expr](expr: E) -> E:
