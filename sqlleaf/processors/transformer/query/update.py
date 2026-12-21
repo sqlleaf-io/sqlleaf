@@ -90,7 +90,12 @@ class UpdateTransformer(BaseQueryTransformer):
 
                 column_index = column_names.index(values_col)
                 select_expr = parent_insert_expr.selects[column_index]
-                right_expr.replace(select_expr.copy())
+                new_expr = select_expr.copy()
+                if parent_table:
+                    for source_col in new_expr.find_all(exp.Column):
+                        if not source_col.table:
+                            source_col.set("table", exp.to_identifier(parent_table.alias_or_name))
+                right_expr.replace(new_expr)
 
             for col in right_expr.find_all(exp.Column):
                 # Transform any aliased columns into their correct expressions.

@@ -862,13 +862,13 @@ class BaseQueryTransformer:
     @staticmethod
     def _references_table_in_expressions(expressions: list[exp.Expr], table: exp.Table) -> bool:
         """
-        Return True if any column in the expressions is qualified by the table's name or alias.
+        Return True if any column in the expressions is unqualified or qualified by the table's name or alias.
 
         Example:
             For `fruit.processed AS t`, the column `t.kind` in `SET kind = t.kind` returns True.
         """
         names = {table.name, table.alias_or_name}
-        return any(col.table in names for expr in expressions for col in expr.find_all(exp.Column))
+        return any(not col.table or col.table in names for expr in expressions for col in expr.find_all(exp.Column))
 
     @transformation
     def _redirect_updatable_view_target(self, statement: exp.Expr) -> None:

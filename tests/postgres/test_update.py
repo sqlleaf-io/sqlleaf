@@ -438,6 +438,40 @@ def test__update_multiple_columns_from_select(holder):
     )
 
 
+def test__update_unqualified_target_column_with_from(holder):
+    sql = """
+    UPDATE fruit.processed p
+    SET label = CONCAT(label, r.kind)
+    FROM fruit.raw r
+    WHERE p.name = r.name;
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+
+    assert (
+        h.holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO fruit.processed AS p (label) SELECT CONCAT(p.label, r.kind) AS label FROM fruit.raw AS r CROSS JOIN fruit.processed AS p"
+    )
+    assert h.paths == [
+        ["column[fruit.raw.kind]", "function[CONCAT]", "column[fruit.processed.label]", "function[CONCAT]"],
+        ["column[fruit.processed.label]", "function[CONCAT]", "column[fruit.processed.label]"],
+    ]
+    assert [UpdateQuery] == h.query_types
+
+
+def test__update_scalar_subquery_union_all(holder):
+    sql = """
+    UPDATE fruit.processed p
+    SET label = (SELECT r.kind FROM fruit.raw r UNION ALL SELECT 'z' LIMIT 1)
+    WHERE p.name = 'Ann';
+    """
+    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
+
+    assert h.paths == [
+        ["column[fruit.raw.kind]", "column[fruit.processed.label]"],
+        ['literal["z"]', "column[fruit.processed.label]"],
+    ]
+
+
 def test__update_single_column_tuple(holder):
     sql = "UPDATE fruit.raw SET (name) = (SELECT 'foo')"
 
