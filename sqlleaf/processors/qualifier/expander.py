@@ -6,6 +6,7 @@ import typing as t
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception, mappings
 
 if t.TYPE_CHECKING:
@@ -103,6 +104,7 @@ def rename_returning_columns(statement: exp.CTE, child_table: exp.Table) -> None
     statement.set("this", new_select)
 
 
+@transformation
 def expand_output_star(query: Query, statement: exp.Expr) -> None:
     """
     Expand the 'inserted.*' or 'deleted.*' star in a T-SQL 'OUTPUT .. INTO' clause into one column per

@@ -2,6 +2,7 @@ import typing as t
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import OpenQuery
 from sqlleaf.processors.substitutor import substitute
@@ -51,6 +52,7 @@ class OpenTransformer(BaseQueryTransformer):
     def transform(self, statement: exp.Expr) -> exp.Expr:
         return statement
 
+    @transformation
     def _substitute_cursor_parameters(self, statement: E, cursor_args: list[pgexp.PGCursorArg]) -> E:
         """
         Substitute cursor parameters into the referenced cursor.

@@ -4,6 +4,7 @@ CopyTransformer — handles COPY statement transformations.
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.models.query import CopyQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
@@ -15,10 +16,12 @@ class CopyTransformer(BaseQueryTransformer):
     """Transformer for COPY statements."""
     QUERY = CopyQuery
 
+    @transformation
     def transform(self, statement: exp.Copy) -> exp.Copy:
         self._replace_table_source_with_select(statement)
         return statement
 
+    @transformation
     def _replace_table_source_with_select(self, statement: exp.Copy) -> None:
         """
         Replace a table source inside the COPY statement with a SELECT over that table.

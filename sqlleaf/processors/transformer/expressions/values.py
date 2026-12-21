@@ -4,6 +4,7 @@ import logging
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception, util
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E
@@ -12,6 +13,7 @@ from sqlleaf.util import column, default_column_index_iterator
 logger = logging.getLogger("sqlleaf")
 
 
+@transformation
 def unnest_values_inside_select(statement: E, dialect: str) -> None:
     """
     Remove direct `SELECT * FROM (VALUES (...))` wrappers, including nested ones.
@@ -46,6 +48,7 @@ def unnest_values_inside_select(statement: E, dialect: str) -> None:
             wrapper.replace(values_expr)
 
 
+@transformation
 def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
     """
     Convert a VALUES() statement into a SELECT .. UNION statement.
@@ -323,6 +326,7 @@ def _rebuild_insert_with_expression(statement: exp.Insert, new_statement: exp.Ex
     return insert_expr
 
 
+@transformation
 def rewrite_values_statement(query: Query, expression: exp.Values, statement: E) -> E:
     """
     Convert a `VALUES(...)` statement into a `SELECT ... UNION ALL SELECT ...` statement

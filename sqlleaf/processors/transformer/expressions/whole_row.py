@@ -3,12 +3,14 @@ from __future__ import annotations
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope
 
+from sqlleaf.util.log import transformation
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from sqlleaf.util.expression import find_enclosing, is_row_function
 from sqlleaf.util.scope import find_source_scope
 
 
+@transformation
 def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> None:
     """Use a bare PostgreSQL row alias only where it keeps the original binding.
 
@@ -132,6 +134,7 @@ def _get_join_sources(expression: exp.Expr) -> tuple[set[str], set[str]]:
     return aliases, nullable
 
 
+@transformation
 def rewrite_whole_row_field_access(statement: exp.Expr) -> None:
     """Lower a normalized `(p.*).b` field selection to `p.b` for qualification."""
     for dot in list(statement.find_all(exp.Dot)):

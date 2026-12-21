@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.processors.typing.type_resolver import get_row_type, is_system_function, lookup_type_fields, lookup_udf
 
 
+@transformation
 def rewrite_functional_notation_columns(statement: exp.Expr, mapping: ObjectMapping) -> None:
     """
     Resolve PostgreSQL's interchangeable field and function notation before star expansion.

@@ -4,11 +4,13 @@ from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception, mappings
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.processors.typing.type_resolver import lookup_composite_fields
 
 
+@transformation
 def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
     """
     Look for table functions used in FROM whose names are known

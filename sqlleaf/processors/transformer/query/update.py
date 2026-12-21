@@ -4,6 +4,7 @@ UpdateTransformer — handles UPDATE (and MERGE → UPDATE, ON CONFLICT) stateme
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.models.query import UpdateQuery
 from sqlleaf.processors.transformer.expressions import normalize_values
@@ -14,6 +15,7 @@ class UpdateTransformer(BaseQueryTransformer):
     """Transformer for UPDATE statements."""
     QUERY = UpdateQuery
 
+    @transformation
     def transform(self, statement: exp.Insert) -> exp.Insert:
         statement = self._convert_on_conflict_to_update(statement)
         if isinstance(statement, (exp.Insert, exp.Update)):
@@ -26,6 +28,7 @@ class UpdateTransformer(BaseQueryTransformer):
             self._transform_inner_ctes(statement)
         return statement
 
+    @transformation
     def _convert_on_conflict_to_update(self, statement: exp.OnConflict | exp.Update) -> exp.Update:
         """
         Convert the 'DO UPDATE' in:
@@ -115,6 +118,7 @@ class UpdateTransformer(BaseQueryTransformer):
 
         return update_expr
 
+    @transformation
     def _convert_update_defaults_to_values(self, statement: exp.Update) -> None:
         """
         Transform the query:
@@ -143,6 +147,7 @@ class UpdateTransformer(BaseQueryTransformer):
                         table_columns=table_columns,
                     )
 
+    @transformation
     def _convert_write_to_assignment(self, statement: exp.Update) -> None:
         """
         Transform the T-SQL partial update:
@@ -160,6 +165,7 @@ class UpdateTransformer(BaseQueryTransformer):
             value = expr.expression.expressions[0]
             expr.replace(exp.EQ(this=target.copy(), expression=value.copy()))
 
+    @transformation
     def _add_information_from_merge(self, statement: exp.Insert | exp.Update) -> exp.Insert | exp.Update:
         """
         UPDATE branch of _add_information_from_merge.
