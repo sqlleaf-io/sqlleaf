@@ -21,7 +21,6 @@ class CTASQuery(Query):
         statement_index: int,
         columns: list[exp.ColumnDef] | None = None,
     ) -> None:
-        columns = columns or []
         expression.validate_athena_table_options(statement, dialect, is_ctas=True)
 
         source = statement.expression
@@ -43,10 +42,7 @@ class CTASQuery(Query):
             source_info=SourceInfo(expression=source, type=source_type),
             target_info=TargetInfo(expression=target, type=target_type),
         )
-        self.column_defs: list[exp.ColumnDef] = [col_def for col_def in columns if not self._is_invisible(col_def)]
-        self.invisible_column_defs: list[exp.ColumnDef] = [
-            col_def for col_def in columns if self._is_invisible(col_def)
-        ]
+        self.set_column_defs(columns)
         self.system_column_defs: list[exp.ColumnDef] = self.object_mapping.dialect_config.SYSTEM_COLUMNS
         self.inherited_by: list[TableQuery] = []
 
@@ -56,6 +52,16 @@ class CTASQuery(Query):
                 self.load_data: bool = not load_data.args["no"]
 
         self.property: str = expression.find_property(statement, self.target_info.expression, dialect)
+
+    def set_column_defs(self, columns: list[exp.ColumnDef] | None) -> None:
+        """
+        Set the columns of the table, e.g. once they are known from the transformed statement.
+        """
+        columns = columns or []
+        self.column_defs: list[exp.ColumnDef] = [col_def for col_def in columns if not self._is_invisible(col_def)]
+        self.invisible_column_defs: list[exp.ColumnDef] = [
+            col_def for col_def in columns if self._is_invisible(col_def)
+        ]
 
     @staticmethod
     def _is_invisible(col_def: exp.ColumnDef) -> bool:

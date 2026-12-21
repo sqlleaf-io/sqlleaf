@@ -155,6 +155,21 @@ def test__view_updatable_insert_targets_base_table(holder):
     ]
 
 
+def test__view_updatable_star_insert_targets_base_table(holder):
+    sql = """
+    CREATE TABLE base (a int, b int);
+    CREATE VIEW v AS SELECT * FROM base;
+    INSERT INTO v (a, b) SELECT 1, 2;
+    """
+    h = holder(sql=sql, dialect="postgres")
+
+    assert h.queries_transformed[-1].statement.sql(dialect="postgres") == "INSERT INTO public.base (a, b) SELECT 1 AS a, 2 AS b"
+    assert h.paths == [
+        ["literal[1]", "column[public.base.a]", "column[public.v.a]"],
+        ["literal[2]", "column[public.base.b]", "column[public.v.b]"],
+    ]
+
+
 def test__view_updatable_update_targets_base_table(holder):
     sql = """
     CREATE TABLE base (a int, b int);

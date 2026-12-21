@@ -8,14 +8,13 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from sqlleaf import exception, mappings
-from sqlleaf.util import expression, iterators
+from sqlleaf.util import expression
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
 from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import transformer
-from sqlleaf.processors.qualifier import expander, qualifier
-from sqlleaf.processors.transformer.expressions import simplify_row_in_values, unnest_values_inside_select
+from sqlleaf.processors.qualifier import expander
 
 logger = logging.getLogger("sqlleaf")
 
@@ -200,7 +199,17 @@ def do_transform_query(query_holder: QueryHolder) -> None:
         query = _resolve_execute(query)
 
     transformed_statement = transformer.transform_statement(query)
-    transformed_query = _build_transformed_query(original_query=query, transformed_statement=transformed_statement)
+
+    kwargs: dict[str, t.Any] = {}
+    if isinstance(query, (CTASQuery, ViewQuery)):
+        # The new table's columns are known once its SELECT has been transformed (e.g. its stars are expanded)
+        col_defs = _determine_column_defs(transformed_statement, query.dialect)
+        _register_created_table(query, col_defs)
+        kwargs["columns"] = col_defs
+
+    transformed_query = _build_transformed_query(
+        original_query=query, transformed_statement=transformed_statement, **kwargs
+    )
     query_holder.set_transformed_query(query=transformed_query)
 
     # Set the variables here
@@ -245,14 +254,33 @@ def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
     return _make_query(cls, statement, from_query=query, statement_index=query._index)
 
 
-def _build_transformed_query(original_query: Query, transformed_statement: exp.Expr) -> Query:
+def _register_created_table(query: CTASQuery | ViewQuery, col_defs: list[exp.ColumnDef]) -> None:
+    """
+    Set the columns of a CTAS or view and store it in the object mapping so that later statements can read it.
+
+    Example:
+        CREATE TABLE t AS SELECT * FROM src  (src has columns a, b)
+        ->
+        table `t` is registered with columns a, b
+    """
+    query.set_column_defs(col_defs)
+    query.object_mapping.add_query(
+        query=query,
+        column_mapping=query.get_column_names_with_types(include_system=True),
+    )
+    query.refresh_source_and_target_info()
+
+
+def _build_transformed_query(original_query: Query, transformed_statement: exp.Expr, **kwargs: t.Any) -> Query:
     """
     Create a new Query instance whose statement is the transformed expression.
     Statements converted to INSERT become an InsertQuery. Otherwise the Query subclass is kept.
     """
     cls = InsertQuery if isinstance(transformed_statement, exp.Insert) else type(original_query)
 
-    return _make_query(cls, transformed_statement, from_query=original_query, statement_index=original_query._index)
+    return _make_query(
+        cls, transformed_statement, from_query=original_query, statement_index=original_query._index, **kwargs
+    )
 
 
 def _make_query(
@@ -721,46 +749,24 @@ def _process_views_and_ctas(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
 ) -> Query:
     """
-    Convert a series of `CREATE VIEW/TABLE AS ...` SQL DDL statements into sqlglot's MappingSchema
-    to extract the table and column details.
+    Process a `CREATE VIEW/TABLE AS ...` statement.
+    The new table is registered, with its columns, after the Transformer has run (see do_transform_query()).
     """
     if statement.kind == "TABLE" and isinstance(statement.expression, exp.Subquery):
         # CREATE TABLE ... AS (SELECT ...) -> CREATE TABLE ... AS SELECT ...
         statement.set("expression", statement.expression.unnest())
 
-    # The column definitions are derived here, before the Transformer runs
-    simplify_row_in_values(statement, dialect=dialect)
-    unnest_values_inside_select(statement)
-    qualifier.qualify_and_annotate(statement, dialect, object_mapping, remove_added_aliases=True)
-    col_defs = _determine_column_defs(statement, dialect, object_mapping)
-
     if statement.kind == "VIEW":
         # CREATE VIEW ...
-        query = ViewQuery(
-            statement=statement,
-            dialect=dialect,
-            object_mapping=object_mapping,
-            columns=col_defs,
-            statement_index=statement_index,
+        return ViewQuery(
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
-    elif statement.kind == "TABLE":
+    if statement.kind == "TABLE":
         # CREATE TABLE AS ...
-        query = CTASQuery(
-            statement=statement,
-            dialect=dialect,
-            object_mapping=object_mapping,
-            columns=col_defs,
-            statement_index=statement_index,
+        return CTASQuery(
+            statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
-    else:
-        raise exception.UnsupportedFeatureError(message=f"Unhandled statement kind: {statement.kind}")
-
-    object_mapping.add_query(
-        query=query,
-        column_mapping=query.get_column_names_with_types(include_system=True),
-    )
-    query.refresh_source_and_target_info()
-    return query
+    raise exception.UnsupportedFeatureError(message=f"Unhandled statement kind: {statement.kind}")
 
 
 def _process_functions(
@@ -812,42 +818,20 @@ def _process_unregistered(
     )
 
 
-def _determine_column_defs(
-    statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping
-) -> list[exp.ColumnDef]:
+def _determine_column_defs(statement: exp.Create, dialect: str) -> list[exp.ColumnDef]:
     """
-    Determine the column definitions (name and type) of the table or view created by a CREATE statement.
+    Determine the column definitions (name and type) of the table or view created by a transformed CREATE statement.
+
+    Example:
+        CREATE TABLE t AS SELECT src.a AS a, src.b AS b FROM src
+        ->
+        [a <type of src.a>, b <type of src.b>]
     """
-    if isinstance(statement.expression, exp.Values):
-        # CREATE TABLE AS VALUES
-        columns = [stmt.name for stmt in statement.this.expressions]
-        types = [val.type for val in statement.expression.expressions[0].expressions]
-
-        if not columns:
-            columns = iterators.default_column_index_iterator(dialect, types)
-
-        col_defs = [exp.ColumnDef(this=col_name, kind=col_type) for col_name, col_type in zip(columns, types)]
-    elif exec_prop := statement.find(exp.ExecuteAsProperty):
-        # CREATE TABLE AS EXECUTE
-        plan_name = exec_prop.this.name
-        plan_table = exp.to_table(plan_name)
-        matched_prepare = object_mapping.lookup_prepare_query(plan_table, raise_on_missing=True)
-
-        source = matched_prepare.statement
-        if isinstance(source, exp.Select):
-            col_defs = [
-                exp.ColumnDef(this=exp.to_identifier(col.alias_or_name), kind=col.unalias().type)
-                for col in source.expressions
-            ]
-        else:
-            col_defs = []
-    elif dialect == "mysql" and expander.is_ctas_query(statement):
+    if dialect == "mysql" and expander.is_ctas_query(statement):
         # MySQL CREATE TABLE x (a, b) SELECT ...: the target columns already include the appended SELECT columns
-        col_defs = list(statement.this.expressions)
-    else:
-        col_defs = [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type) for s in statement.selects]
+        return list(statement.this.expressions)
 
-    return col_defs
+    return [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type) for s in statement.selects]
 
 
 _QUERY_PROCESSORS: dict[str, t.Callable] = {

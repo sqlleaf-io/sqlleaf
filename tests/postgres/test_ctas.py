@@ -249,3 +249,23 @@ def test__ctas_temp_table_unqualified_source(holder):
         ["column[public.users.first_name]", "column[pg_temp.tmp_c.first_name]"],
         ["column[public.users.last_name]", "column[pg_temp.tmp_c.last_name]"],
     ]
+
+
+def test__ctas_star_from_table_returning_udf(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE new_t AS SELECT * FROM get_pairs();
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS SELECT get_pairs.first_name AS first_name, get_pairs.last_name AS last_name "
+        "FROM (SELECT CAST('a' AS TEXT) AS first_name, CAST('b' AS TEXT) AS last_name) AS get_pairs"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.new_t.first_name]"],
+        ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.new_t.last_name]"],
+    ]

@@ -56,6 +56,27 @@ def is_ctas_query(stmt: exp.Expr) -> bool:
     )
 
 
+def rename_selects_to_target_columns(stmt: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Rename the projections of a qualified `CREATE TABLE/VIEW ... AS SELECT` to the column list of its target,
+    as sqlglot may have added its own aliases. For MySQL's `CREATE TABLE x (a, b) SELECT ...`, the SELECT is aligned
+    to the target columns instead.
+
+    Example:
+        `CREATE VIEW v (a, b) AS SELECT t.x AS c, t.y AS d FROM t`
+        ->
+        `CREATE VIEW v (a, b) AS SELECT t.x AS a, t.y AS b FROM t`
+    """
+    if dialect == "mysql" and is_ctas_query(stmt):
+        _align_ctas_columns(stmt, dialect, object_mapping)
+        return
+
+    for i, target_column in enumerate(stmt.this.expressions):
+        if isinstance(target_column, exp.ColumnDef):
+            target_column = target_column.this
+        stmt.selects[i] = stmt.selects[i].as_(target_column)
+
+
 def rename_returning_columns(statement: exp.CTE, child_table: exp.Table) -> None:
     """
     Given an (INSERT .. RETURNING *) statement, expand the star to the table's column names

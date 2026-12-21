@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import logging
+
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
-from sqlleaf.util.log import transformation
 from sqlleaf import mappings
 from sqlleaf.util import expression
+from sqlleaf.util.log import transformation
 from sqlleaf.util.scope import find_source_scope
-from sqlleaf.processors.qualifier.expander import _align_ctas_columns, is_ctas_query, logger
+
+logger = logging.getLogger("sqlleaf")
 
 
 @transformation
@@ -139,7 +142,9 @@ def apply_qualify(
         statement, [s for s in (dc.DEFAULT_TEMPORARY_SCHEMA, dc.DEFAULT_SYSTEM_SCHEMA) if s], object_mapping
     )
 
-    _qualify(statement, dialect, object_mapping, db=object_mapping.current_user_schema, validate_columns=validate_columns)
+    _qualify(
+        statement, dialect, object_mapping, db=object_mapping.current_user_schema, validate_columns=validate_columns
+    )
 
 
 def _qualify(
@@ -202,7 +207,9 @@ def _unnest_whole_row_references(expr: exp.Expr) -> None:
 
 
 @transformation
-def expand_outer_table_stars_inside_lateral_subquery(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
+def expand_outer_table_stars_inside_lateral_subquery(
+    statement: exp.Expr, object_mapping: mappings.ObjectMapping
+) -> None:
     """
     Expand `u.*` when `u` is a table of an enclosing query. sqlglot gives up on these when a scope in between has
     a source with unexpanded stars, such as `v` below, so the star would reach the optimizer unexpanded.
@@ -300,9 +307,7 @@ def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_m
                 table.set("db", exp.to_identifier(schema))
 
 
-def qualify_and_annotate(
-    expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, remove_added_aliases: bool = False
-) -> None:
+def qualify_and_annotate(expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping) -> None:
     qualify_temporary_tables_in_catalog(expr, object_mapping)
 
     # Only the target lives in the temporary schema; the sources are qualified with the user schema below
@@ -310,18 +315,4 @@ def qualify_and_annotate(
         qualify_target_schema(target, expr, object_mapping)
 
     stmt = _qualify(expr, dialect, object_mapping, db=object_mapping.current_user_schema)
-
-    # Rename the aliases automatically added by sqlglot
-    if remove_added_aliases:
-        if dialect == "mysql" and is_ctas_query(stmt):
-            _align_ctas_columns(stmt, dialect, object_mapping)
-
-        elif not isinstance(stmt.expression, exp.Values):
-            named_columns = stmt.args["this"].expressions
-            for i, ins in enumerate(named_columns):
-                # Overwrite the aliases because sqlglot may have added incorrect ones
-                if isinstance(ins, exp.ColumnDef):
-                    ins = ins.this
-                stmt.selects[i] = stmt.selects[i].as_(ins)
-
     annotate_types.annotate_types(stmt, dialect=dialect, schema=object_mapping)
