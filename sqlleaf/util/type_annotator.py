@@ -268,8 +268,14 @@ def is_inside_source(expression: exp.Expr, resolver: Resolver, table: str) -> bo
 def find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.Expr | None:
     """Find a scope's unaliased projection matching an unambiguous output name.
 
-    Example: `p.total` gives the unaliased `SUM(amount)` projection aliased as `total`.
+    An alias column list renames the outputs positionally.
+
+    Example: `p.total` gives the unaliased `SUM(amount)` projection aliased as `total`, as does `p.total` over
+    `(SELECT SUM(amount) AS x FROM sales) AS p(total)`.
     """
+    renamed = source.expression.parent.args.get("alias") if source.expression.parent else None
+    if isinstance(renamed, exp.TableAlias) and renamed.columns:
+        outputs = [column.name for column in renamed.columns] + outputs[len(renamed.columns) :]
     relation = source.expression.this if isinstance(source.expression, exp.Lateral) else source.expression
     relation = relation.unnest()
     if not isinstance(relation, exp.Query):

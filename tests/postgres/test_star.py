@@ -582,3 +582,65 @@ def test__star_expression_on_derived_table_selecting_lateral_unnest_alias(holder
         for _ in range(4)
         for field in ("first_name", "last_name")
     ]
+
+
+ALIAS_COLUMN_LIST_SQL = """
+CREATE TYPE person AS (first_name TEXT, last_name TEXT);
+CREATE TABLE users (first_name TEXT, last_name TEXT);
+CREATE TABLE target (first_name TEXT, last_name TEXT);
+INSERT INTO public.target (first_name, last_name) {query};
+"""
+
+
+def test__star_expression_on_derived_table_column_renamed_by_alias_column_list(holder):
+    h = holder(
+        sql=ALIAS_COLUMN_LIST_SQL.format(
+            query="SELECT (q.r).* FROM (SELECT ROW(u.*)::person AS x FROM public.users u) AS q(r)"
+        ),
+        dialect=DIALECT,
+    )
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__star_expression_on_row_literal_column_renamed_by_alias_column_list(holder):
+    h = holder(
+        sql=ALIAS_COLUMN_LIST_SQL.format(query="SELECT (q.r).* FROM (SELECT ROW('Ann', 'Lee')::person AS x) AS q(r)"),
+        dialect=DIALECT,
+    )
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT q.first_name AS first_name, q.last_name AS last_name "
+        "FROM (SELECT 'Ann' AS first_name, 'Lee' AS last_name) AS q"
+    )
+    assert h.paths == [
+        ['literal["Ann"]', "column[q.first_name]", "column[public.target.first_name]"],
+        ['literal["Lee"]', "column[q.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__star_expression_on_cte_column_renamed_by_alias_column_list(holder):
+    h = holder(
+        sql=ALIAS_COLUMN_LIST_SQL.format(
+            query="WITH c(r) AS (SELECT ROW(u.*)::person AS x FROM public.users u) SELECT (c.r).* FROM c"
+        ),
+        dialect=DIALECT,
+    )
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) "
+        "WITH c AS (SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u) "
+        "SELECT c.first_name AS first_name, c.last_name AS last_name FROM c AS c"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[c.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[c.last_name]", "column[public.target.last_name]"],
+    ]
