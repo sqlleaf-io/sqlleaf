@@ -267,7 +267,12 @@ def qualify_and_annotate(
     expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, remove_added_aliases: bool = False
 ) -> None:
     qualify_temporary_tables_in_catalog(expr, object_mapping)
-    stmt = _qualify(expr, dialect, object_mapping, db=object_mapping.get_current_schema(expr))
+
+    # Only the target lives in the temporary schema; the sources are qualified with the user schema below
+    if isinstance(expr, exp.Create) and (target := expr.this.find(exp.Table)):
+        qualify_target_schema(target, expr, object_mapping)
+
+    stmt = _qualify(expr, dialect, object_mapping, db=object_mapping.current_user_schema)
 
     # Rename the aliases automatically added by sqlglot
     if remove_added_aliases:
