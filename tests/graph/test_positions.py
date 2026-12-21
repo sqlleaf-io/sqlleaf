@@ -164,18 +164,20 @@ def test__subquery_function(holder):
     assert len(h.edges) == 2
 
 
-def test__subquery_fail_union(holder):
-    with pytest.raises(SqlLeafException) as e:
-        sql = """
-        CREATE TABLE public.person (age INT);
+def test__subquery_union(holder):
+    sql = """
+    CREATE TABLE public.person (age INT);
 
-        INSERT INTO public.person (age)
-        SELECT (SELECT 1 UNION SELECT 2);
-        """
-        holder(sql=sql, dialect=DIALECT)
-        print()
+    INSERT INTO public.person (age)
+    SELECT (SELECT 1 UNION SELECT 2);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
 
-    assert e.value.args[0] == "A subquery must return only one column"
+    assert h.paths == [
+        ["literal[1]", "column[public.person.age]"],
+        ["literal[2]", "column[public.person.age]"],
+    ]
+    assert len(h.edges) == 2
 
 
 def test__subquery_as_function_argument(holder):
@@ -189,7 +191,7 @@ def test__subquery_as_function_argument(holder):
 
     assert h.nodes_full == [
         "literal[name=1 type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=0]]",
-        "literal[name=2 type=INT position=[query_depth=1 query_width=0 statement=1 select=0 func_depth=0 func_arg=1]]",
+        "literal[name=2 type=INT position=[query_depth=0 query_width=0 statement=1 select=0 func_depth=0 func_arg=1]]",
         "function[name=ADD type=INT position=[query_depth=0 query_width=0 statement=1 select=0]]",
         "column[name=age type=INT properties=[kind=table table=person schema=public]]",
     ]

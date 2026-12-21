@@ -152,7 +152,7 @@ def test__select_subquery(holder):
 
     insert_query = h.holders[0]
     insert_after = [
-        "INSERT INTO fruit.processed (age) SELECT (SELECT r.age * 2 AS age1) AS age FROM fruit.raw AS r"
+        "INSERT INTO fruit.processed (age) SELECT r.age * 2 AS age FROM fruit.raw AS r"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after

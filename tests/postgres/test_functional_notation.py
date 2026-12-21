@@ -95,7 +95,7 @@ def test__fn_matching_udf_takes_precedence_in_call_syntax(holder):
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
         == "INSERT INTO public.target (from_call, from_field) "
-        "SELECT (SELECT p.b + 1 AS _col_0) AS from_call, p.b AS from_field FROM public.source AS p"
+        "SELECT p.b + 1 AS from_call, p.b AS from_field FROM public.source AS p"
     )
     assert h.paths == [
         ["column[public.source.b]", "column[public.target.from_field]"],
@@ -115,7 +115,7 @@ def test__fn_bare_argument_can_bind_to_a_shadowing_column(holder):
 
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO public.target (value) SELECT (SELECT UPPER(p.p) AS _col_0) AS value FROM public.source AS p"
+        == "INSERT INTO public.target (value) SELECT UPPER(p.p) AS value FROM public.source AS p"
     )
     assert h.paths == [["column[public.source.p]", "function[UPPER]", "column[public.target.value]"]]
 

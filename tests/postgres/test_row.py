@@ -316,7 +316,7 @@ def test__row_whole_item_star_respects_source_scope(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (outer_row, inner_row) SELECT (SELECT ROW(p.a, p.b) AS _col_0) AS outer_row, "
+        "INSERT INTO public.dest (outer_row, inner_row) SELECT ROW(p.a, p.b) AS outer_row, "
         "(SELECT ROW(p.x, p.y) AS _col_0 FROM public.other AS p) AS inner_row FROM public.items AS p"
     )
     assert h.paths == [

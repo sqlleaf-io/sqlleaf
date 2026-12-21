@@ -97,7 +97,7 @@ def test__udf_nested_invocation(holder):
 
     insert_query = h.holders[2]
     insert_after = [
-        "INSERT INTO public.target (age) SELECT 'Hello ' || (SELECT 'Hello There' AS _col_0) AS age"
+        "INSERT INTO public.target (age) SELECT 'Hello ' || 'Hello There' AS age"
     ]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
@@ -254,7 +254,7 @@ def test__udf_table_parameter(holder):
     assert query.parameters[0].type.this == exp.DataType.Type.USERDEFINED
     assert query.parameters[0].type.args.get("kind").this == "people"
 
-    insert_after = ["INSERT INTO public.target (age) SELECT (SELECT people.age * 2 AS age) AS age FROM public.people AS people"]
+    insert_after = ["INSERT INTO public.target (age) SELECT people.age * 2 AS age FROM public.people AS people"]
     insert_query_1 = h.holders[3]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after
@@ -302,7 +302,7 @@ def test__udf_row_parameter(holder):
     assert to_sql(actual_after_1) == insert_after
 
     insert_after_from = [
-        "INSERT INTO public.target (age) SELECT (SELECT 6 AS age) AS age FROM public.people AS people"
+        "INSERT INTO public.target (age) SELECT 6 AS age FROM public.people AS people"
     ]
     actual_after_from = [h.holders[4].transformed.statement]
     assert to_sql(actual_after_from) == insert_after_from

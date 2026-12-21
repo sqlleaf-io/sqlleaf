@@ -23,7 +23,7 @@ def test__udf_composite_field_uses_declared_position(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b) SELECT (SELECT 7 AS body_x) AS a, (SELECT CAST('x' AS TEXT) AS body_y) AS b"
+        "INSERT INTO public.dest (a, b) SELECT 7 AS a, CAST('x' AS TEXT) AS b"
     )
     assert h.paths == [
         ["literal[7]", "column[public.dest.a]"],
@@ -44,7 +44,7 @@ def test__udf_composite_star_keeps_set_returning_calls_in_lockstep(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b, c) SELECT (GET_PAIRS()).a AS a, (GET_PAIRS()).b AS b, (SELECT 7 AS \"7\") AS c"
+        "INSERT INTO public.dest (a, b, c) SELECT (GET_PAIRS()).a AS a, (GET_PAIRS()).b AS b, 7 AS c"
     )
     assert h.paths == [
         ["udf[GET_PAIRS]", "column[public.dest.a]"],
