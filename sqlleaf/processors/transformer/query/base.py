@@ -5,6 +5,7 @@ from sqlglot import exp
 from sqlglot.optimizer import RULES, optimize
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception, util
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, ViewQuery
@@ -40,7 +41,6 @@ EXCLUDE_OPTIMIZER_RULES = [
     "eliminate_subqueries",  # Preserve subqueries
     "optimize_joins",  # Preserve join types (e.g. CROSS APPLY is not a CROSS JOIN)
 ]
-LOG_TRANSFORMATIONS = True
 
 
 def annotate_rule(expression: exp.Expr, schema: ObjectMapping) -> exp.Expr:
@@ -157,6 +157,7 @@ class BaseQueryTransformer:
             )
         return statement
 
+    @transformation
     def _unnest_to_query_to_select(self, statement: exp.Expr) -> None:
         """
         Convert Snowflake's TABLE(TO_QUERY(SQL => '...')) into an inline subquery.
@@ -192,6 +193,7 @@ class BaseQueryTransformer:
                 subquery = inner_query.subquery()
                 table_from_rows.replace(subquery)
 
+    @transformation
     def _convert_table_to_select(self, statement: exp.Expr) -> None:
         """
         Convert the statement "TABLE x" to "SELECT * FROM x"
@@ -202,6 +204,7 @@ class BaseQueryTransformer:
                 table = source.pop()
                 statement.set("expression", exp.select("*").from_(table))
 
+    @transformation
     def _convert_match_recognize_to_subquery(self, statement: exp.Expr) -> None:
         """
         Transform a MATCH_RECOGNIZE() into a subquery over the outputs and columns it exposes.
@@ -235,6 +238,7 @@ class BaseQueryTransformer:
             select = exp.select(*selections).from_(match_recognize.this.copy())
             match_recognize.replace(select.subquery(alias=alias.name if alias else None))
 
+    @transformation
     def _convert_identity_type_argument(self, statement: exp.Expr) -> None:
         """
         Convert the data type argument of the T-SQL IDENTITY(type, seed, increment) function from a column into a
@@ -249,6 +253,7 @@ class BaseQueryTransformer:
             if isinstance(type_arg, exp.Column):
                 type_arg.replace(exp.DataType.build(type_arg.name))
 
+    @transformation
     def _convert_no_paren_function_columns(self, statement: exp.Expr) -> None:
         """
         Convert a bare zero-argument function name in a FROM-less SELECT from a column into a var, so that qualify()
@@ -268,6 +273,7 @@ class BaseQueryTransformer:
                 continue
             column.replace(exp.Var(this=column.name))
 
+    @transformation
     def _convert_exclude_columns_to_except(self, statement: exp.Expr) -> None:
         """
         Rewrite the Athena exclude_columns table function into a star with an EXCEPT list, so that it is processed
@@ -303,6 +309,7 @@ class BaseQueryTransformer:
             source = exp.to_table(input_table.expressions[0].sql(dialect=self.query.dialect), dialect=self.query.dialect)
             table.replace(source)
 
+    @transformation
     def _unwrap_union_operands(self, statement: exp.Expr) -> None:
         """
         Flatten parenthesised operands of a UNION, e.g. "(SELECT 1) UNION (SELECT 2)" -> "SELECT 1 UNION SELECT 2"
@@ -320,6 +327,7 @@ class BaseQueryTransformer:
         inner = operand.unnest()
         return any(node.args.get(key) for node in (operand, inner) for key in ("order", "limit"))
 
+    @transformation
     def _add_aliases_to_udfs(self, statement: exp.Expr) -> None:
         """
         Iterate over the query looking for UDFs and add an alias to them with the same name
@@ -353,6 +361,7 @@ class BaseQueryTransformer:
                 # Wrap the expression in an Alias
                 to_alias.replace(exp.alias_(to_alias.copy(), name))
 
+    @transformation
     def _add_aliases_to_pseudocolumns(self, statement: exp.Expr) -> None:
         """
         Given a query:
@@ -371,6 +380,7 @@ class BaseQueryTransformer:
                 from_table_alias = pseudo.parent_select.args["from_"].alias_or_name
                 pseudo.set("table", exp.to_identifier(from_table_alias))
 
+    @transformation
     def _transform_inner_ctes(self, statement: exp.Expr) -> None:
         """
         Transform any inner CTE statements.
@@ -403,6 +413,7 @@ class BaseQueryTransformer:
             # Rename the columns and replace the INSERT with the SELECT
             expander.rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
 
+    @transformation
     def _convert_insert_defaults_to_values(self, statement: exp.Insert) -> None:
         """
         Transform the query:
@@ -498,6 +509,7 @@ class BaseQueryTransformer:
 
         return validate_columns, exclude_rules
 
+    @transformation
     def _apply_optimizations(self, statement: E, exclusion_rules: list[str]) -> E:
         """
         Call sqlglot's optimization functions, which simplify a range of expressions.
@@ -523,6 +535,7 @@ class BaseQueryTransformer:
 
         return statement
 
+    @transformation
     def _add_missing_table_alias_columns(self, statement: exp.Expr) -> None:
         """
         Populate any missing column lists on exp.TableAlias nodes by copying the
@@ -630,6 +643,7 @@ class BaseQueryTransformer:
             return self.resolve_cte_target(from_.this)
         return target
 
+    @transformation
     def _add_column_names_to_insert(self, statement: exp.Expr) -> None:
         """
         Add aliases to SELECTs that are missing them by looking at the corresponding INSERT column.
@@ -727,6 +741,7 @@ class BaseQueryTransformer:
 
         return [c.name for c in table_query.get_column_defs(include_system=include_system)]
 
+    @transformation
     def _convert_update_to_insert(self, statement: exp.Update) -> exp.Insert:
         """
         Taken from extract_select_from_update() at datahub/metadata-ingestion/src/datahub/sql_parsing/sqlglotlineage.py
@@ -855,6 +870,7 @@ class BaseQueryTransformer:
         names = {table.name, table.alias_or_name}
         return any(col.table in names for expr in expressions for col in expr.find_all(exp.Column))
 
+    @transformation
     def _redirect_updatable_view_target(self, statement: exp.Expr) -> None:
         """
         Rewrite an INSERT, UPDATE or DELETE on an automatically updatable view so that it targets the view's base table.

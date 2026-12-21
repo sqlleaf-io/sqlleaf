@@ -2,6 +2,7 @@ import logging
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf.models.query import PrepareQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
@@ -11,6 +12,7 @@ logger = logging.getLogger("sqlleaf")
 class PrepareTransformer(BaseQueryTransformer):
     QUERY = PrepareQuery
 
+    @transformation
     def preprocess(self, statement: exp.Command) -> exp.Expr:
         """
         Override the preprocess() function because we need to select and transform OPEN's cursor expression.

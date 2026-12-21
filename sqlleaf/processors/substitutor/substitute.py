@@ -5,6 +5,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.simplify import simplify
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception, mappings, util
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
@@ -767,6 +768,7 @@ def _replace_composite_udf_access(
     return True
 
 
+@transformation
 def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
     """
     Replace columns that reference variables in the variable stack.

@@ -1,6 +1,7 @@
 import sqlglot
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf.models.query import ReplaceQuery
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.query.insert import InsertTransformer
@@ -10,6 +11,7 @@ class ReplaceTransformer(InsertTransformer):
     """Transformer for REPLACE statements."""
     QUERY = ReplaceQuery
 
+    @transformation
     def transform(self, statement: exp.Insert) -> exp.Insert:
         # Transform REPLACE to INSERT
         expression = statement.args.get("expression")

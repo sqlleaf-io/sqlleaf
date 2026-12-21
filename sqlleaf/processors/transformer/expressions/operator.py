@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from sqlglot import exp, parse_one
+from sqlleaf.util.log import transformation
 
 
+@transformation
 def simplify_operators(statement: exp.Expr, dialect: str, schema: str) -> None:
     """
     Replace `OPERATOR(pg_catalog.<op>)` with the plain `<op>` operator.

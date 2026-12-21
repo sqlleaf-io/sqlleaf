@@ -5,6 +5,7 @@ from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
+from sqlleaf.util.log import transformation
 from sqlleaf import exception, util
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
@@ -17,6 +18,7 @@ from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 logger = logging.getLogger("sqlleaf")
 
 
+@transformation
 def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> None:
     """
     Ensure parentheses surround composite field dereference on expressions used with dot notation.
@@ -38,6 +40,7 @@ def add_parens_for_composite_field_access(statement: exp.Expr, dialect: str) -> 
             dot.set("this", exp.Paren(this=left.copy()))
 
 
+@transformation
 def convert_tuples_to_rows(statement: exp.Expr, dialect: str) -> None:
     """
     Rewrite row-valued tuples into the `ROW(..)` function so later passes only handle one form.
@@ -60,6 +63,7 @@ def convert_tuples_to_rows(statement: exp.Expr, dialect: str) -> None:
         node.replace(exp.Anonymous(this="ROW", expressions=node.expressions))
 
 
+@transformation
 def simplify_row(statement: exp.Expr, query: Query) -> None:
     """
     Simplify occurrences of the ROW() function.
@@ -76,6 +80,7 @@ def simplify_row(statement: exp.Expr, query: Query) -> None:
         _simplify_field_access(statement, query)
 
 
+@transformation
 def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
     """Expand PostgreSQL relation stars inside rows and VALUES before assigning output names.
 
@@ -130,6 +135,7 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                 row.items = items
 
 
+@transformation
 def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
     """Expand known PostgreSQL composite expressions only in whole-item positions.
 
@@ -324,6 +330,7 @@ def _collect_row_functions(statement: exp.Expr, mapping: ObjectMapping) -> list[
     ]
 
 
+@transformation
 def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr) -> None:
     """
     Expand ROWs with casts into lists of columns, as well as expressions of the form '(alias_name).field'.
@@ -366,6 +373,7 @@ def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr) ->
         _expand_to_select_list(alias_node, row.items, fields)
 
 
+@transformation
 def _simplify_field_access(statement: exp.Expr, query: Query) -> None:
     """
     Simplify field access patterns on ROW casts.
@@ -583,6 +591,7 @@ def _find_subquery_table_alias(select_parent: exp.Expr) -> str | None:
     return None
 
 
+@transformation
 def _rewrite_field_references(
     alias_node: exp.Alias, row_exprs: list[exp.Expr], fields: list[str], statement: exp.Expr
 ) -> None:

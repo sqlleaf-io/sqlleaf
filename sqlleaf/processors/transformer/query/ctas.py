@@ -4,6 +4,7 @@ CTASTransformer — handles CREATE TABLE AS SELECT (CTAS) statement transformati
 
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf.models.query import CTASQuery
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
@@ -13,11 +14,13 @@ class CTASTransformer(BaseQueryTransformer):
     """Transformer for CTAS (CREATE TABLE AS) statements."""
     QUERY = CTASQuery
 
+    @transformation
     def preprocess(self, statement: exp.Create) -> exp.Create:
         if exec_prop := statement.find(exp.ExecuteAsProperty):
             statement = self._substitute_execute(statement, exec_prop)
         return super().preprocess(statement)
 
+    @transformation
     def transform(self, statement: exp.Create) -> exp.Create:
         # Note: VALUES->SELECT conversion is already performed by preprocess() (via
         # BaseQueryTransformer.normalize_all_values); statement.expression is already
@@ -26,6 +29,7 @@ class CTASTransformer(BaseQueryTransformer):
             self._convert_substituted_table_to_select(statement)
         return statement
 
+    @transformation
     def _substitute_execute(self, statement: exp.Create, exec_prop: exp.ExecuteAsProperty) -> exp.Create:
         """
         Replace 'EXECUTE <plan>' in 'CREATE TABLE AS' with the statement of the plan.
@@ -49,6 +53,7 @@ class CTASTransformer(BaseQueryTransformer):
         exec_prop.pop()
         return statement
 
+    @transformation
     def _convert_substituted_table_to_select(self, statement: exp.Create) -> None:
         """
         Convert "CREATE TABLE w AS TABLE x" to "CREATE TABLE w AS SELECT * FROM x".

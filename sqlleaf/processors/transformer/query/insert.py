@@ -1,5 +1,6 @@
 from sqlglot import exp
 
+from sqlleaf.util.log import transformation
 from sqlleaf.models.query import InsertQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
@@ -8,6 +9,7 @@ class InsertTransformer(BaseQueryTransformer):
     """Transformer for INSERT statements."""
     QUERY = InsertQuery
 
+    @transformation
     def transform(self, statement: exp.Insert) -> exp.Insert:
         statement = self._add_information_from_merge(statement)
         statement = self._add_information_from_multitable_insert(statement)
@@ -16,6 +18,7 @@ class InsertTransformer(BaseQueryTransformer):
 
         return statement
 
+    @transformation
     def _remove_on_conflict(self, statement: exp.Insert) -> None:
         """
         Remove the 'ON CONFLICT ...' clause from the INSERT statement.
@@ -23,6 +26,7 @@ class InsertTransformer(BaseQueryTransformer):
         if conflict := statement.args.get("conflict"):
             conflict.pop()
 
+    @transformation
     def _add_information_from_merge(self, statement: exp.Insert) -> exp.Insert:
         """
         INSERT branch of _add_information_from_merge.
@@ -76,6 +80,7 @@ class InsertTransformer(BaseQueryTransformer):
         statement.replace(insert_expr)
         return insert_expr
 
+    @transformation
     def _add_information_from_multitable_insert(self, statement: exp.Insert) -> exp.Insert:
         """
         Reconstruct a standalone INSERT .. SELECT from a MultitableInsert branch.

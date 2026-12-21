@@ -3,10 +3,12 @@ from __future__ import annotations
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 
+from sqlleaf.util.log import transformation
 from sqlleaf import mappings, util
 from sqlleaf.processors.qualifier.expander import _align_ctas_columns, is_ctas_query, logger
 
 
+@transformation
 def qualify_sequence_names(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
     """
     Qualify the sequence name passed to a sequence function (e.g. nextval('my_seq')) with its schema, so that it
@@ -35,6 +37,7 @@ def qualify_sequence_names(statement: exp.Expr, object_mapping: mappings.ObjectM
         args[0].replace(exp.Literal.string(f"{schema}.{seq_name}"))
 
 
+@transformation
 def qualify_next_value_for_sequences(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
     """
     Convert the sequence in 'NEXT VALUE FOR seq' from a column into a table, so that qualify() does not
@@ -49,6 +52,7 @@ def qualify_next_value_for_sequences(statement: exp.Expr, object_mapping: mappin
         node.set("this", exp.table_(column.name, db=db, catalog=column.db or None))
 
 
+@transformation
 def rename_duplicate_star_source_columns(statement: exp.Expr) -> None:
     """
     Give the duplicate output names of a derived table that a star reads unique names, as qualify() cannot
@@ -114,6 +118,7 @@ def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None
         table.set("db", None)
 
 
+@transformation
 def apply_qualify(
     statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, validate_columns: bool
 ) -> None:
