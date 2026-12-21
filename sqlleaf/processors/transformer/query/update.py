@@ -50,6 +50,8 @@ class UpdateTransformer(BaseQueryTransformer):
         parent_expr = statement.parent.expression
 
         update_expr = exp.update(table=self.query.get_target_as_table())
+        if parent_with := parent.args.get("with_"):
+            update_expr.set("with_", parent_with.copy())
         parent_table = parent_expr.args.get("from_", None)
         if parent_table:
             update_expr = update_expr.from_(parent_table.this)
