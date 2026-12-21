@@ -374,6 +374,26 @@ def test__star_expression_over_lateral_subquery_selecting_outer_whole_row_alias(
     ]
 
 
+def test__star_expression_over_lateral_values_derived_table_selecting_outer_alias(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO public.target (first_name, last_name) 
+    SELECT s.* FROM public.users u CROSS JOIN LATERAL (SELECT v.* FROM (VALUES (u.first_name, u.last_name)) v(first_name, last_name)) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT s.first_name AS first_name, "
+        "s.last_name AS last_name FROM public.users AS u CROSS JOIN LATERAL (SELECT v.first_name AS first_name, "
+        "v.last_name AS last_name FROM (SELECT u.first_name AS first_name, u.last_name AS last_name) AS v) AS s"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[v.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "column[v.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+    ]
+
+
 def test__star_expression_keeps_composite_column_access_next_to_row_constructor(holder):
     sql = """
     CREATE TYPE pair AS (x INT, y TEXT);

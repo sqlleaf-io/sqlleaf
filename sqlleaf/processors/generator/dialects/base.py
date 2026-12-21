@@ -667,7 +667,11 @@ class BaseGenerator:
             if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
                 source_table = get_lateral_source(scope, expr.table)
 
-            elif scope.scope_type in (ScopeType.SUBQUERY, ScopeType.SET_OPERATION) and isinstance(expr, exp.Column):
+            elif scope.scope_type in (
+                ScopeType.SUBQUERY,
+                ScopeType.SET_OPERATION,
+                ScopeType.DERIVED_TABLE,
+            ) and isinstance(expr, exp.Column):
                 source_table = dict(scope.references).get(expr.table)
 
                 if not source_table:
