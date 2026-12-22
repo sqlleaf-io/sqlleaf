@@ -1201,3 +1201,35 @@ def test__row_case_branches(holder):
         ["column[public.s.c]", "row[]", "column[public.dest.v:p]"],
         ["column[public.s.d]", "row[]", "column[public.dest.v:q]"],
     ]
+
+
+ROW_CAST_DERIVED_SETUP = """
+CREATE TYPE t AS (x INT, y TEXT);
+CREATE TABLE src (a NUMERIC);
+CREATE TABLE dest (x INT, y TEXT);
+"""
+
+
+# TODO: a cast between different types should be 'TRANSFORM' rather than 'DIRECT'
+def test__row_cast_derived_table_field_casts_to_field_type(holder):
+    sql = ROW_CAST_DERIVED_SETUP + """
+    INSERT INTO dest (x) SELECT (s.r).x FROM (SELECT ROW(1.5, 'a')::t AS r) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x) SELECT s.x AS x FROM (SELECT CAST(1.5 AS INT) AS x) AS s"
+    )
+    assert h.paths == [["literal[1.5]", "function[CAST]", "column[s.x]", "column[public.dest.x]"]]
+
+
+def test__row_cast_derived_table_column_casts_to_field_type(holder):
+    sql = ROW_CAST_DERIVED_SETUP + """
+    INSERT INTO dest (x) SELECT (s.r).x FROM (SELECT ROW(a, 'a')::t AS r FROM src) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x) SELECT CAST(src.a AS INT) AS x FROM public.src AS src"
+    )
+    assert h.paths == [["column[public.src.a]", "function[CAST]", "column[public.dest.x]"]]

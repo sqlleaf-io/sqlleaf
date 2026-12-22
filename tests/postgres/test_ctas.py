@@ -329,3 +329,22 @@ def test__ctas_star_from_table_returning_udf_with_renamed_columns(holder):
         ['literal["a"]', "function[CAST]", "column[g.a]", "column[public.new_t.a]"],
         ['literal["b"]', "function[CAST]", "column[g.b]", "column[public.new_t.b]"],
     ]
+
+
+def test__ctas_star_from_cte_row_column(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE TABLE new_t AS WITH c AS (SELECT ROW(u.first_name, u.last_name) AS p FROM users u) SELECT (c.p).* FROM c;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[1].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS WITH c AS (SELECT ROW(u.first_name, u.last_name) AS p FROM public.users AS u) "
+        "SELECT (c.p).f1 AS f1, (c.p).f2 AS f2 FROM c AS c"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "row[]", "column[c.p]", "column[public.new_t.f1]"],
+        ["column[public.users.last_name]", "row[]", "column[c.p]", "column[public.new_t.f2]"],
+    ]
+    assert len(h.nodes) == 6
+    assert len(h.edges) == 5
