@@ -12,7 +12,10 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
 from sqlleaf.processors.qualifier.qualifier import apply_qualify
 from sqlleaf.processors.transformer.expressions import normalize_values, simplify_format
-from sqlleaf.processors.transformer.expressions.row import transform_row_function_to_subquery
+from sqlleaf.processors.transformer.expressions.row import (
+    rewrite_anonymous_row_field_access,
+    transform_row_function_to_subquery,
+)
 from sqlleaf.util.column import get_expression_for_column
 
 logger = logging.getLogger("sqlleaf")
@@ -688,7 +691,52 @@ def _apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query:
         return
     else:
         logger.debug("Applying Scalar call replacement")
+        statement = target_node.root()
         _replace_scalar_call(target_node, _wrap_composite_return(replacement_expr, query))
+        if query.dialect == "postgres" and query.return_type is not None and not query.return_type.args.get("kind"):
+            rewrite_anonymous_row_field_access(statement, query)
+
+
+def _replace_set_returning_access(
+    dot: exp.Dot, item: exp.Expr, select: exp.Select, body: exp.Select, query: UserDefinedFunctionQuery, fields: list
+) -> None:
+    """
+    Inlines the field access on a set-returning call as one derived table per call that produces a `ROW(...)`,
+    joined to the enclosing select, so every field of the same call reads the same row.
+
+    Example:
+        Given `get_pairs()` declared as `RETURNS TABLE(a INT, b TEXT)` with body `SELECT p.a, p.b FROM items p`:
+            Before: SELECT (get_pairs()).a, (get_pairs()).b
+            After:  SELECT (get_pairs.r).f1 AS a, (get_pairs.r).f2 AS b
+                    FROM (SELECT ROW(p.a, p.b) AS r FROM items AS p) AS get_pairs
+    """
+    names = [column.name for column in query.return_columns]
+    single = len(names) == 1
+    if single:
+        row_select = body.copy()
+        row_select.set("expressions", [exp.alias_(row_select.expressions[0].unalias(), "r")])
+    else:
+        row_select = _wrap_composite_return(body, query)
+        row = row_select.expressions[0]
+        row_select.set("expressions", [exp.alias_(row.this if isinstance(row, exp.Cast) else row, "r")])
+    alias = ex.attach_derived_table(select, row_select, query.name.split(".")[-1].lower())
+
+    accesses = [
+        exp.column("r", table=alias)
+        if single
+        else exp.Dot(
+            this=exp.Paren(this=exp.column("r", table=alias)),
+            expression=exp.to_identifier(f"f{names.index(field.name) + 1}"),
+        )
+        for field in fields
+    ]
+    if isinstance(dot.expression, exp.Identifier):
+        host = item.parent
+        value = accesses[0]
+        item.replace(exp.alias_(value, fields[0].name) if isinstance(host, exp.Select) else value)
+    else:
+        aliased = [exp.alias_(access, field.name) for access, field in zip(accesses, fields)]
+        select.set("expressions", select.expressions[:item.index] + aliased + select.expressions[item.index + 1:])
 
 
 def _replace_composite_udf_access(
@@ -724,23 +772,25 @@ def _replace_composite_udf_access(
         return True
     if not fields or not isinstance(body, exp.Select):
         return True
-    # The transformer drops WHERE from ordinary scalar subqueries.
-    if body.find(exp.Where) is not None:
-        return True
 
-    # A TABLE return can produce zero or many rows. A scalar subquery is safe only for a fixed one-row body.
-    returns = query.statement.find(exp.ReturnsProperty)
-    returns_set = returns is not None and (isinstance(returns.this, exp.Schema) or returns.args.get("is_table"))
-    projections = [projection.unalias().unnest() for projection in body.selects]
-    if returns_set and (
-        any(body.args.get(key) is not None for key in ("from_", "group", "having", "offset", "limit"))
-        or any(not isinstance(p.this.unnest() if isinstance(p, exp.Cast) else p, (exp.Literal, exp.Null)) for p in projections)
-    ):
-        return True
-
+    # A TABLE return can produce zero or many rows, so a body that is not a fixed list of literals is inlined as one
+    # derived table producing a ROW per call, from which every field is read.
     if any(projection.is_star for projection in body.selects):
         body = body.copy()
         apply_qualify(body, query.dialect, query.object_mapping, validate_columns=False)
+    returns = query.statement.find(exp.ReturnsProperty)
+    returns_set = returns is not None and (isinstance(returns.this, exp.Schema) or returns.args.get("is_table"))
+    projections = [projection.unalias().unnest() for projection in body.selects]
+    if (returns_set or body.find(exp.Where) is not None) and (
+        any(body.args.get(key) is not None for key in ("from_", "group", "having", "offset", "limit"))
+        or any(not isinstance(p.this.unnest() if isinstance(p, exp.Cast) else p, (exp.Literal, exp.Null)) for p in projections)
+    ):
+        select = dot.find_ancestor(exp.Select)
+        if select is None or len(body.selects) != len(query.return_columns) or any(p.is_star for p in body.selects):
+            return True
+        _replace_set_returning_access(dot, item, select, body, query, fields)
+        return True
+
     if len(body.selects) != len(query.return_columns) or any(p.is_star for p in body.selects):
         return True
 
@@ -755,6 +805,11 @@ def _replace_composite_udf_access(
         else:
             projection, _ = get_expression_for_column(names.index(field.name), select)
             select.set("expressions", [projection])
+        whole_row = select.expressions[0].unalias()
+        if isinstance(whole_row, exp.Column) and not whole_row.table and select.args.get("from_") is None:
+            # A bare column without a FROM is a whole-row argument, e.g. `SELECT $1` -> `(p).a`
+            values.append(exp.Dot(this=exp.Paren(this=whole_row.copy()), expression=field.copy()))
+            continue
         values.append(select.subquery(copy=False))
 
     if isinstance(dot.expression, exp.Identifier):

@@ -771,3 +771,75 @@ def transform_row_to_subquery(
         node.replace(exp.Paren(this=new_node))
 
     return None
+
+
+def rewrite_anonymous_row_field_access(statement: exp.Expr, query: UserDefinedFunctionQuery) -> None:
+    """
+    Rewrites named field access on an inlined anonymous `ROW(...)` to its positional name, because Postgres
+    only exposes the fields of an anonymous record as `f1`, `f2`, ...
+
+    Example:
+        Given `get_pairs()` declared as `RETURNS TABLE(first_name TEXT, last_name TEXT)`:
+            Before: WITH c AS (SELECT ROW('a', 'b') AS p) SELECT (c.p).first_name FROM c
+            After:  WITH c AS (SELECT ROW('a', 'b') AS p) SELECT (c.p).f1 FROM c
+    """
+    names = [column.name for column in query.return_columns]
+    for dot in list(statement.find_all(exp.Dot)):
+        row = _find_row_projection(statement, dot.this)
+        if row is None or len(row.expressions) != len(names):
+            continue
+        if dot.arg_key == "expressions" and isinstance(dot.expression, exp.Star):
+            _expand_row_star(dot, names)
+        elif dot.expression.name in names:
+            field = dot.expression.name
+            dot.set("expression", exp.to_identifier(f"f{names.index(field) + 1}"))
+            if dot.arg_key == "expressions":
+                dot.replace(exp.alias_(dot.copy(), field))
+
+
+def _expand_row_star(dot: exp.Dot, names: list[str]) -> None:
+    """
+    Expands a `(x.p).*` projection over an inlined anonymous `ROW(...)` into one aliased positional field per
+    output column, because the optimizer cannot expand a star over an anonymous record.
+
+    Example:
+        Given `get_pairs()` declared as `RETURNS TABLE(first_name TEXT, last_name TEXT)`:
+            Before: SELECT (s.p).* FROM (SELECT ROW('a', 'b') AS p) s
+            After:  SELECT (s.p).f1 AS first_name, (s.p).f2 AS last_name FROM (SELECT ROW('a', 'b') AS p) s
+    """
+    fields = [
+        exp.alias_(exp.Dot(this=dot.this.copy(), expression=exp.to_identifier(f"f{index}")), name)
+        for index, name in enumerate(names, start=1)
+    ]
+    select = dot.parent
+    select.set("expressions", select.expressions[: dot.index] + fields + select.expressions[dot.index + 1 :])
+
+
+def _find_row_projection(statement: exp.Expr, operand: exp.Expr) -> exp.Expr | None:
+    """
+    Returns the `ROW(...)` behind an operand: an inlined subquery, or a column of a CTE or derived table
+    (unwrapping a scalar subquery).
+
+    Example:
+        Given `WITH c AS (SELECT (SELECT ROW('a', 'b')) AS p) SELECT ...`:
+            `_find_row_projection(statement, c.p)` -> `ROW('a', 'b')`
+        Given `(SELECT ROW('a', 'b') FROM items) .a`:
+            `_find_row_projection(statement, SELECT ROW('a', 'b') FROM items)` -> `ROW('a', 'b')`
+    """
+    while isinstance(operand, (exp.Paren, exp.Subquery)):
+        operand = operand.this
+    if isinstance(operand, exp.Select):
+        value = operand.expressions[0].unalias()
+        return value if ex.is_row_function(value) else None
+    if not isinstance(operand, exp.Column):
+        return None
+    for source in statement.find_all(exp.CTE, exp.Subquery):
+        if source.alias != operand.table or not isinstance(source.this, exp.Select):
+            continue
+        for projection in source.this.expressions:
+            if projection.alias_or_name == operand.name:
+                value = projection.unalias().unnest()
+                if isinstance(value, exp.Select):
+                    value = value.expressions[0]
+                return value if ex.is_row_function(value) else None
+    return None
