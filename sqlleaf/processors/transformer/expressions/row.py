@@ -190,9 +190,17 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
             fields = [exp.to_identifier(name) for name in row.field_names]
         else:
             field_defs = annotator.fields_of(left, resolver)
-            if field_defs is None:
+            if field_defs is not None:
+                fields = [field.this for field in field_defs]
+            elif (
+                isinstance(left, exp.Column)
+                and (projected := _find_row_projection(statement, left))
+                and (row := RowConstructor.from_expression(projected, mapping))
+                and not row.has_star
+            ):
+                fields = [exp.to_identifier(name) for name in row.field_names]
+            else:
                 continue
-            fields = [field.this for field in field_defs]
             if isinstance(left, exp.Column) and not left.table and resolver and (table := resolver.get_table(left)):
                 left = left.copy()
                 left.set("table", table.copy())
@@ -377,9 +385,10 @@ def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr) ->
         if not _is_only_used_for_field_access(alias_node, fields, statement):
             continue
 
-        _rewrite_field_references(alias_node, row.items, fields, statement)
+        items = row.extract_fields()
+        _rewrite_field_references(alias_node, items, fields, statement)
         _expand_owner_alias_columns(alias_node, fields)
-        _expand_to_select_list(alias_node, row.items, fields)
+        _expand_to_select_list(alias_node, items, fields)
 
 
 @transformation
