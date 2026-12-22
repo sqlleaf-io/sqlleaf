@@ -30,6 +30,18 @@ def test__ctas_with_no_data(holder):
     assert len(h.edges) == 2
 
 
+def test__ctas_union_all_with_no_data_has_no_lineage(holder):
+    sql = """
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE new_t AS SELECT * FROM users UNION ALL SELECT * FROM users WITH NO DATA;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == []
+    assert len(h.nodes) == 0
+    assert len(h.edges) == 0
+
+
 def test__ctas_no_schema_adds_default_schema(holder):
     sql = """
     CREATE TABLE new AS SELECT 1 AS name;
@@ -268,6 +280,87 @@ def test__ctas_star_from_table_returning_udf(holder):
     assert h.paths == [
         ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.new_t.first_name]"],
         ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.new_t.last_name]"],
+    ]
+
+
+def test__ctas_union_all_table_and_returns_table_udf(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE new_t AS SELECT * FROM users UNION ALL SELECT * FROM get_pairs();
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS SELECT users.first_name AS first_name, users.last_name AS last_name "
+        "FROM public.users AS users UNION ALL SELECT get_pairs.first_name AS first_name, get_pairs.last_name AS last_name "
+        "FROM (SELECT CAST('a' AS TEXT) AS first_name, CAST('b' AS TEXT) AS last_name) AS get_pairs"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.new_t.first_name]"],
+        ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.new_t.first_name]"],
+        ["column[public.users.last_name]", "column[public.new_t.last_name]"],
+        ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.new_t.last_name]"],
+    ]
+
+
+def test__ctas_union_all_between_two_literals(holder):
+    sql = """
+    CREATE TABLE new_t AS SELECT 1 AS n UNION ALL SELECT 2;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[0].statement.sql(dialect=DIALECT) == (
+        'CREATE TABLE public.new_t AS SELECT 1 AS n UNION ALL SELECT 2 AS "2"'
+    )
+    assert h.paths == [
+        ["literal[1]", "column[public.new_t.n]"],
+        ["literal[2]", "column[public.new_t.n]"],
+    ]
+
+
+def test__select_into_except_between_two_tables(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    SELECT * INTO new_t FROM users EXCEPT SELECT * FROM users;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[1].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS SELECT users.first_name AS first_name, users.last_name AS last_name "
+        "FROM public.users AS users EXCEPT SELECT users.first_name AS first_name, users.last_name AS last_name "
+        "FROM public.users AS users"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.new_t.first_name]"],
+        ["column[public.users.first_name]", "column[public.new_t.first_name]"],
+        ["column[public.users.last_name]", "column[public.new_t.last_name]"],
+        ["column[public.users.last_name]", "column[public.new_t.last_name]"],
+    ]
+
+
+def test__ctas_intersect_returns_table_udf_and_table(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE new_t AS SELECT * FROM get_pairs() INTERSECT SELECT * FROM users;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS SELECT get_pairs.first_name AS first_name, get_pairs.last_name AS last_name "
+        "FROM (SELECT CAST('a' AS TEXT) AS first_name, CAST('b' AS TEXT) AS last_name) AS get_pairs "
+        "INTERSECT SELECT users.first_name AS first_name, users.last_name AS last_name FROM public.users AS users"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.new_t.first_name]"],
+        ["column[public.users.first_name]", "column[public.new_t.first_name]"],
+        ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.new_t.last_name]"],
+        ["column[public.users.last_name]", "column[public.new_t.last_name]"],
     ]
 
 

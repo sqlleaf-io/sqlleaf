@@ -10,6 +10,7 @@ class AthenaConfig(DialectConfig):
     DEFAULT_CATALOGS = ["awsdatacatalog", "s3tablescatalog"]
     DEFAULT_USER_SCHEMA = "default"
     DEFAULT_SYSTEM_SCHEMA = ""
+    SUPPORTS_SELECT_INTO_TABLE = False
     PSEUDOCOLUMNS = {
         "$bucket": "BIGINT",
         "$file_modified_time": "TIMESTAMP",

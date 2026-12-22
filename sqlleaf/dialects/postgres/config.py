@@ -33,6 +33,7 @@ class PostgresConfig(DialectConfig):
         "jsonb_populate_recordset",
     ]
     SUPPORTS_COMPOSITE_TYPES = True
+    SUPPORTS_SELECT_INTO_TABLE = True
     SYSTEM_FUNCTIONS = {
         "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
         "json_array_elements": ["value"],

@@ -4,6 +4,7 @@ import sqlglot
 from sqlglot import TokenType, exp
 
 from sqlleaf import exception
+from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.util import expression as ex
 
 logger = logging.getLogger("sqlleaf")
@@ -25,17 +26,18 @@ def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, s
                 kind = "table"
         else:
             kind = (statement.kind or "").lower()
-    elif statement.key == "select" and "into" in statement.args:
+    elif _is_select_into_statement(statement, dialect):
         # 'SELECT ... INTO ...'
         if dialect == "mysql":
-            kind = "select_into" if is_select_into(statement) else "select"
-        elif dialect in ["postgres", "redshift", "tsql"]:
+            kind = "select_into" if is_select_into_variable(statement) else "select"
+        elif get_dialect_config(dialect).SUPPORTS_SELECT_INTO_TABLE:
             # Convert the statement into a CTAS for simplicity TODO: find a way to do in transformer?
             if dialect == "tsql":
                 statement = ex.restore_temporary_prefix(statement.copy())
             select = statement.copy()
-            into = select.args["into"]
-            select.set("into", None)
+            into_select = _get_leftmost_select(select)
+            into = into_select.args["into"]
+            into_select.set("into", None)
             properties = exp.Properties(expressions=[exp.TemporaryProperty()]) if into.args.get("temporary") else None
             statement = exp.Create(this=into.this.copy(), kind="TABLE", expression=select, properties=properties)
             kind = "ctas"
@@ -82,10 +84,30 @@ def is_ctas_expression(expression: exp.Expr | None) -> bool:
     """
     if isinstance(expression, exp.Subquery):
         expression = expression.unnest()
-    return isinstance(expression, (exp.Select, exp.Values))
+    return isinstance(expression, (exp.Select, exp.SetOperation, exp.Values))
 
 
-def is_select_into(expr: exp.Select) -> bool:
+def _get_leftmost_select(statement: exp.Expr) -> exp.Expr:
+    """
+    Return the first SELECT of a set operation, or the statement itself if it is not a set operation.
+    Example: 'SELECT * INTO t FROM a UNION SELECT * FROM b' -> 'SELECT * INTO t FROM a'
+    """
+    while isinstance(statement, exp.SetOperation):
+        statement = statement.this
+    return statement
+
+
+def _is_select_into_statement(statement: exp.Expr, dialect: str) -> bool:
+    """
+    Check if a statement is a 'SELECT ... INTO' that creates a table. The INTO of a set operation is held by its first SELECT,
+    e.g. 'SELECT * INTO t FROM a EXCEPT SELECT * FROM b', and is only converted for dialects that support SELECT INTO tables.
+    """
+    if isinstance(statement, exp.SetOperation):
+        return bool(_get_leftmost_select(statement).args.get("into")) and get_dialect_config(dialect).SUPPORTS_SELECT_INTO_TABLE
+    return statement.key == "select" and "into" in statement.args
+
+
+def is_select_into_variable(expr: exp.Select) -> bool:
     """
     Return whether a 'SELECT .. INTO @var' assigns a variable. A SELECT INTO only handles variable targets, not tables.
     """

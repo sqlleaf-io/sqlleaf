@@ -128,7 +128,7 @@ class Query:
         elif isinstance(expr, (exp.Insert, exp.Update, exp.Delete, exp.Merge)):
             _type = SqlObjectType.DML
 
-        elif isinstance(expr, exp.Union):
+        elif isinstance(expr, exp.SetOperation):
             _type = SqlObjectType.UNION
 
         else:

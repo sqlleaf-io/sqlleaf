@@ -24,6 +24,8 @@ class DialectConfig:
     DEFAULT_SYSTEM_SCHEMA: str = ""
     # The schema that temporary objects are created in, if the dialect has one
     DEFAULT_TEMPORARY_SCHEMA: str = ""
+    # The prefix of temporary table names (e.g. '#' in '#my_table'), if the dialect has one
+    TEMPORARY_TABLE_PREFIX: str = ""
     # The language of procedures that do not declare one explicitly
     DEFAULT_PROCEDURE_LANGUAGE: str = ""
     # The functions that take a sequence name as their first argument (e.g. nextval('my_seq'))
@@ -32,6 +34,8 @@ class DialectConfig:
     POPULATE_RECORD_FUNCTIONS: list[str] = []
     # Whether the dialect has user-defined composite types, whose fields and function outputs are resolved by type
     SUPPORTS_COMPOSITE_TYPES: bool = False
+    # Whether 'SELECT ... INTO' creates a table (converted to a CTAS). Each dialect must set it, as there is no default
+    SUPPORTS_SELECT_INTO_TABLE: bool
     # Maps system function names to their returned column names. Used for star expansion
     SYSTEM_FUNCTIONS: dict[str, list[str]] = {}
     # Metadata fields, keyed by their suffix (e.g. '$files' in 'my_table$files'), mapped to their column names and types
