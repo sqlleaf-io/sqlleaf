@@ -9,6 +9,7 @@ from sqlleaf.dialects.config import DialectConfig
 class MySQLConfig(DialectConfig):
     DIALECT = "mysql"
     DEFAULT_PROCEDURE_LANGUAGE = "SQL"
+    SUPPORTS_SELECT_INTO_TABLE = False
 
 
 # Wrap a function parameter parser so that it also accepts IN, OUT, and INOUT parameter modes

@@ -969,8 +969,8 @@ class BaseGenerator:
 
         sources = query.get_sources()
         # TODO: should this be inside the SourceInfo.expressions instead, rather than be empty?
-        if isinstance(query.source_info.expression, exp.Union):
-            sources = query.source_info.expression.expression.selects
+        if isinstance(query.source_info.expression, exp.SetOperation):
+            sources = query.source_info.expression.this.selects
 
         selected_column_names = [s.alias_or_name for s in sources]
 

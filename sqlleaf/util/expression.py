@@ -5,6 +5,7 @@ from sqlglot.optimizer import Scope
 from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
+from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.util import helpers
 
 
@@ -155,7 +156,8 @@ def find_property(statement: exp.Create, child_object: exp.Expr, dialect: str) -
     """
     Get the table/view's property (e.g. TEMPORARY, EXTERNAL, RECURSIVE)
     """
-    if dialect in ["redshift", "tsql"] and isinstance(child_object, exp.Table) and child_object.name.startswith("#"):
+    temporary_prefix = get_dialect_config(dialect).TEMPORARY_TABLE_PREFIX
+    if temporary_prefix and isinstance(child_object, exp.Table) and child_object.name.startswith(temporary_prefix):
         return "temporary"
 
     properties = (exp.TemporaryProperty, exp.ExternalProperty, exp.MaterializedProperty)
