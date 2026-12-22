@@ -77,6 +77,14 @@ class PostgresConfig(DialectConfig):
     def has_function(self, name: str, arity: int) -> bool:
         return (name, arity) in FUNCTIONS
 
+    def is_registered_function(self, name: str, arity: int) -> bool:
+        """Whether the function registry can resolve a call with this name and arity, without logging if it cannot."""
+        if name in TRANSFORM_ONLY or (name, arity) in FUNCTIONS:
+            return True
+        if name in VARIADIC_FUNCTIONS:
+            return arity >= max(a for n, a in FUNCTIONS if n == name)
+        return False
+
 
 # sqlglot is missing pseudocolumns for Postgres
 postgres.Postgres.PSEUDOCOLUMNS = {c.upper() for c in PostgresConfig.PSEUDOCOLUMNS.keys()}
