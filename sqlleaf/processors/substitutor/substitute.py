@@ -494,15 +494,13 @@ def _get_alias(node: exp.Expr) -> str | None:
 
 
 def _create_subquery_with_alias(
-    replacement_expr: exp.Expr, query: UserDefinedFunctionQuery, alias: str = "t"
+    replacement_expr: exp.Expr, columns: list[exp.Identifier], alias: str = "t"
 ) -> exp.Subquery:
-    """Creates a Subquery with a table alias and the UDF's return columns."""
+    """Creates a Subquery with a table alias and the given column names."""
+    # TODO: prevent conflict with alias 't'
     return exp.Subquery(
         this=replacement_expr,
-        alias=exp.TableAlias(
-            this=exp.Identifier(this=alias, quoted=False),
-            columns=[c.this if isinstance(c, exp.ColumnDef) else exp.to_identifier(c) for c in query.return_columns],
-        ),
+        alias=exp.TableAlias(this=exp.Identifier(this=alias, quoted=False), columns=columns),
     )
 
 
@@ -529,7 +527,12 @@ def _transform_udf_to_subquery_if_table_reference(
 
     if query.return_columns:
         alias = _get_alias(node) or "t"
-        replacement_expr = _create_subquery_with_alias(replacement_expr, query, alias=alias)
+        table_alias = node.parent.args.get("alias")
+        if table_alias and table_alias.columns:
+            columns = [c.copy() for c in table_alias.columns]
+        else:
+            columns = [c.this if isinstance(c, exp.ColumnDef) else exp.to_identifier(c) for c in query.return_columns]
+        replacement_expr = _create_subquery_with_alias(replacement_expr, columns, alias=alias)
 
     node.parent.replace(replacement_expr)
 

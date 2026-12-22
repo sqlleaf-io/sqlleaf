@@ -11,17 +11,37 @@ from sqlleaf.processors.qualifier.functions import qualify_function_columns
 from sqlleaf.util.scope import find_source_scope
 
 
-def resolve_source_columns(alias: str, scope: Scope, object_mapping: ObjectMapping) -> list[str] | None:
+def resolve_source_columns(
+    alias: str, scope: Scope, object_mapping: ObjectMapping, cache: dict | None = None
+) -> list[str] | None:
     """
     Probe a FROM item's ordered columns without changing the original query.
     Return [] for a known empty source and None when names cannot safely be used.
 
     Example:
         SELECT j.* FROM (t JOIN u USING (a)) j yields ["a"] if both tables only have a.
+
+    Pass a `cache` dict to reuse results for the same scope and alias.
     """
     scope = find_source_scope(alias, scope)
     if scope is None:
         return None
+
+    key = (id(scope.expression), alias)
+    if cache is not None and key in cache:
+        return cache[key]
+    columns = _probe_source_columns(alias, scope, object_mapping)
+    if cache is not None:
+        cache[key] = columns
+    return columns
+
+
+def _probe_source_columns(alias: str, scope: Scope, object_mapping: ObjectMapping) -> list[str] | None:
+    """
+    Run the probe query for one FROM item.
+
+    Example: for alias `t` in `SELECT t.a FROM t`, returns ["a"] when `t` has only column a.
+    """
 
     node, relation = scope.selected_sources[alias]
     node = node.parent if isinstance(node.parent, exp.Subquery) else node

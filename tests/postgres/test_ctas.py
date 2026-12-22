@@ -309,3 +309,23 @@ def test__ctas_star_from_derived_table_returning_udf_row(holder):
         ['literal["a"]', "function[CAST]", "row[]", "column[s.p]", "column[public.new_t.first_name]"],
         ['literal["b"]', "function[CAST]", "row[]", "column[s.p]", "column[public.new_t.last_name]"],
     ]
+
+
+def test__ctas_star_from_table_returning_udf_with_renamed_columns(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE new_t AS SELECT g.* FROM get_pairs() AS g(a, b);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS SELECT g.a AS a, g.b AS b "
+        "FROM (SELECT CAST('a' AS TEXT) AS a, CAST('b' AS TEXT) AS b) AS g"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "column[g.a]", "column[public.new_t.a]"],
+        ['literal["b"]', "function[CAST]", "column[g.b]", "column[public.new_t.b]"],
+    ]
