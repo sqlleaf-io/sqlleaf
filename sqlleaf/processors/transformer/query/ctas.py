@@ -9,7 +9,6 @@ from sqlleaf.models.query import CTASQuery
 from sqlleaf.processors.qualifier import expander
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
-from sqlleaf.processors.typing.type_annotator import annotate_statement
 
 
 class CTASTransformer(BaseQueryTransformer):
@@ -35,7 +34,6 @@ class CTASTransformer(BaseQueryTransformer):
     def postprocess(self, statement: exp.Create) -> exp.Create:
         statement = super().postprocess(statement)
         expander.rename_selects_to_target_columns(statement, self.query.dialect, self.query.object_mapping)
-        annotate_statement(statement, self.query.object_mapping)
         return statement
 
     @transformation

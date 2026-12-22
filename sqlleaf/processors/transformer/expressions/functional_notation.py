@@ -4,6 +4,7 @@ from sqlglot import exp
 
 from sqlleaf.util.log import transformation
 from sqlleaf.mappings import ObjectMapping
+from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.processors.typing.type_resolver import get_row_type, is_system_function, lookup_type_fields, lookup_udf
@@ -24,14 +25,15 @@ def rewrite_functional_notation_columns(statement: exp.Expr, mapping: ObjectMapp
         return
 
     annotator = CompositeTypeAnnotator(statement, mapping)
+    cache: dict = {}
     for node in reversed(list(statement.find_all(exp.Anonymous, exp.Column))):
         if isinstance(node, exp.Anonymous):
-            _rewrite_call_as_field_access(node, annotator)
+            _rewrite_call_as_field_access(node, annotator, cache)
         elif node.table and not (node.is_star or node.db or node.catalog):
-            _rewrite_column_as_function_call(node, annotator)
+            _rewrite_column_as_function_call(node, annotator, cache)
 
 
-def _rewrite_call_as_field_access(node: exp.Anonymous, annotator: CompositeTypeAnnotator) -> None:
+def _rewrite_call_as_field_access(node: exp.Anonymous, annotator: CompositeTypeAnnotator, cache: dict) -> None:
     """
     Rewrite a single-argument call into field access when the argument is a composite.
 
@@ -49,7 +51,8 @@ def _rewrite_call_as_field_access(node: exp.Anonymous, annotator: CompositeTypeA
     row_alias = get_row_alias(argument, resolver)
 
     if row_alias is not None:
-        if resolver.get_source_columns(row_alias.name).count(field.name) != 1:
+        columns = resolve_source_columns(row_alias.name, resolver.scope, mapping, cache)
+        if columns is None or columns.count(field.name) != 1:
             return
         argument_type = get_row_type(row_alias.name, resolver)
     else:
@@ -66,7 +69,7 @@ def _rewrite_call_as_field_access(node: exp.Anonymous, annotator: CompositeTypeA
         node.replace(build_row_field_access(exp.Paren(this=argument.copy()), field, None))
 
 
-def _rewrite_column_as_function_call(node: exp.Column, annotator: CompositeTypeAnnotator) -> None:
+def _rewrite_column_as_function_call(node: exp.Column, annotator: CompositeTypeAnnotator, cache: dict) -> None:
     """
     Rewrite a qualified column that is not a source column into a call taking the whole row.
 
@@ -77,12 +80,15 @@ def _rewrite_column_as_function_call(node: exp.Column, annotator: CompositeTypeA
     if resolver is None or node.table not in resolver.scope.selected_sources:
         return
 
-    columns = resolver.get_source_columns(node.table)
-    if not columns or node.name in columns or "*" in columns:
-        return
-
     argument = exp.Column(this=exp.Star(), table=node.args["table"].copy())
     call = exp.Anonymous(this=node.this.copy(), expressions=[argument])
 
-    if is_system_function(node.this, mapping) or lookup_udf(call, get_row_type(node.table, resolver), mapping):
-        node.replace(call)
+    # Cheap function check first: probing the source's columns is expensive
+    if not (is_system_function(node.this, mapping) or lookup_udf(call, get_row_type(node.table, resolver), mapping)):
+        return
+
+    columns = resolve_source_columns(node.table, resolver.scope, mapping, cache)
+    if not columns or node.name in columns or "*" in columns:
+        return
+
+    node.replace(call)

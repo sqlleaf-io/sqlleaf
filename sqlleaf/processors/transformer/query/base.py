@@ -129,7 +129,6 @@ class BaseQueryTransformer:
             self._convert_insert_defaults_to_values(statement)
 
         statement = normalize_values(self.query, statement)
-        annotate_statement(statement, self.query.object_mapping)
         return statement
 
     def postprocess(self, statement: E) -> E:
@@ -139,7 +138,6 @@ class BaseQueryTransformer:
         """
         if self.query.dialect == "postgres":
             rewrite_whole_row_field_access(statement)
-        annotate_statement(statement, self.query.object_mapping)
 
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
@@ -155,7 +153,6 @@ class BaseQueryTransformer:
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
         inline_scalar_subqueries(statement)
-        annotate_statement(statement, self.query.object_mapping)
         # statement = self._add_missing_table_alias_columns(statement)
 
         if statement.find(exp.Values):
