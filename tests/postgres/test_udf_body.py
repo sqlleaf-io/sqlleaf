@@ -2,8 +2,10 @@ import os
 import sys
 import typing as t
 
+import pytest
 from sqlglot import exp
 
+from sqlleaf.exception import InvalidQueryError
 from sqlleaf.models.query import UserDefinedFunctionQuery
 from tests.new_fixtures import holder as holder
 
@@ -121,21 +123,12 @@ def test__udf_referencing_another(holder):
     CREATE TABLE target(age INT);
     INSERT INTO public.target (age) SELECT hello();
     """
-    h = holder(sql=sql, dialect=DIALECT)
-
-    udf_goodbye = h.holders[0].original
-    assert isinstance(udf_goodbye, UserDefinedFunctionQuery)
-    assert udf_goodbye.function_name == "goodbye"
-
-    udf_hello = h.holders[1].original
-    assert isinstance(udf_hello, UserDefinedFunctionQuery)
-    assert udf_hello.function_name == "hello"
-
-    insert_after = ["INSERT INTO public.target (age) SELECT MY_UNKNOWN('Hello') AS age"]
-    actual_after = [h.holders[3].transformed.statement]
-    assert to_sql(actual_after) == insert_after
-
-    assert h.paths == [['literal["Hello"]', "function[MY_UNKNOWN]", "column[public.target.age]"]]
+    with pytest.raises(InvalidQueryError) as e:
+        holder(sql=sql, dialect=DIALECT)
+    assert str(e.value) == (
+        "Function 'my_unknown' with 1 args is not in the function registry or object mapping: "
+        "INSERT INTO public.target (age) SELECT MY_UNKNOWN('Hello') AS age"
+    )
 
 
 def test__udf_overloading(holder):

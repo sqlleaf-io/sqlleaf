@@ -84,22 +84,24 @@ def test__array_constructor_element_paths(holder):
 
 def test__array_subscript_function_result(holder):
     sql = """
-    CREATE TABLE source (a integer);
-    CREATE TABLE target (first integer);
+    CREATE TABLE source (a text);
+    CREATE TABLE target (first text);
 
     INSERT INTO target
-    SELECT (array_function(a))[3] AS first
+    SELECT (string_to_array(a, ','))[3] AS first
     FROM source;
     """
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.paths == [
-        ["column[public.source.a]", "function[ARRAY_FUNCTION]", "column[public.target.first]"],
+        ["column[public.source.a]", "function[STRING_TO_ARRAY]", "column[public.target.first]"],
+        ['literal[","]', "function[STRING_TO_ARRAY]", "column[public.target.first]"],
     ]
     assert h.nodes_full == [
-        "function[name=ARRAY_FUNCTION type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0]]",
-        "column[name=a type=INT properties=[kind=table table=source schema=public]]",
-        "column[name=first type=INT properties=[kind=table table=target schema=public]]",
+        'literal[name="," type=VARCHAR position=[query_depth=0 query_width=0 statement=2 select=0 func_depth=0 func_arg=1]]',
+        "function[name=STRING_TO_ARRAY type=UNKNOWN position=[query_depth=0 query_width=0 statement=2 select=0]]",
+        "column[name=a type=TEXT properties=[kind=table table=source schema=public]]",
+        "column[name=first type=TEXT properties=[kind=table table=target schema=public]]",
     ]
 
 

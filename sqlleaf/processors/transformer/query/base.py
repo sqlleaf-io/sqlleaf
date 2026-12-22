@@ -159,7 +159,49 @@ class BaseQueryTransformer:
             raise exception.InvalidQueryError(
                 f"VALUES() found in expression but should have been transformed: {statement.sql(self.query.dialect)}"
             )
+
+        self._validate_functions_are_recognised(statement)
         return statement
+
+    def _validate_functions_are_recognised(self, statement: exp.Expr) -> None:
+        """
+        Raise if a function is neither in the dialect's function registry nor a user-defined function in the mapping.
+
+
+        Example:
+            SELECT my_unknown_func(a) FROM source -> raises InvalidQueryError
+        """
+        if self.query.dialect != "postgres":
+            # Only Postgres has a function registry for now.
+            return
+
+        # SQL constructs with their own generator handlers, rather than a function node
+        constructs = (
+            exp.Array,
+            exp.Case,
+            exp.Cast,
+            exp.Connector,
+            exp.If,
+            exp.JSONBExtract,
+            exp.JSONExtract,
+            exp.JSONExtractScalar,
+            exp.TryCast,
+        )
+        for func in statement.find_all(exp.Func):
+            if isinstance(func, constructs):
+                continue
+            if isinstance(func, exp.Anonymous):
+                if self.query.object_mapping.lookup_udf_call(func):
+                    continue
+                name = ex.get_udf_name(func)[1].lower()
+            else:
+                name = ex.calculate_function_name(func, self.query.dialect).lower()
+
+            arity = len(list(func.iter_expressions()))
+            if not self.query.object_mapping.dialect_config.is_registered_function(name, arity):
+                raise exception.InvalidQueryError(
+                    f"Function '{name}' with {arity} args is not in the function registry or object mapping: {statement.sql(self.query.dialect)}"
+                )
 
     @transformation
     def _unnest_to_query_to_select(self, statement: exp.Expr) -> None:
