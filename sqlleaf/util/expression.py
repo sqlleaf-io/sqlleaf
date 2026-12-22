@@ -330,3 +330,28 @@ def build_row_field_access(operand: exp.Expr, field: exp.Identifier, row_alias: 
     if row_alias is not None:
         return exp.Column(this=field.copy(), table=row_alias.copy())
     return exp.Dot(this=operand, expression=field.copy())
+
+
+def attach_derived_table(select: exp.Select, derived: exp.Select, name: str) -> str:
+    """
+    Adds `derived` as a source of `select` and returns its alias, reusing an existing source with the same body.
+
+    Example:
+        `attach_derived_table(SELECT 1, SELECT ROW(1) AS r, "get_pairs")` -> "get_pairs"
+        Attaching the same body again returns "get_pairs"; a different body returns "get_pairs_2".
+    """
+    sources = [select.args["from_"].this] if select.args.get("from_") else []
+    sources += [join.this for join in select.args.get("joins") or []]
+    existing = {source.alias: source for source in sources if isinstance(source, exp.Subquery)}
+    alias, count = name, 1
+    while alias in existing:
+        if existing[alias].this == derived:
+            return alias
+        count += 1
+        alias = f"{name}_{count}"
+    subquery = derived.subquery(alias, copy=False)
+    if select.args.get("from_"):
+        select.join(subquery, join_type="cross", copy=False)
+    else:
+        select.from_(subquery, copy=False)
+    return alias

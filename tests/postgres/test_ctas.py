@@ -283,12 +283,29 @@ def test__ctas_returns_table_udf_row_in_cte_field_access(holder):
 
     assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
         "CREATE TABLE public.new_t AS WITH c AS (SELECT ROW(CAST('a' AS TEXT), CAST('b' AS TEXT)) AS p) "
-        "SELECT (c.p).first_name AS first_name, (c.p).last_name AS last_name FROM c AS c"
+        "SELECT (c.p).f1 AS first_name, (c.p).f2 AS last_name FROM c AS c"
     )
-    # TODO: should 'a' be going thru last_name? Seems like a path finding bug
     assert h.paths == [
         ['literal["a"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.first_name]"],
-        ['literal["a"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.last_name]"],
-        ['literal["b"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.first_name]"],
         ['literal["b"]', "function[CAST]", "row[]", "column[c.p]", "column[public.new_t.last_name]"],
+    ]
+
+
+def test__ctas_star_from_derived_table_returning_udf_row(holder):
+    sql = """
+    CREATE TABLE users (first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$
+        SELECT 'a'::text, 'b'::text
+    $$ LANGUAGE SQL;
+    CREATE TABLE new_t AS SELECT (s.p).* FROM (SELECT get_pairs() AS p) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.queries_transformed[2].statement.sql(dialect=DIALECT) == (
+        "CREATE TABLE public.new_t AS SELECT (s.p).f1 AS first_name, (s.p).f2 AS last_name "
+        "FROM (SELECT ROW(CAST('a' AS TEXT), CAST('b' AS TEXT)) AS p) AS s"
+    )
+    assert h.paths == [
+        ['literal["a"]', "function[CAST]", "row[]", "column[s.p]", "column[public.new_t.first_name]"],
+        ['literal["b"]', "function[CAST]", "row[]", "column[s.p]", "column[public.new_t.last_name]"],
     ]

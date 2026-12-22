@@ -78,9 +78,12 @@ def test__fn_dot_call_uses_explicit_whole_row(holder, relation):
 
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO public.target (value) SELECT TWICE(p.*) AS value FROM public.source AS p"
+        == "INSERT INTO public.target (value) SELECT p.value * 2 AS value FROM public.source AS p"
     )
-    assert h.paths == [["column[public.source.*]", "udf[TWICE]", "column[public.target.value]"]]
+    assert h.paths == [
+        ["column[public.source.value]", "function[MUL]", "column[public.target.value]"],
+        ["literal[2]", "function[MUL]", "column[public.target.value]"],
+    ]
 
 
 def test__fn_matching_udf_takes_precedence_in_call_syntax(holder):
@@ -167,9 +170,9 @@ def test__fn_parenthesizes_call_below_expression_star(holder):
 
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO public.target (value) SELECT (MK(p)).a AS value FROM public.source AS p"
+        == "INSERT INTO public.target (value) SELECT p.a AS value FROM public.source AS p"
     )
-    assert h.paths == [["column[public.source.*]", "udf[MK]", "column[public.target.value]"]]
+    assert h.paths == [["column[public.source.a]", "column[public.target.value]"]]
 
 
 def test__fn_in_update_set(holder):
