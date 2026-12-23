@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import logging
 import typing as t
-from collections import defaultdict
 from functools import cached_property
 
 from networkx import MultiDiGraph, descendants_at_distance
 
 from sqlleaf import exception
-from sqlleaf.util import helpers
-from sqlleaf.models.node import EdgeCategory, EdgeAttributes, NodeAttributes
+from sqlleaf.models.node import EdgeAttributes, EdgeCategory, NodeAttributes
 from sqlleaf.models.node.edges import EdgeType, FieldOp, FieldOpKind, resolve_subtype
+from sqlleaf.util import helpers
 
 logger = logging.getLogger("sqlleaf")
 
@@ -326,29 +325,11 @@ def _get_cycles(graph: MultiDiGraph) -> t.Generator:
                 logger.error(f"A cycle must contain 1 column node: {cycle}")
                 errors = 1
             elif len(helpers.unique(columns)) > 1:
-                logger.error(f"A cycle cannot contain more than 1 column (found {len(helpers.unique(columns))}): {cycle}")
+                cyc = len(helpers.unique(columns))
+                logger.error(f"A cycle cannot contain more than 1 column (found {cyc}): {cycle}")
                 errors = 1
 
         yield cycle, errors
-
-
-class NodeIndex:
-    """
-    An index that maps Node classes to every occurrence of that Node in the graph.
-    Useful for searching over the graph using instances of Nodes, for example
-    to filter the graph for only Column nodes.
-
-    The index is updated as each Node is added to the graph.
-    """
-
-    def __init__(self) -> None:
-        self._index: dict[type, list[NodeAttributes]] = defaultdict(list)
-
-    def add(self, node: NodeAttributes) -> None:
-        self._index[type(node)].append(node)
-
-    def get(self, node_class: type) -> list[NodeAttributes]:
-        return self._index.get(node_class, [])
 
 
 def get_root_nodes(graph: MultiDiGraph) -> list[str]:

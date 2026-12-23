@@ -4,7 +4,7 @@ import sys
 from sqlglot import exp
 
 from sqlleaf.models.node import FunctionNode, NodeAttributes
-from sqlleaf.lineage import Hook
+from sqlleaf.core import Hook
 from tests.new_fixtures import holder as holder
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))

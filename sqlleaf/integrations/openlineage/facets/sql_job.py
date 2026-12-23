@@ -4,7 +4,7 @@ import typing as t
 from dataclasses import dataclass
 
 from sqlleaf.integrations.openlineage.facets.constants import PRODUCER, SQL_JOB_SCHEMA_URL
-from sqlleaf.lineage import Lineage
+from sqlleaf.core import Lineage
 
 
 @dataclass(frozen=True)

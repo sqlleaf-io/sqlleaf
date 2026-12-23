@@ -7,7 +7,7 @@ from dataclasses import field as dataclass_field
 from sqlglot import exp
 
 from sqlleaf.integrations.openlineage.facets.constants import PRODUCER, SCHEMA_DATASET_SCHEMA_URL
-from sqlleaf.lineage import Lineage
+from sqlleaf.core import Lineage
 from sqlleaf.models.query import CTASQuery, TableQuery
 
 

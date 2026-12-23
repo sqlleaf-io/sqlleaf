@@ -441,7 +441,7 @@ class BaseQueryTransformer:
                 inner_expr = self._convert_update_to_insert(cte_expr.this)
                 cte_expr.this.replace(inner_expr)
 
-            elif cte_expr.this.is_star:
+            elif isinstance(cte_expr.this, exp.Select) and cte_expr.this.is_star:
                 # VALUES() has already been transformed into SELECT * FROM (VALUES())
                 from_ = cte_expr.this.args["from_"].this
 

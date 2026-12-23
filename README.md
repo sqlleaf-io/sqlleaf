@@ -20,18 +20,19 @@ Add some Python code:
 sql = open("example.sql").read()
 
 import sqlleaf
-lineage = sqlleaf.Lineage()
-lineage.generate(sql=sql, dialect="postgres")
-lineage.print_paths()
+lineage = sqlleaf.lineage(sql, dialect="postgres")
+
+# Print the paths
+lineage.paths
 ```
-View the lineage printed to the console:
+And see the lineage for every statement:
 ```
 column[logins.name] -> function[LOWER] -> column[users.name]
 function[CURRENT_TIMESTAMP] -> column[users.birthday]
 ```
 
 ## Installation
-Available on PyPI:
+Try it out! Available on PyPI:
 ```
 pip3 install sqlleaf
 ```
@@ -47,21 +48,35 @@ sqlleaf allows you to build a wide range of new applications on top of SQL datab
 
 ## Features
 ### Types of queries
-sqlleaf traces lineage across a wide range of DML queries, such as `INSERT`, `UPDATE`, `MERGE`, `CREATE TABLE AS`, `COPY`, `UNLOAD`, CTEs, and many more.
+sqlleaf traces lineage across a wide range of DML queries, such as `INSERT`, `UPDATE`, `MERGE`, `CREATE TABLE AS`, `COPY`, `UNLOAD`, and many, many more.
 
 It parses over 30 dialects, extending functionality from the underlying SQL transpiler `sqlglot`.
 
-Here are some basic queries as examples:
+Throw your gnarliest queries at it and see it work!
+
+Below are some examples of various queries.
+
+### User-defined functions
+Given a user-defined function or a procedure, sqlleaf will extract the statement's inner queries so that they can be referenced by the calling query:
 ```sql
--- Basic CTAS
-CREATE TABLE dst AS SELECT * FROM src;
+-- Create the function
+CREATE FUNCTION hello() RETURNS TEXT AS $$
+    SELECT 'Hello';
+$$ LANGUAGE SQL;
 
--- Basic UPDATE
-UPDATE dst t SET first_name = 'john', age = s.age FROM src s;
-
--- An INSERT with a CTE (Common Table Expression)
-WITH my_cte AS (SELECT 1 AS num) INSERT INTO dst (age) SELECT c.num FROM my_cte c;
+-- Insert its value into a new table
+CREATE TABLE dst (my_name VARCHAR);
+INSERT INTO dst (my_name) SELECT hello();
 ```
+This will perform inline transformations to produce a new query:
+```sql
+INSERT INTO public.dst (my_name) SELECT 'Hello' AS my_name;
+```
+with lineage:
+`literal["Hello"] -> column[public.dst.my_name]`
+
+If there are multiple functions that are overloaded (same name but different types), sqlleaf will resolve the correct one based on type arguments.
+
 
 ### Support for dynamic SQL inside PL/pgSQL
 You can trace lineage across variables and complex, dynamically constructed statements. This works by analyzing the procedure's inner statements, substituting any arguments and variables, and transforming the statements into the desired queries.
@@ -90,27 +105,6 @@ and then generates its lineage:
 ```
 column[public.users.id] -> function[MAX] -> column[target.my_value]
 ```
-
-### User-defined functions
-Given a user-defined function or a procedure, sqlleaf will extract the statement's inner queries so that they can be referenced by the calling query:
-```sql
--- Create the function
-CREATE FUNCTION hello() RETURNS TEXT AS $$
-    SELECT 'Hello';
-$$ LANGUAGE SQL;
-
--- Insert its value into a new table
-CREATE TABLE dst (my_name VARCHAR);
-INSERT INTO dst (my_name) SELECT hello();
-```
-This will perform inline transformations to produce a new query:
-```sql
-INSERT INTO public.dst (my_name) SELECT (SELECT 'Hello' AS hello) AS my_name;
-```
-with lineage:
-`literal["Hello"] -> column[public.dst.my_name]`
-
-If there are multiple functions that are overloaded (same name but different types), sqlleaf will resolve the correct one based on type arguments.
 
 ### Stored procedures
 Calling procedures is supported, as well as nested procedures whose arguments are propagated:
@@ -156,6 +150,37 @@ produces lineage: \
 `literal["john"] -> column[dst.name]` \
 `column[src.john_total] -> column[dst.amount]`
 
+### Row constructors and star expansion
+Star expansions such as `f.*` are expanded into their individual columns, and `ROW(...)` constructors are tracked in their own nodes. 
+For example, given a query that builds a row from each element of an unnested array:
+```sql
+CREATE TABLE dest (result TEXT);
+INSERT INTO dest SELECT ROW(f.*) FROM UNNEST(ARRAY[5, 6]) WITH ORDINALITY AS f;
+```
+In Postgres, this normally produces the table:
+```
+ result
+--------
+ (5,1)
+ (6,2)
+(2 rows)
+```
+sqlleaf will perform transformations to expand it to a query with complete information:
+```sql
+INSERT INTO public.dest (result) SELECT ROW(f.f, f.ordinality) AS result FROM UNNEST(ARRAY[5, 6]) WITH ORDINALITY AS f(f, ordinality);
+```
+with the following lineage (notice how `5` and `6` stay on their own paths, even though they share the same `ROW`):
+```
+literal[5] -> array[] -> function[UNNEST] -> column[f.f] -> row[] -> column[public.dest.result]
+literal[6] -> array[] -> function[UNNEST] -> column[f.f] -> row[] -> column[public.dest.result]
+series[] -> column[f.ordinality] -> row[] -> column[public.dest.result]
+```
+
+This example demonstrates a few more node types:
+- **Arrays** are represented as `array[]`, as they are often considered as a function/transformation
+- **Row constructors** are represented as `row[]`. Similar to arrays, they transform inputs into a single item
+- The **`WITH ORDINALITY`** clause is represented using a `series[]` node, as it is an anonymous incrementing integer. It is unique per occurrence. 
+
 ## Integrations
 ### OpenLineage
 sqlleaf integrates with OpenLineage. It currently produces the facets `LineageJobFacet`, `LineageDatasetFacet`, `SQLJobFacet` and `SchemaDatasetFacet`.
@@ -163,8 +188,7 @@ sqlleaf integrates with OpenLineage. It currently produces the facets `LineageJo
 It can be generated as follows:
 ```python
 import sqlleaf
-lineage = sqlleaf.Lineage()
-lineage.generate(sql="...", dialect="postgres")
+lineage = sqlleaf.lineage(sql="...", dialect="postgres")
 
 from sqlleaf.integrations import openlineage
 print(openlineage.lineage_job_facet(lineage, namespace="postgres"))
@@ -172,26 +196,45 @@ print(openlineage.lineage_dataset_facets(lineage, namespace="postgres"))
 ```
 
 ## Usage notes
-sqlleaf favours accuracy over assumptions or guesswork. Its default mode is to be strict: it requires all tables, views and other objects that a query references to be known, otherwise it cannot know which objects are being read from or written to.
 
-For example, you may receive the error `MappingError: Could not find table 'a'. Did you forget to define a 'CREATE TABLE' statement?`. The solution is to provide `CREATE TABLE` statements before your queries:
+Lineage can be built up incrementally by calling `add()` on a single `Lineage` object. This ensures state is tracked across calls:
+```python
+import sqlleaf
+lin = sqlleaf.Lineage()
+
+lin.add(sql="CREATE TABLE src (a INT, b INT); CREATE TABLE dst (total INT);", dialect="postgres")
+# <Lineage: 2 queries, 0 nodes, 0 edges>
+
+lin.add(sql="INSERT INTO dst SELECT a AS total FROM src;")
+# <Lineage: 3 queries, 2 nodes, 1 edge>
+```
+
+### Rules to keep in mind
+
+sqlleaf favours accuracy over assumptions or guesswork. In saying this, there are some rules to keep in mind.
+
+1. **All tables, views and other objects that a query references must defined first.** Otherwise, sqlleaf cannot know which objects are being read from or written to and would have to resort to guessing.
+
+For example, you may receive the error:
+```
+MappingError: Could not find table 'a'. Did you forget to define a 'CREATE TABLE' statement?
+```
+The solution is to provide the `CREATE TABLE` statements before your queries:
 ```sql
-CREATE TABLE target (name VARCHAR); --   <-- this must be provided
+CREATE TABLE target (name VARCHAR); --  <-- this statement must be provided first
 INSERT INTO target SELECT 1;
 ```
 
-Note that you can control the error-handling behaviour by passing a flag:
-```python
-lineage = sqlleaf.Lineage()
-lineage.generate(..., on_error="warn")
-```
+2. **Objects must be referenced or used in order to be included as lineage.**
 
-Objects must be _used_ in order to be included in lineage. For example, the inner statements of a `CREATE PROCEDURE` query are not included until the procedure is invoked via `CALL` statement.
+For example, the inner statements of a `CREATE PROCEDURE` query are _not_ included until the procedure is invoked via `CALL` statement. This is because such queries are often parameterized and therefore require substitution for us to know what the inner statements actually are.
 
 ## Customization
-You can bring your own logic for processing SQL expressions and their nodes. 
+sqlleaf is extensible! If you don't like how the lineage graph is constructed, you can change that.
 
-For example, let's say you only want to include certain functions inside the lineage graph, such as `SUM()`. You would do this by defining a *user-defined hook* and that excludes everything except `SUM()`:
+To bring your own logic for processing SQL expressions and their nodes, use the Hook class.
+
+Let's say you only want to include certain functions inside the graph, such as `SUM()`. Add a *user-defined hook* and that excludes everything except `SUM()`:
 ```python
 import sqlleaf
 lineage = sqlleaf.Lineage()
@@ -203,7 +246,7 @@ from sqlleaf.models.node import FunctionNode
 hook = Hook(name="only_sum", kind=FunctionNode, func=lambda n: n if n.name == "SUM" else None)
 lineage.register_hooks(hooks=[hook])
 ```
-When you run `lineage.generate()`, the only functions that are included as nodes are those named `SUM`.
+Then, when you run `lineage.add()`, only functions named `SUM` are included as nodes whenever a function is found.
 
 ## Examples
 Below are examples of SQL queries and their corresponding lineages.
@@ -220,7 +263,7 @@ INSERT INTO dst SELECT jsonblob ->> 'fruits' -> 'apple' AS name FROM src;
 ```
 `column[src.jsonblob] → jsonpath[.fruits.apple] → column[dst.name]`
 
-#### 3. Using variables via SET
+#### 3. Using variables via SET (Snowflake)
 ```snowflake
 SET b = 'src';
 CREATE TABLE dst AS SELECT col1 FROM IDENTIFIER($b);

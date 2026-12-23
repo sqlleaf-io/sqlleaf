@@ -16,7 +16,6 @@ from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.dialects.loader import get_system_objects
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
-from sqlleaf.path import NodeIndex
 from sqlleaf.typing import TableFormat
 
 ColumnMapping = dict | str | list
@@ -191,7 +190,6 @@ class ObjectMapping(MappingSchema):
         self.system_objects: dict[tuple[str, str], str] = {}
         self.variables = Variables()
         # Nodes that have been added to the graph, indexed by class
-        self.node_index = NodeIndex()
         self._load_system_objects()
 
     def get_current_schema(self, statement: exp.Expr) -> str:
