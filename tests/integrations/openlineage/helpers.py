@@ -11,7 +11,7 @@ CREATE TABLE fruit.processed (name TEXT, total INT);
 
 def _lineage(sql: str) -> sqlleaf.Lineage:
     lineage = sqlleaf.Lineage()
-    lineage.generate(sql=TABLES + sql, dialect=DIALECT, on_error="error")
+    lineage.add(sql=TABLES + sql, dialect=DIALECT, on_error="error")
     return lineage
 
 

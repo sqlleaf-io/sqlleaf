@@ -29,7 +29,7 @@ class LineageHolderDummy:
         self.lineage = sqlleaf.Lineage()
 
     def generate(self, sql: str, dialect: str, on_error: str) -> None:
-        self.lineage.generate(sql=sql, dialect=dialect, on_error=on_error)
+        self.lineage.add(sql=sql, dialect=dialect, on_error=on_error)
 
         self._all_nodes = self.lineage.get_nodes()
         self._all_edges = self.lineage.get_edges()

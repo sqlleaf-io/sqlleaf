@@ -853,11 +853,8 @@ def _is_unnamed_kind(kind: str) -> bool:
 
 def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:
     """
-    Parse a script with sqlglot.
+    Parse a set of SQL statements using sqlglot.
     """
-    if dialect == "":
-        raise exception.SqlLeafException("An empty dialect cannot be provided.")
-
     return sqlglot.parse(text, dialect=dialect)
 
 

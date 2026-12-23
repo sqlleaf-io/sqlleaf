@@ -6,7 +6,7 @@ from dataclasses import field as dataclass_field
 from enum import StrEnum
 
 from sqlleaf.integrations.openlineage.facets.constants import LINEAGE_SCHEMA_URL, PRODUCER
-from sqlleaf.lineage import Lineage
+from sqlleaf.core import Lineage
 from sqlleaf.models.node import ColumnNode, EdgeAttributes, NodeAttributes
 from sqlleaf.models.node.edges import EdgeState, EdgeSubtype
 from sqlleaf.path import LineagePath

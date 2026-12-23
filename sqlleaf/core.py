@@ -8,8 +8,10 @@ from sqlleaf import exception, mappings, path
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import EdgeAttributes, GraphAttributes, NodeAttributes
 from sqlleaf.models.query.base_query import Query
+from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.processors.collector import collector
 from sqlleaf.processors.generator import generator
+from sqlleaf.util import helpers
 
 logging.getLogger("sqlglot").setLevel(logging.WARNING)
 logger = logging.getLogger("sqlleaf")
@@ -25,20 +27,50 @@ class Lineage:
         self.subgraphs: list[MultiDiGraph] = []  # The subgraphs that make up the main graph
         self.collected_queries = collector.CollectQueryResult()
         self.user_defined_hooks: list[Hook] = []
+        self.dialect: str = ""
         self.object_mapping: mappings.ObjectMapping | None = None
 
-    def generate(self, sql: str, dialect: str, on_error: str = "error") -> None:
+    def __repr__(self) -> str:
         """
-        Generate lineage for one or more SQL statements.
+        A summary of the lineage. Example: `<Lineage: 3 queries, 1 node, 2 edges>`.
+        """
+        num_queries = len(self.graph.graph["attrs"].queries)
+        num_nodes = len(self.graph.nodes)
+        num_edges = len(self.graph.edges)
+        return (
+            f"<Lineage: {helpers.pluralize(num_queries, 'query', 'queries')}, "
+            f"{helpers.pluralize(num_nodes, 'node')}, {helpers.pluralize(num_edges, 'edge')}>"
+        )
+
+    def add(self, sql: str, dialect: str = "", on_error: str = "error", atomic: bool = True) -> Lineage:
+        """
+        Add the lineage of one or more SQL statements to the state.
+
+        You can control how failed statements affect the lineage graph:
+        If `atomic` is True, the lineage is only merged if *all* statements succeed.
+        If `atomic` is False, each statement is merged as soon as it succeeds.
+
+        Example:
+            lineage = Lineage()
+            lineage.add(sql="INSERT INTO b SELECT a FROM c", dialect="postgres")
+
+            # The dialect can be reused from previous calls
+            lineage.add(sql="INSERT INTO temp SELECT UPPER('a'")
         """
         exception.set_error_action(action=on_error)
 
-        self.init_object_mapping(dialect)
+        if not self.dialect and dialect == "":
+            raise exception.SqlLeafException("An empty dialect cannot be provided. Specify one via the 'dialect' parameter.")
+
+        if not self.object_mapping:
+            self.dialect = dialect
+            self.object_mapping = mappings.ObjectMapping(dialect=dialect)
 
         self.collected_queries = collector.collect_queries(
-            text=sql, dialect=dialect, object_mapping=self.object_mapping
+            text=sql, dialect=self.dialect, object_mapping=self.object_mapping
         )
 
+        pending: list[tuple[QueryHolder, MultiDiGraph]] = []
         for parent_holder in self.collected_queries.queries:
             # A parent holder wraps a top-level query, possibly containing downstream holders
             graph = new_graph()
@@ -51,8 +83,17 @@ class Lineage:
 
             # Associate the query with the graph even if it has no lineage
             graph.graph["attrs"].add_query_to_graph(parent_holder)
+            if atomic:
+                pending.append((parent_holder, graph))
+            else:
+                self.merge_graph(graph)
+                self.graph.graph["attrs"].add_query_to_graph(parent_holder)
+
+        for parent_holder, graph in pending:
             self.merge_graph(graph)
             self.graph.graph["attrs"].add_query_to_graph(parent_holder)
+
+        return self
 
     def merge_graph(self, subgraph: MultiDiGraph) -> None:
         """
@@ -75,14 +116,15 @@ class Lineage:
                         edge_data["attrs"].child = old_node_attrs
             else:
                 self.graph.add_node(n, **data)
-                self.object_mapping.node_index.add(data["attrs"])
 
         self.graph.add_edges_from(subgraph.edges(data=True))
 
     def get_edges(self) -> list[EdgeAttributes]:
         # TODO: use find_all_paths instead? so we can use a generator
         edges: list[EdgeAttributes] = [data["attrs"] for par, chi, data in self.graph.edges(data=True)]
-        edges = sorted(edges, key=lambda e: (e.arg_index is None, e.arg_index or 0, e.parent.full_name, e.child.full_name))
+        edges = sorted(
+            edges, key=lambda e: (e.arg_index is None, e.arg_index or 0, e.parent.full_name, e.child.full_name)
+        )
         for edge in edges:
             logger.debug(f"Found edge: {edge.parent.friendly_name} -> {edge.child.friendly_name}")
         return edges
@@ -106,6 +148,11 @@ class Lineage:
         Get the transformed queries from the graph.
         """
         return [q.transformed for q in self.graph.graph["attrs"].queries]
+
+    @property
+    def paths(self) -> None:
+        self.print_paths()
+        return None
 
     def get_paths(self) -> t.Generator[path.LineagePath]:
         """
@@ -196,13 +243,13 @@ class Lineage:
         """
         for _path in self.get_paths():
             nodes = _path.node_hops()
-            path = ""
+            line = ""
 
             for i, node in enumerate(nodes):
-                path += node.friendly_name
+                line += node.friendly_name
                 if i < len(nodes) - 1:
-                    path += " -> "
-            print(path)
+                    line += " -> "
+            print(line)
 
     def register_hooks(self, hooks: list[Hook]) -> None:
         """
@@ -238,10 +285,6 @@ class Lineage:
         The inverse of `register_hooks()`: remove a hook (by name) from the list of user-defined hooks.
         """
         self.user_defined_hooks = [udh for udh in self.user_defined_hooks if udh not in hooks]
-
-    def init_object_mapping(self, dialect: str) -> None:
-        if not self.object_mapping:
-            self.object_mapping = mappings.ObjectMapping(dialect=dialect)
 
 
 def new_graph() -> MultiDiGraph:

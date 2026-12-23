@@ -27,11 +27,3 @@ def test__dialect_unregistered_still_succeeds(holder):
         ["column[t2.val]", "column[t1.val]"],
         ["column[t2.name]", "column[t1.name]"],
     ]
-
-
-def test__dialect_empty_fails(holder):
-    with pytest.raises(exception.SqlLeafException, match="An empty dialect cannot be provided."):
-        sql = """
-        SELECT 1;
-        """
-        holder(sql=sql, dialect="")

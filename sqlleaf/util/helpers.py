@@ -34,6 +34,18 @@ def chunks[T](lst: list[T], n: int) -> list[list[T]]:
     return [lst[i : i + n] for i in range(0, len(lst), n)]
 
 
+def pluralize(count: int, singular: str, plural: str = "") -> str:
+    """
+    Return the count followed by the noun in the form that matches it.
+
+    Examples:
+        pluralize(1, "node") -> "1 node"
+        pluralize(2, "query", "queries") -> "2 queries"
+    """
+    noun = singular if count == 1 else (plural or f"{singular}s")
+    return f"{count} {noun}"
+
+
 def short_sha256_hash(text: str) -> str:
     return hashlib.sha3_256(text.encode()).hexdigest()[:16]
 

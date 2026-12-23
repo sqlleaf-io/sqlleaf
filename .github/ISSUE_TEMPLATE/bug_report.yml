@@ -25,11 +25,13 @@ body:
       placeholder: |
         import sqlleaf
 
-        sql = """
-        -- your minimal SQL here
+        text = """
+        -- Add your SQL here
+        CREATE TABLE dest (name VARCHAR);
+        INSERT INTO dest SELECT 'my_bug_report';
         """
-        lineage = sqlleaf.Lineage()
-        lineage.generate(sql=sql, dialect="postgres")
+        lineage = sqlleaf.lineage(sql=text, dialect="postgres")
+        lineage.add(sql=sql, dialect="postgres")
     validations:
       required: true
   - type: textarea
