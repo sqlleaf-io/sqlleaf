@@ -18,7 +18,6 @@ from sqlleaf.models.node import (
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
 from sqlleaf.processors.transformer.expressions.whole_row import (
     is_array_element_star,
-    is_null_extended,
     is_whole_row_argument,
 )
 from sqlleaf.typing import SourceInfo, SqlObjectType
@@ -176,10 +175,13 @@ class PostgresGenerator(BaseGenerator):
         COPY x FROM/TO y
         """
         is_whole_row = is_whole_row_argument(expr) or is_array_element_star(expr)
-        if isinstance(gen_ctx.scope, Scope) and is_whole_row and is_null_extended(expr.table, gen_ctx.scope):
-            if node := self.create_node(StarNode(source=expr.table).with_context(gen_ctx).with_positions(pos_ctx)):
-                yield EdgeToCreate(node, gen_ctx.child_node)
-            return
+        if isinstance(gen_ctx.scope, Scope) and is_whole_row:
+            # The generator's own scope is paired with the binder's by its expression
+            binder_scope = expression.find_enclosing_scope(gen_ctx.scope.expression, gen_ctx.binder.scopes)
+            if binder_scope is not None and gen_ctx.binder.is_null_extended(expr.table, binder_scope):
+                if node := self.create_node(StarNode(source=expr.table).with_context(gen_ctx).with_positions(pos_ctx)):
+                    yield EdgeToCreate(node, gen_ctx.child_node)
+                return
 
         # TODO: create a new Node called column[kind=table subkind=function] for table functions
         #  (JSON_EACH_TEXT, UNNEST, UDFs that return sets)

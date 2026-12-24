@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from sqlglot import exp
-from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
 from sqlleaf.mappings import ObjectMapping, match_callable_arguments
 from sqlleaf.models.query import UserDefinedFunctionQuery
+
+if TYPE_CHECKING:
+    from sqlleaf.processors.binder import RelationSymbol
 
 
 def try_lookup_udf_call(call: exp.Expr, mapping: ObjectMapping) -> UserDefinedFunctionQuery | None:
@@ -70,12 +73,12 @@ def get_source_column_type(source: exp.Table, node: exp.Expr, name: str, mapping
     return columns.get(renamed.get(name, name))
 
 
-def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
-    """Return the composite row type of a table source bound to an alias in the resolver's scope.
+def get_row_type(symbol: RelationSymbol) -> exp.DataType | None:
+    """Return the composite row type of a relation that is a table.
 
-    Example: `FROM items p` with alias `p` gives the composite type `items`, while a subquery source gives `None`.
+    Example: the symbol of `FROM items p` gives the composite type `items`, while a subquery source gives `None`.
     """
-    _, source = resolver.scope.selected_sources[alias]
+    source = symbol.relation
     if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
         return build_composite_type(source)
     return None

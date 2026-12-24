@@ -127,10 +127,16 @@ def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None
 
 @transformation
 def apply_qualify(
-    statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, validate_columns: bool
+    statement: exp.Expr,
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+    validate_columns: bool,
+    allow_partial_qualification: bool = False,
 ) -> None:
     """
     Run sqlglot's qualify() function against the statement for schema validation and naming/aliasing population.
+
+    Set `allow_partial_qualification` to keep going past columns that cannot be resolved yet.
     """
     dc = object_mapping.dialect_config
     logger.debug(
@@ -143,16 +149,26 @@ def apply_qualify(
     )
 
     _qualify(
-        statement, dialect, object_mapping, db=object_mapping.current_user_schema, validate_columns=validate_columns
+        statement,
+        dialect,
+        object_mapping,
+        db=object_mapping.current_user_schema,
+        validate_columns=validate_columns,
+        allow_partial_qualification=allow_partial_qualification,
     )
 
 
 def _qualify(
-    expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, db: str, validate_columns: bool = False
+    expr: exp.Expr,
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+    db: str,
+    validate_columns: bool = False,
+    allow_partial_qualification: bool = False,
 ) -> exp.Expr:
     functions = []
     if dialect == "postgres":
-        # A table-shaped UDF can be looked up as a regular table before SQLGlot reads
+        # A table-shaped UDF can be looked up as a regular table before sqlglot reads
         # its output aliases. A LATERAL function exposes those names directly instead.
         for table in list(expr.find_all(exp.Table)):
             if (
@@ -176,6 +192,7 @@ def _qualify(
             dialect=dialect,
             isolate_tables=False,
             validate_qualify_columns=validate_columns,
+            allow_partial_qualification=allow_partial_qualification,
             quote_identifiers=False,
         )
         unbind_self_referencing_columns(qualified)

@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 from sqlglot import exp
-from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope
+from sqlglot.optimizer.scope import ScopeType
 
 from sqlleaf.util.log import transformation
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
-from sqlleaf.util.expression import find_enclosing, is_row_function
-from sqlleaf.util.scope import find_source_scope
+from sqlleaf.processors.binder import RelationBinder
+from sqlleaf.util.expression import find_enclosing_scope, is_row_function
 
 
 @transformation
-def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> None:
+def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping, binder: RelationBinder | None = None) -> None:
     """Use a bare PostgreSQL row alias only where it keeps the original binding.
 
     Example:
@@ -25,26 +24,26 @@ def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> 
         return
 
     system_columns = {column.name for column in mapping.dialect_config.SYSTEM_COLUMNS}
-    scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
+    binder = binder or RelationBinder(statement, mapping)
+    scopes = binder.scopes
     source_columns: dict[int, list[list[str] | None]] = {}
     for star in stars:
         if star.table in system_columns:
             continue
-        scope = find_enclosing(star.parent, scopes)
+        scope = find_enclosing_scope(star.parent, scopes)
         if scope is None:
             continue
         if scope.scope_type not in (ScopeType.ROOT, ScopeType.SUBQUERY):
             continue
-        _, relation = scope.selected_sources.get(star.table, (None, None))
+        symbol = binder.lookup(star.table, scope)
+        relation = None if symbol is None else symbol.relation
         if not isinstance(relation, exp.Table) or not isinstance(relation.this, exp.Identifier):
             continue
-        if is_null_extended(star.table, scope):
+        if binder.is_null_extended(star.table, scope):
             continue
 
         if id(scope) not in source_columns:
-            source_columns[id(scope)] = [
-                resolve_source_columns(alias, scope, mapping) for alias in scope.selected_sources
-            ]
+            source_columns[id(scope)] = [binder.lookup(alias, scope).columns for alias in scope.selected_sources]
         if all(columns is not None and star.table not in columns for columns in source_columns[id(scope)]):
             star.replace(exp.Column(this=star.args["table"].copy()))
 
@@ -88,50 +87,6 @@ def is_array_element_star(column: exp.Column) -> bool:
         and not (column.db or column.catalog)
         and isinstance(column.parent, exp.Array)
     )
-
-
-def is_null_extended(alias: str, scope: Scope) -> bool:
-    """Check whether the visible source can be null-extended by an outer join.
-
-    Example:
-        In `FROM t q LEFT JOIN t p ON FALSE`, `p` is nullable and `q` is not.
-    """
-    scope = find_source_scope(alias, scope)
-    if scope is None:
-        return False
-    _, nullable = _get_join_sources(scope.expression)
-    return alias in nullable
-
-
-def _get_join_sources(expression: exp.Expr) -> tuple[set[str], set[str]]:
-    """Collect visible aliases and nullable aliases from a FROM join tree.
-
-    Example:
-        `a LEFT JOIN (b FULL JOIN c ON TRUE) ON FALSE` null-extends `b` and `c`.
-    """
-    aliases, nullable = set(), set()
-    if isinstance(expression, exp.Select):
-        if from_ := expression.args.get("from_"):
-            aliases, nullable = _get_join_sources(from_.this)
-    elif isinstance(expression, exp.Subquery) and not expression.alias:
-        aliases, nullable = _get_join_sources(expression.this)
-    elif alias := expression.alias_or_name:
-        aliases.add(alias)
-
-    left = aliases.copy()
-    for join in expression.args.get("joins") or []:
-        right, right_nullable = _get_join_sources(join.this)
-        nullable.update(right_nullable)
-        if join.side in ("RIGHT", "FULL"):
-            nullable.update(left)
-        if join.side in ("LEFT", "FULL"):
-            nullable.update(right)
-        aliases.update(right)
-        if not (join.side or join.kind or join.method or join.args.get("on") or join.args.get("using")):
-            left = right
-        else:
-            left.update(right)
-    return aliases, nullable
 
 
 @transformation

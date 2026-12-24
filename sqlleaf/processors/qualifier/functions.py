@@ -131,7 +131,7 @@ def _get_alias_columns(
 
     columns = columns or _get_function_columns_by_type(source, function, name, resolver, annotator, mapping)
     if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns] == [name.name]:
-        # A bare reference to a scalar element is the element's value, which SQLGlot resolves itself
+        # A bare reference to a scalar element is the element's value, which sqlglot resolves itself
         return []
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
         function.set("offset", exp.to_identifier("ordinality"))
@@ -270,7 +270,7 @@ def _get_unnest_columns(
 def _rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver | None) -> None:
     """Expand a bare row alias inside a LATERAL function to its star, so that its columns can be resolved.
 
-    SQLGlot treats an unqualified whole row inside LATERAL as an unresolved column.
+    sqlglot treats an unqualified whole row inside LATERAL as an unresolved column.
 
     Example:
         `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` rewrites the argument `p` to `p.*`.

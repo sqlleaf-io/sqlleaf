@@ -40,6 +40,7 @@ from sqlleaf.models.query import (
     UpdateQuery,
     ViewQuery,
 )
+from sqlleaf.processors.binder import RelationBinder
 from sqlleaf.processors.generator.dialects.base import BaseGenerator
 from sqlleaf.typing import TableOrScopeType, TableType, SqlObjectType
 from sqlleaf.util.column import column_def_to_column, get_column_index, get_column_constraint_expression, get_expression_for_column, get_identity_constraint
@@ -112,6 +113,9 @@ def generate_lineage_for_columns(
     """
     scope = get_scope(statement=gen_ctx.query.source_info.expression.root())
     gen_ctx.scope_positions.calculate(scope)
+    if gen_ctx.binder is None:
+        # The binder must read the same copy of the statement that the scopes were built on
+        gen_ctx = gen_ctx.replace(binder=RelationBinder(scope.expression.root(), gen_ctx.query.object_mapping))
 
     target_cte = gen_ctx.query.find_cte_for_table(gen_ctx.query.target_info.expression)
     cte_scope = scope.sources.get(target_cte.alias_or_name) if target_cte else None

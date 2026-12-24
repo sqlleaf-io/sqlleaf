@@ -7,6 +7,7 @@ from sqlglot import exp
 from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.models.query import UpdateQuery
+from sqlleaf.processors.binder.relation import RelationBinder
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
@@ -52,12 +53,16 @@ class UpdateTransformer(BaseQueryTransformer):
         parent = statement.parent
         parent_expr = statement.parent.expression
 
+        binder: RelationBinder | None = None
         update_expr = exp.update(table=self.query.get_target_as_table())
         if parent_with := parent.args.get("with_"):
             update_expr.set("with_", parent_with.copy())
         parent_table = parent_expr.args.get("from_", None)
         if parent_table:
-            update_expr = update_expr.from_(parent_table.this)
+            update_expr = update_expr.from_(parent_table.this.copy())
+            if joins := parent_expr.args.get("joins"):
+                # The joined tables are needed to resolve the columns that EXCLUDED is replaced with
+                update_expr.args["from_"].this.set("joins", [join.copy() for join in joins])
 
         if isinstance(parent_expr, exp.Values):
             # Capture the VALUES alias (used in MySQL: VALUES (...) AS <alias>) before we rewrite it
@@ -92,9 +97,8 @@ class UpdateTransformer(BaseQueryTransformer):
                 select_expr = parent_insert_expr.selects[column_index]
                 new_expr = select_expr.copy()
                 if parent_table:
-                    for source_col in new_expr.find_all(exp.Column):
-                        if not source_col.table:
-                            source_col.set("table", exp.to_identifier(parent_table.alias_or_name))
+                    binder = binder or RelationBinder(parent_insert_expr, self.query.object_mapping)
+                    self._qualify_inlined_columns(select_expr, new_expr, binder)
                 right_expr.replace(new_expr)
 
             for col in right_expr.find_all(exp.Column):
@@ -102,26 +106,46 @@ class UpdateTransformer(BaseQueryTransformer):
                 # Examples:
                 # - ON CONFLICT DO UPDATE ... EXCLUDED.col
                 # - ON DUPLICATE KEY UPDATE ... new_alias.col
+                # EXCLUDED and the MySQL VALUES alias name a pseudo-relation that is not in the query, so no symbol exists for them
                 table_name = (col.table or "").upper()
                 if table_name == "EXCLUDED" or (values_alias_name and col.table == values_alias_name):
-                    if col.name not in parent_insert_expr.named_selects:
+                    insert_columns = self._extract_insert_columns(
+                        parent, self.query.target_info.expression, include_system=False
+                    )
+                    if col.name not in insert_columns:
                         # The outer INSERT did not provide a value for this column; reference the existing column
                         col.replace(exp.column(col.name))
                     else:
                         # Set it to the unaliased expression from the outer INSERT/SELECT
-                        select_expr = [
-                            alias_expr for alias_expr in parent_insert_expr.selects if alias_expr.alias_or_name == col.name
-                        ][0]
+                        select_expr = parent_insert_expr.selects[insert_columns.index(col.name)]
                         new_expr = select_expr.unalias().copy()
 
-                        if isinstance(new_expr, exp.Column) and parent_table:
-                            new_expr.set("table", exp.to_identifier(parent_table.alias_or_name))
+                        if parent_table:
+                            binder = binder or RelationBinder(parent_insert_expr, self.query.object_mapping)
+                            self._qualify_inlined_columns(select_expr.unalias(), new_expr, binder)
 
                         col.replace(new_expr)
 
         update_expr.set("expressions", statement.expressions)
 
         return update_expr
+
+    @staticmethod
+    def _qualify_inlined_columns(original: exp.Expr, inlined: exp.Expr, binder: RelationBinder) -> None:
+        """
+        Qualify the unqualified columns of an expression that was copied out of the INSERT's SELECT, so they
+        still read the same relation once they are used in the UPDATE. `original` is still part of the INSERT.
+        Columns inside a subquery of the copy keep resolving in that subquery.
+
+        Example:
+            For `INSERT .. SELECT UPPER(note) FROM s JOIN w ON ..` where only `w` has `note`, the copy
+            `UPPER(note)` becomes `UPPER(w.note)`.
+        """
+        for source_col, col in zip(original.find_all(exp.Column), inlined.find_all(exp.Column)):
+            if col.table or col.find_ancestor(exp.Select):
+                continue
+            if (relation := binder.find_relation_of(source_col)) is not None:
+                col.set("table", exp.to_identifier(relation.name))
 
     @transformation
     def _convert_update_defaults_to_values(self, statement: exp.Update) -> None:

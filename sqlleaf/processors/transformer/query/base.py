@@ -9,6 +9,7 @@ from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.mappings import ObjectMapping
 from sqlleaf.models.query import Query, ViewQuery
+from sqlleaf.processors.binder import RelationBinder
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.qualifier import expander, qualifier
 from sqlleaf.processors.transformer.expressions import (
@@ -54,6 +55,35 @@ def annotate_rule(expression: exp.Expr, schema: ObjectMapping) -> exp.Expr:
     """
     annotate_statement(expression, schema, overwrite_types=True)
     return expression
+
+
+def resolve_cte_target(
+    statement: exp.Expr, target: exp.Table | exp.Schema, visible: list[exp.Expr] | None = None
+) -> exp.Table | exp.Schema:
+    """
+    Resolve an INSERT target that names a CTE in the statement's WITH clause to the table the CTE selects from.
+    The CTE itself stays in the statement; any other target is returned unchanged.
+
+    A CTE's body only sees the CTEs defined before it (`visible`), so a name that is not defined earlier is a
+    real table.
+
+    Example: given `WITH c AS (SELECT * FROM t) INSERT INTO c ...`, the target `c` resolves to `t`.
+    Example: given `WITH t AS (SELECT * FROM t) INSERT INTO t ...`, the target `t` resolves to the table `t`.
+    """
+    table = target.this if isinstance(target, exp.Schema) else target
+    if not isinstance(table, exp.Table):
+        return target
+
+    ctes = statement.ctes if visible is None else visible
+    index = ex.find_cte_index(ctes, table.name)
+    if index is None or not isinstance(ctes[index].this, exp.Select):
+        return target
+
+    from_ = ctes[index].this.args.get("from_")
+    if from_ and isinstance(from_.this, exp.Table):
+        return resolve_cte_target(statement, from_.this, ctes[:index])
+
+    return target
 
 
 class BaseQueryTransformer:
@@ -104,8 +134,9 @@ class BaseQueryTransformer:
         self._convert_match_recognize_to_subquery(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
-        rewrite_functional_notation_columns(statement, self.query.object_mapping)
-        rewrite_whole_row_arguments(statement, self.query.object_mapping)
+        binder = RelationBinder(statement, self.query.object_mapping)
+        rewrite_functional_notation_columns(statement, self.query.object_mapping, binder)
+        rewrite_whole_row_arguments(statement, self.query.object_mapping, binder)
         expander.expand_output_star(self.query, statement)
 
         # Remove any FILTER clauses (not used for lineage)
@@ -119,9 +150,13 @@ class BaseQueryTransformer:
                     continue
             where_expr.pop()
 
-        expand_whole_item_stars(statement, self.query.object_mapping)
-        expand_expression_stars(statement, self.query.object_mapping)
-        annotate_statement(statement, self.query.object_mapping)
+        # Output stars were expanded and WHERE clauses removed, so what the relations expose has changed.
+        binder.refresh()
+        expand_whole_item_stars(statement, self.query.object_mapping, binder)
+        expand_expression_stars(statement, self.query.object_mapping, binder)
+        # Star expansion changed what the relations expose, so the annotator needs fresh scopes
+        binder.refresh()
+        annotate_statement(statement, self.query.object_mapping, binder=binder)
         simplify_row(statement, self.query)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 
@@ -153,7 +188,6 @@ class BaseQueryTransformer:
         self._add_column_names_to_insert(statement)
         statement = self._apply_optimizations(statement, exclusion_rules)
         inline_scalar_subqueries(statement)
-        # statement = self._add_missing_table_alias_columns(statement)
 
         if statement.find(exp.Values):
             raise exception.InvalidQueryError(
@@ -315,7 +349,7 @@ class BaseQueryTransformer:
             if column.table or column.db or column.catalog or not dialect_config.has_function(column.name.lower(), 0):
                 continue
             select = column.find_ancestor(exp.Select)
-            if select is None or select.args.get("from"):
+            if select is None or select.args.get("from_"):
                 continue
             column.replace(exp.Var(this=column.name))
 
@@ -417,14 +451,16 @@ class BaseQueryTransformer:
         or use the table's alias instead.
 
         This requires that the tables and columns have run through qualify()
+        A pseudocolumn belongs to the one table in its scope; derived tables and CTEs do not have them.
         """
-        for pseudo in statement.find_all(exp.Pseudocolumn):
-            if pseudo.table:
-                continue
+        pseudocolumns = [pseudo for pseudo in statement.find_all(exp.Pseudocolumn) if not pseudo.table]
+        if not pseudocolumns:
+            return
 
-            if pseudo.parent_select and pseudo.parent_select.args.get("from_"):
-                from_table_alias = pseudo.parent_select.args["from_"].alias_or_name
-                pseudo.set("table", exp.to_identifier(from_table_alias))
+        binder = RelationBinder(statement, self.query.object_mapping)
+        for pseudo in pseudocolumns:
+            if (relation := binder.find_pseudocolumn_owner(pseudo)) is not None:
+                pseudo.set("table", exp.to_identifier(relation.name))
 
     @transformation
     def _transform_inner_ctes(self, statement: exp.Expr) -> None:
@@ -577,63 +613,6 @@ class BaseQueryTransformer:
 
         return statement
 
-    @transformation
-    def _add_missing_table_alias_columns(self, statement: exp.Expr) -> None:
-        """
-        Populate any missing column lists on exp.TableAlias nodes by copying the
-        output column names from the aliased expression (typically a Subquery).
-
-        Example:
-            FROM (SELECT 'x' AS column1, UPPER('y') AS column2) AS v
-        becomes:
-            FROM (SELECT 'x' AS column1, UPPER('y') AS column2) AS v(column1, column2)
-        """
-
-        def _resolve_representative_select(inner: exp.Expr | None) -> exp.Select | None:
-            """Given an inner derived expression, return a Select to read output names from.
-
-            Handles Select, Subquery(Select/SetOperation), and SetOperation (UNION, INTERSECT, EXCEPT).
-            """
-            if inner is None:
-                return None
-            if isinstance(inner, exp.Select):
-                return inner
-            if isinstance(inner, exp.Subquery):
-                return _resolve_representative_select(inner.this)
-            if isinstance(inner, exp.SetOperation):
-                return inner.find(exp.Select)
-            return None
-
-        for tbl_alias in statement.find_all(exp.TableAlias):
-            parent = tbl_alias.parent
-
-            # Identify derived-table hosts we can read columns from
-            inner: exp.Expr | None = None
-            if isinstance(parent, (exp.Subquery, exp.Lateral)) and ex.is_table_position(parent):
-                inner = parent.this
-            else:
-                # Not a derived table alias in FROM/JOIN/LATERAL position
-                continue
-
-            # Determine a representative SELECT to read output names from
-            sel = _resolve_representative_select(inner)
-            if not sel:
-                continue
-
-            projected_column_names = [s.alias_or_name for s in sel.selects]
-
-            # Skip if columns already present; only append truly missing ones
-            existing_cols = tbl_alias.columns
-            existing_column_names = {str(c.name) for c in existing_cols}
-            missing = [n for n in projected_column_names if n and n not in existing_column_names]
-            if not missing:
-                continue
-
-            logger.debug(f"Adding missing columns to table alias {tbl_alias.name}: {missing}")
-            # Append missing identifiers to the alias column list
-            new_cols = existing_cols + [exp.to_identifier(n) for n in missing]
-            tbl_alias.set("columns", new_cols)
-
     @staticmethod
     def _extract_merge_context(statement: exp.Insert | exp.Update) -> dict | None:
         """
@@ -653,24 +632,6 @@ class BaseQueryTransformer:
             "returning": merge_expr.args.get("returning"),
             "ctes": ctes,
         }
-
-    def resolve_cte_target(self, target: exp.Table | exp.Schema) -> exp.Table | exp.Schema:
-        """
-        Resolve an INSERT target that names a CTE in the statement's WITH clause to the table the CTE selects from.
-        The CTE itself stays in the statement; any other target is returned unchanged.
-        """
-        table = target.this if isinstance(target, exp.Schema) else target
-        if not isinstance(table, exp.Table):
-            return target
-
-        cte = next((c for c in self.query.get_ctes() if c.alias_or_name == table.name), None)
-        if cte is None or not isinstance(cte.this, exp.Select):
-            return target
-
-        from_ = cte.this.args.get("from_")
-        if from_ and isinstance(from_.this, exp.Table):
-            return self.resolve_cte_target(from_.this)
-        return target
 
     @transformation
     def _add_column_names_to_insert(self, statement: exp.Expr) -> None:
@@ -692,7 +653,7 @@ class BaseQueryTransformer:
 
         # Use the INSERT's own target, as it has been qualified by qualify(); target_info holds the original table
         child_table = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
-        table_query = query.object_mapping.get_table_or_stage(self.resolve_cte_target(child_table))
+        table_query = query.object_mapping.get_table_or_stage(resolve_cte_target(statement, child_table))
         if not table_query:
             raise exception.SqlLeafException(message=f"Unknown target table: {str(exp.table_name(child_table))}")
 
@@ -764,7 +725,7 @@ class BaseQueryTransformer:
             return columns
 
         # Fall back to the table's definition in the mapping
-        table_query = self.query.object_mapping.get_table_or_stage(self.resolve_cte_target(target))
+        table_query = self.query.object_mapping.get_table_or_stage(resolve_cte_target(statement, target))
         if not table_query:
             return []
 
@@ -783,6 +744,9 @@ class BaseQueryTransformer:
         _UPDATE_ARGS_NOT_SUPPORTED_BY_SELECT: set[str] = set(exp.Update.arg_types.keys()) - set(
             exp.Select.arg_types.keys()
         )
+
+        # Asked now, because the SET values are about to be moved out of the statement
+        reads_target = bool(statement.args.get("from_")) and self._reads_update_target(statement)
 
         if where := statement.args.get("where", None):
             # WHERE statements aren't relevant to lineage
@@ -882,7 +846,7 @@ class BaseQueryTransformer:
         elif not from_table:
             # If the table is a self-reference
             select_statement = select_statement.from_(into_table)
-        elif self._references_table_in_expressions(new_expressions, into_table):
+        elif reads_target:
             # The SET refers to the target's own columns alongside a FROM clause, so the target must be in scope
             select_statement = select_statement.join(into_table, join_type="cross")
 
@@ -900,16 +864,24 @@ class BaseQueryTransformer:
         statement.replace(insert_expr)
         return insert_expr
 
-    @staticmethod
-    def _references_table_in_expressions(expressions: list[exp.Expr], table: exp.Table) -> bool:
+    def _reads_update_target(self, statement: exp.Update) -> bool:
         """
-        Return True if any column in the expressions is unqualified or qualified by the table's name or alias.
+        Return True if a value in the SET list reads a column of the UPDATE's own target, or a column whose
+        relation is not known.
 
         Example:
-            For `fruit.processed AS t`, the column `t.kind` in `SET kind = t.kind` returns True.
+            For `UPDATE fruit.processed AS t SET kind = t.kind FROM fruit.raw r`, the column `t.kind` returns True;
+            for `SET kind = r.kind` it returns False.
         """
-        names = {table.name, table.alias_or_name}
-        return any(not col.table or col.table in names for expr in expressions for col in expr.find_all(exp.Column))
+        binder = RelationBinder(statement, self.query.object_mapping)
+        target = binder.find_target_relation()
+        for eq in statement.expressions:
+            value = eq.right if isinstance(eq, exp.EQ) else eq
+            for col in value.find_all(exp.Column):
+                relation = binder.find_relation_of(col)
+                if relation is None or relation is target:
+                    return True
+        return False
 
     @transformation
     def _redirect_updatable_view_target(self, statement: exp.Expr) -> None:
@@ -958,7 +930,7 @@ class BaseQueryTransformer:
                 if isinstance(eq.left, exp.Column):
                     self._get_base_column_name(column_names, eq.left.name, view_table)
 
-            self._rename_view_columns(statement, column_names, view_table, base_table)
+            self._rename_view_columns(statement, column_names, base_table, RelationBinder(statement, self.query.object_mapping))
             statement.set("this", base_table)
         else:
             statement.set("this", base_table)
@@ -978,15 +950,23 @@ class BaseQueryTransformer:
 
     @staticmethod
     def _rename_view_columns(
-        expression: exp.Expr, column_names: dict[str, str | None], view_table: exp.Table, base_table: exp.Table
+        statement: exp.Update, column_names: dict[str, str | None], base_table: exp.Table, binder: RelationBinder
     ) -> None:
         """
-        Rename the view's column references inside an expression to the matching base table columns.
+        Rename the columns of the UPDATE that read the view to the matching base table columns. A column of another
+        relation that is spelled like a view column is left alone.
+
+        Example:
+            For `UPDATE v SET c = o.a FROM other o` where `v.a` maps to `base.b`, `o.a` stays and `v.a` becomes `base.b`.
         """
-        for column in expression.find_all(exp.Column):
+        target = binder.find_target_relation()
+        assigned = {id(col) for eq in statement.expressions for col in eq.left.find_all(exp.Column)}
+        for column in list(statement.find_all(exp.Column)):
+            if id(column) not in assigned and binder.find_relation_of(column) is not target:
+                continue
             base_name = column_names.get(column.name)
             if base_name is None:
                 continue
             column.set("this", exp.to_identifier(base_name))
-            if column.table == view_table.name:
-                column.set("table", exp.to_identifier(base_table.name))
+            if column.table:
+                column.set("table", exp.to_identifier(base_table.alias_or_name))

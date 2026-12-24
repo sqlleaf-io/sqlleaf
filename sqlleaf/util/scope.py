@@ -1,23 +1,9 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp
 from sqlglot.optimizer import Scope
-from sqlglot.optimizer.scope import build_scope, traverse_scope
-
-
-def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
-    """
-    Find the Scope of a derived table that a LATERAL query references from its outer query.
-
-    For example, in `FROM (SELECT 1 AS a) AS x, LATERAL (SELECT x.a) AS s`, the scope of the
-    inner `SELECT x.a` has no sources, but the enclosing lateral scope has `x` as a lateral source.
-    """
-    parent = scope
-    while parent:
-        if isinstance(source := dict(parent.lateral_sources).get(table), Scope):
-            return source
-        parent = parent.parent
-    return None
 
 
 def get_subquery_scope(scope: Scope, query: exp.Expr) -> Scope:
@@ -28,7 +14,7 @@ def get_subquery_scope(scope: Scope, query: exp.Expr) -> Scope:
     `SELECT ARRAY_AGG(a) FROM items` belongs to the UNNEST's scope, not to the outer SELECT's scope.
     """
     candidate_scopes = [*scope.subquery_scopes, *(s for udtf in scope.udtf_scopes for s in udtf.subquery_scopes)]
-    return [s for s in candidate_scopes if s.expression == query][0]
+    return [s for s in candidate_scopes if s.expression is query][0]
 
 
 def get_select_scopes(scope: Scope) -> list[Scope]:
@@ -42,44 +28,6 @@ def get_select_scopes(scope: Scope) -> list[Scope]:
     return [scope]
 
 
-def get_lateral_source(scope: Scope, name: str) -> exp.Expr | None:
-    """
-    Get the expression that a lateral scope can reference by alias, resolving derived tables
-    (which sqlglot stores as a Scope) to their query, consistent with `scope.references`.
-
-    For example, in `FROM (SELECT 1 AS a) AS x, LATERAL (SELECT x.a) AS s`, looking up 'x'
-    in the lateral's scope returns the `SELECT 1 AS a` expression.
-    """
-    source = dict(scope.lateral_sources).get(name)
-    return source.expression if isinstance(source, Scope) else source
-
-
-def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
-    """Resolve SELECT scopes and build a probe for DML row expressions.
-
-    Example: `UPDATE t SET (a, b) = ROW((p).*) FROM items p` sees both `t` and `p`.
-    """
-    scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
-    merge = statement if isinstance(statement, exp.Merge) else statement.find_ancestor(exp.Merge)
-    if merge is not None:
-        dml, source = merge, merge.args["using"]
-    elif isinstance(statement, exp.Update):
-        dml, source = statement, statement.this
-    else:
-        dml = source = None
-
-    if dml is not None:
-        # SQLGlot only scopes the FROM/USING relation, not the assignment or action.
-        probe = exp.select().from_(source.copy(), copy=False)
-        if isinstance(dml, exp.Update) and (from_ := dml.args.get("from_")):
-            probe.set("joins", [exp.Join(this=from_.this.copy())])
-        if with_ := dml.args.get("with_"):
-            probe.set("with_", with_.copy())
-        scopes[id(dml)] = build_scope(probe)
-
-    return scopes
-
-
 def find_source_scope(alias: str, scope: Scope) -> Scope | None:
     """Find the scope exposing a FROM source alias, walking out through correlated parent scopes.
 
@@ -90,3 +38,14 @@ def find_source_scope(alias: str, scope: Scope) -> Scope | None:
             return None
         scope = scope.parent
     return scope
+
+
+def _enclosing_scopes(scope: Scope | None) -> t.Iterator[Scope]:
+    """
+    Yield a scope, then the parent scopes that a column in it can correlate with, nearest first.
+
+    Example: in `SELECT (SELECT p.x) FROM items p`, the inner SELECT yields itself, then the outer SELECT.
+    """
+    while scope is not None:
+        yield scope
+        scope = scope.parent if scope.can_be_correlated else None

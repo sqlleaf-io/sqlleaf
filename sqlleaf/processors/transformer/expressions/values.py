@@ -4,7 +4,8 @@ from sqlglot import exp
 
 from sqlleaf.util.log import transformation
 from sqlleaf import exception
-from sqlleaf.util import column, expression as ex, iterators
+from sqlleaf.dialects.config import get_dialect_config
+from sqlleaf.util import column, expression as ex
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E
 
@@ -118,7 +119,7 @@ def _resolve_column_names(values: exp.Values, dialect: str, parent: exp.Expr) ->
         `WITH c(x) AS (VALUES (1))` -> `["x"]`
         `INSERT INTO t VALUES (1, 2)` -> `["column1", "column2"]` (`["column_0", "column_1"]` in MySQL)
     """
-    defaults = list(iterators.default_column_index_iterator(dialect, values.expressions[0].expressions))
+    defaults = list(get_dialect_config(dialect).iter_default_column_names(values.expressions[0].expressions))
 
     names: list[str] = []
     if isinstance(parent, exp.CTE):

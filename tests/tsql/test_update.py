@@ -456,3 +456,16 @@ def test__update_output_nested_in_insert(holder):
         """
         holder(sql=sql, dialect=DIALECT)
     assert e.value.args[0].startswith("Expecting )")
+
+
+def test__update_through_cte_named_like_its_source_table(holder):
+    sql = """
+    CREATE TABLE t (a INT, b INT);
+    WITH t AS (SELECT * FROM t) UPDATE t SET a = 1;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "WITH t AS (SELECT t.a AS a, t.b AS b FROM master.dbo.t AS t) INSERT INTO t (a) SELECT 1 AS a FROM t AS t"
+    )
+    assert h.paths == [["literal[1]", "column[t.a]", "column[master.dbo.t.a]"]]

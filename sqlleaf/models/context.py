@@ -13,7 +13,7 @@ from sqlleaf.util import expression
 from sqlleaf.typing import TableOrScopeType
 
 if t.TYPE_CHECKING:
-    pass
+    from sqlleaf.processors.binder import RelationBinder
 
 logger = logging.getLogger("sqlleaf")
 
@@ -78,6 +78,8 @@ class GeneratorContext[Q, NodeAttributes]:
     data_type: exp.DataType | None = None
     # Write edges child -> parent, e.g. when walking a CTE body from the CTE's columns down to its sources
     reverse_edges: bool = False
+    # Resolves which relation a column reads from; built once per statement by generate_lineage_for_columns
+    binder: RelationBinder | None = None
     # Override the data_type if needed
     new_data_type: InitVar[exp.DataType | None] = None
 

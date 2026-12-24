@@ -236,3 +236,22 @@ def test__view_permanent_not_temporary(holder):
     query = h.queries_original[0]
     assert query.target_info.expression.sql() == "public.pv"
     assert not query.temporary
+
+
+def test__view_updatable_update_does_not_rename_columns_of_other_tables(holder):
+    sql = """
+    CREATE TABLE base (b int, c int);
+    CREATE TABLE other (a int);
+    CREATE VIEW v AS SELECT b AS a, c FROM base;
+    UPDATE v SET c = o.a FROM other o;
+    """
+    h = holder(sql=sql, dialect="postgres")
+
+    assert (
+        h.queries_transformed[-1].statement.sql(dialect="postgres")
+        == "INSERT INTO public.base (c) SELECT o.a AS c FROM public.other AS o"
+    )
+    assert h.paths == [
+        ["column[public.base.b]", "column[public.v.a]"],
+        ["column[public.other.a]", "column[public.base.c]", "column[public.v.c]"],
+    ]

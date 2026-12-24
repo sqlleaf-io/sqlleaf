@@ -876,3 +876,30 @@ def test__select_whole_row_of_typed_composite_literal_parse_error(holder):
 #  CREATE TABLE a.b;
 #  -- works, but should not; problem with trie
 #  SELECT * FROM b;
+
+
+def test__select_pseudocolumn_skips_derived_table_in_from(holder):
+    sql = """
+    CREATE TABLE a (id INT, x INT);
+    CREATE TABLE b (id INT, y INT);
+    CREATE TABLE d (r INT);
+    INSERT INTO d SELECT xmin FROM (SELECT x FROM a) s, b;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.d (r) SELECT b.xmin AS r FROM public.a AS a, public.b AS b"
+    )
+    assert h.paths == [["column[public.b.xmin]", "column[public.d.r]"]]
+
+
+def test__select_pseudocolumn_in_correlated_subquery(holder):
+    sql = """
+    CREATE TABLE a (id INT, x INT);
+    CREATE TABLE d (r INT);
+    INSERT INTO d SELECT (SELECT xmin) FROM a;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[public.a.xmin]", "column[public.d.r]"]]

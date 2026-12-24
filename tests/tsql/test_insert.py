@@ -337,3 +337,19 @@ def test__insert_into_cte_select_from_read_cte(holder):
         ["column[master.dbo.t2.val]", "column[r.val]", "column[w.val]", "column[master.dbo.t3.val]"],
     ]
     assert len(h.edges) == 6
+
+
+def test__insert_through_cte_named_like_its_source_table(holder):
+    sql = """
+    CREATE TABLE t (a INT, b INT);
+    WITH t AS (SELECT * FROM t) INSERT INTO t (a, b) VALUES (1, 2);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "WITH t AS (SELECT t.a AS a, t.b AS b FROM master.dbo.t AS t) INSERT INTO t (a, b) SELECT 1 AS a, 2 AS b"
+    )
+    assert h.paths == [
+        ["literal[1]", "column[t.a]", "column[master.dbo.t.a]"],
+        ["literal[2]", "column[t.b]", "column[master.dbo.t.b]"],
+    ]

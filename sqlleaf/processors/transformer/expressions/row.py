@@ -2,7 +2,6 @@ import logging
 from collections import defaultdict
 
 from sqlglot import exp
-from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.util.log import transformation
@@ -13,15 +12,10 @@ from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.util.expression import (
     build_row_field_access,
-    find_enclosing,
-    get_owning_relation,
-    get_row_alias,
+    find_enclosing_scope,
     get_unnest,
-    is_ambiguous_column,
-    is_table_position,
 )
-from sqlleaf.util.scope import build_row_scopes
-from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
+from sqlleaf.processors.binder import RelationBinder, RelationSymbol
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 
 logger = logging.getLogger("sqlleaf")
@@ -85,12 +79,12 @@ def simplify_row(statement: exp.Expr, query: Query) -> None:
     Transformation is skipped when the ROW() cast is inside functions like UNNEST/ARRAY.
     """
     if rows := _collect_row_functions(statement, query.object_mapping):
-        _expand_row_cast_aliases(rows, statement)
+        _expand_row_cast_aliases(rows, statement, RelationBinder(statement, query.object_mapping))
         _simplify_field_access(statement, query)
 
 
 @transformation
-def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
+def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping, binder: RelationBinder | None = None) -> None:
     """Expand PostgreSQL relation stars inside rows and VALUES before assigning output names.
 
     Return whether any row changed, so callers can finish simplifying its field access.
@@ -109,10 +103,11 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
     if not rows:
         return
 
-    scopes = build_row_scopes(statement)
+    binder = binder or RelationBinder(statement, mapping)
+    scopes = binder.scopes
     rows_by_scope = defaultdict(list)
     for row in rows:
-        scope = find_enclosing(row.node.parent, scopes)
+        scope = find_enclosing_scope(row.node.parent, scopes)
         if scope is not None:
             rows_by_scope[id(scope)].append(row)
 
@@ -126,10 +121,11 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                     items.append(item)
                     continue
                 if star.table not in columns_by_source:
-                    names = resolve_source_columns(star.table, scope, mapping)
+                    symbol = binder.lookup(star.table, scope)
+                    names = None if symbol is None else symbol.columns
                     columns_by_source[star.table] = names
                     if names:
-                        _preserve_unnest_columns(scope, star.table, names)
+                        _preserve_unnest_columns(symbol, names)
                 columns = columns_by_source[star.table]
                 if columns is None:
                     items.append(item)
@@ -142,10 +138,11 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
 
             if items != row.items:
                 row.items = items
+                binder.refresh()
 
 
 @transformation
-def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None:
+def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping, binder: RelationBinder | None = None) -> None:
     """Expand known PostgreSQL composite expressions only in whole-item positions.
 
     Example:
@@ -158,7 +155,8 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
     dots = list(statement.find_all(exp.Dot))
     if not dots:
         return
-    annotator = CompositeTypeAnnotator(statement, mapping)
+    binder = binder or RelationBinder(statement, mapping)
+    annotator = CompositeTypeAnnotator(statement, mapping, binder)
     for dot in reversed(dots):
         left = dot.this.unnest()
         right = dot.expression
@@ -174,15 +172,16 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
         if isinstance(right, exp.Star) and not is_whole_item:
             continue
 
-        resolver = find_enclosing(dot, annotator.resolvers)
-        row_source = _resolve_row_alias(left, resolver)
+        resolver = find_enclosing_scope(dot, annotator.resolvers)
+        # The annotator's scopes are used, because `binder.refresh()` below makes the binder build new ones
+        row_source = binder.find_row_alias(left, resolver.scope) if resolver is not None else None
         row_alias = None
         if row_source is not None:
-            row_alias, row_scope = row_source
-            names = resolve_source_columns(row_alias.name, row_scope, mapping)
+            row_alias, symbol = row_source
+            names = symbol.columns
             if names is None:
                 continue
-            _preserve_unnest_columns(row_scope, row_alias.name, names)
+            _preserve_unnest_columns(symbol, names)
             fields = [exp.to_identifier(name, quoted=True if name != name.lower() else None) for name in names]
         elif (row := RowConstructor.from_expression(left, mapping)) and row.cast is None:
             if row.has_star:
@@ -194,7 +193,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
                 fields = [field.this for field in field_defs]
             elif (
                 isinstance(left, exp.Column)
-                and (projected := _find_row_projection(statement, left))
+                and (projected := find_row_projection(binder, left))
                 and (row := RowConstructor.from_expression(projected, mapping))
                 and not row.has_star
             ):
@@ -210,6 +209,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
             _expand_dot_identifier(dot, left, right, fields, row_alias, row, host, is_whole_item)
         else:
             _expand_dot_star(item, host, left, fields, row_alias, row, is_projection, mapping)
+        binder.refresh()
 
 
 def _expand_dot_identifier(
@@ -264,21 +264,6 @@ def _expand_dot_star(
         host.set("expressions", items)
 
 
-def _resolve_row_alias(expression: exp.Expr, resolver: Resolver | None) -> tuple[exp.Identifier, Scope] | None:
-    """Resolve a whole-row alias, including outer aliases visible to a scalar subquery.
-
-    Example: `p` in `(SELECT p)` can refer to the outer `FROM items p`.
-    """
-    if resolver is None or not isinstance(expression, (exp.Column, exp.TableColumn)):
-        return None
-    for candidate in (resolver, *resolver.outer_resolvers()):
-        if alias := get_row_alias(expression, candidate):
-            return alias, candidate.scope
-        if expression.table or is_ambiguous_column(expression.name, candidate):
-            break
-    return None
-
-
 def _build_field_access(
     left: exp.Expr,
     field: exp.Identifier,
@@ -301,18 +286,15 @@ def _build_field_access(
     return build_row_field_access(operand, field, None)
 
 
-def _preserve_unnest_columns(scope: Scope | None, name: str, columns: list[str]) -> None:
+def _preserve_unnest_columns(symbol: RelationSymbol, columns: list[str]) -> None:
     """Retain inferred UNNEST names after the star that triggered inference is removed.
 
     Example:
         `UNNEST(ARRAY[p]) WITH ORDINALITY AS f` retains `f(a, b, ordinality)` after `ROW(f.*)` expands.
     """
-    while scope is not None and name not in scope.sources:
-        scope = scope.parent
-    source = scope.sources.get(name) if scope else None
-    if not isinstance(source, Scope):
+    if not isinstance(symbol.relation, Scope):
         return
-    relation = source.expression
+    relation = symbol.relation.expression
     unnest = get_unnest(relation)
     if unnest is None:
         return
@@ -348,7 +330,7 @@ def _collect_row_functions(statement: exp.Expr, mapping: ObjectMapping) -> list[
 
 
 @transformation
-def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr) -> None:
+def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr, binder: RelationBinder) -> None:
     """
     Expand ROWs with casts into lists of columns, as well as expressions of the form '(alias_name).field'.
 
@@ -379,16 +361,19 @@ def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr) ->
         if not fields:
             continue
 
-        if not _is_inside_derived_table(alias_node):
+        owner = binder.owner_of(alias_node)
+        if owner is None:
             continue
 
-        if not _is_only_used_for_field_access(alias_node, fields, statement):
+        if not _is_only_used_for_field_access(alias_node, fields, statement, binder, owner):
             continue
 
         items = row.extract_fields()
-        _rewrite_field_references(alias_node, items, fields, statement)
-        _expand_owner_alias_columns(alias_node, fields)
+        _rewrite_field_references(alias_node, items, fields, statement, binder, owner)
+        _expand_owner_alias_columns(alias_node, fields, owner)
         _expand_to_select_list(alias_node, items, fields)
+        # The relation now exposes the fields instead of the record column
+        binder.refresh()
 
 
 @transformation
@@ -504,24 +489,14 @@ def _simplify_field_of_case_row(
         dot.replace(_replace_row_casts_in_case(case_node, field_index, mapping))
 
 
-def _is_inside_derived_table(node: exp.Expr) -> bool:
-    """Check if a node is inside a CTE, a lateral or a subquery in a FROM/JOIN clause.
-
-    `WITH cte AS (SELECT <node>) ...` -> True
-    `INSERT INTO t SELECT <node>` -> False
-    """
-    return get_owning_relation(node) is not None
-
-
-def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> None:
+def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str], owner: RelationSymbol) -> None:
     """
     Replace the alias column that names an expanded ROW() cast with the field names, keeping the list positional.
 
     Example:
         `SELECT (q.r).a FROM (SELECT ROW(a, b)::t AS r FROM t1) AS q(r)` -> the alias list becomes `q(a, b)`
     """
-    owner = get_owning_relation(alias_node)
-    table_alias = owner.args.get("alias") if owner is not None else None
+    table_alias = owner.definition.args.get("alias")
     if not isinstance(table_alias, exp.TableAlias) or not table_alias.columns:
         return
 
@@ -532,19 +507,33 @@ def _expand_owner_alias_columns(alias_node: exp.Alias, fields: list[str]) -> Non
     table_alias.set("columns", columns[:idx] + [exp.to_identifier(field) for field in fields] + columns[idx + 1 :])
 
 
-def _get_output_name(alias_node: exp.Alias) -> str:
+def _get_output_name(alias_node: exp.Alias, owner: RelationSymbol) -> str:
     """
     The name the enclosing query sees for an aliased projection: the owner's alias column list renames it.
 
     Example: `r` for `x` in `(SELECT ROW(a, b)::t AS x) AS q(r)`, and `x` in `(SELECT ROW(a, b)::t AS x) AS q`.
     """
-    owner = get_owning_relation(alias_node)
-    table_alias = owner.args.get("alias") if owner is not None else None
+    table_alias = owner.definition.args.get("alias")
     columns = table_alias.columns if isinstance(table_alias, exp.TableAlias) else []
     return columns[alias_node.index].name if alias_node.index < len(columns) else alias_node.alias
 
 
-def _is_only_used_for_field_access(alias_node: exp.Alias, fields: list[str], statement: exp.Expr) -> bool:
+def _is_reference_to_alias(column: exp.Column, alias_node: exp.Alias, binder: RelationBinder) -> bool:
+    """Check that a column may read the output of `alias_node`, i.e. it is not bound to another relation.
+
+    An unknown binding counts as a reference, which keeps the caller conservative.
+
+    Example: given `(SELECT ROW(a, b)::t AS r) s, (SELECT 5 AS r) u`, `s.r` is a reference to the alias, `u.r` is not.
+    """
+    symbol = binder.find_defining_relation(column)
+    if symbol is None:
+        return True
+    return isinstance(symbol.relation, Scope) and symbol.relation.expression is alias_node.parent
+
+
+def _is_only_used_for_field_access(
+    alias_node: exp.Alias, fields: list[str], statement: exp.Expr, binder: RelationBinder, owner: RelationSymbol
+) -> bool:
     """Check that every reference to the alias is a field access, i.e. `(r).field` or `(r).*`.
 
     Examples:
@@ -552,8 +541,9 @@ def _is_only_used_for_field_access(alias_node: exp.Alias, fields: list[str], sta
         `SELECT r FROM cte` -> False
         `SELECT to_jsonb(r) FROM cte` -> False
     """
+    output_name = _get_output_name(alias_node, owner)
     for column in statement.find_all(exp.Column):
-        if column.name != _get_output_name(alias_node):
+        if column.name != output_name or not _is_reference_to_alias(column, alias_node, binder):
             continue
 
         parent = column.parent
@@ -588,23 +578,24 @@ def _is_inside_set_operation(node: exp.Expr) -> bool:
     return select is not None and isinstance(select.parent, exp.SetOperation)
 
 
-def _find_subquery_table_alias(select_parent: exp.Expr) -> str | None:
+def _find_subquery_table_alias(owner: RelationSymbol) -> str | None:
     """
-    Walk up from a SELECT to find a Subquery or Lateral with an alias.
+    Get the alias of the derived table or LATERAL that owns a projection, or None for a CTE or an unaliased one.
+
+    Example: `s` for a projection of `FROM (SELECT ..) AS s`, and None for one of `WITH c AS (SELECT ..)`.
     """
-    p = select_parent.parent
-    while p is not None:
-        if isinstance(p, (exp.Subquery, exp.Lateral)) and is_table_position(p) and p.alias:
-            return p.alias
-        if isinstance(p, exp.CTE):
-            break
-        p = p.parent
-    return None
+    definition = owner.definition
+    return definition.alias or None if isinstance(definition, (exp.Subquery, exp.Lateral)) else None
 
 
 @transformation
 def _rewrite_field_references(
-    alias_node: exp.Alias, row_exprs: list[exp.Expr], fields: list[str], statement: exp.Expr
+    alias_node: exp.Alias,
+    row_exprs: list[exp.Expr],
+    fields: list[str],
+    statement: exp.Expr,
+    binder: RelationBinder,
+    owner: RelationSymbol,
 ) -> None:
     """Rewrite (alias_name).field references to the associated column or expression.
 
@@ -628,17 +619,20 @@ def _rewrite_field_references(
         `WITH c AS (SELECT ROW(g.a, g.b)::t AS r FROM t1 g) SELECT (c.r).x FROM c`
         -> `WITH c AS (SELECT g.a AS x, g.b AS y FROM t1 g) SELECT c.x AS x FROM c`
     """
-    subquery_table_alias = _find_subquery_table_alias(alias_node)
+    subquery_table_alias = _find_subquery_table_alias(owner)
     cte = alias_node.find_ancestor(exp.CTE)
+    output_name = _get_output_name(alias_node, owner)
 
-    for dot in statement.find_all(exp.Dot):
+    # Collect first: replacing a dot invalidates the binder's view of the tree
+    for dot in list(statement.find_all(exp.Dot)):
         inner_col = dot.this.unnest()
         dot_right = dot.expression
         if not (
             isinstance(inner_col, exp.Column)
-            and inner_col.name == _get_output_name(alias_node)
+            and inner_col.name == output_name
             and isinstance(dot_right, exp.Identifier)
             and dot_right.name in fields
+            and _is_reference_to_alias(inner_col, alias_node, binder)
         ):
             continue
 
@@ -782,6 +776,41 @@ def transform_row_to_subquery(
     return None
 
 
+def find_row_projection(binder: RelationBinder, operand: exp.Expr) -> exp.Expr | None:
+    """
+    Find the `ROW(...)` behind an operand: an inlined subquery, or a column of a CTE or derived table
+    that is visible from the operand's scope (unwrapping a scalar subquery).
+
+    Example:
+        Given `WITH c AS (SELECT (SELECT ROW('a', 'b')) AS p) SELECT ...`:
+            `find_row_projection(binder, c.p)` -> `ROW('a', 'b')`
+        Given `(SELECT ROW('a', 'b') FROM items) .a`:
+            `find_row_projection(binder, SELECT ROW('a', 'b') FROM items)` -> `ROW('a', 'b')`
+    """
+    while isinstance(operand, (exp.Paren, exp.Subquery)):
+        operand = operand.this
+
+    if isinstance(operand, exp.Select):
+        value = operand.expressions[0].unalias()
+        return value if ex.is_row_function(value) else None
+
+    if not isinstance(operand, exp.Column):
+        return None
+
+    scope = find_enclosing_scope(operand, binder.scopes)
+    symbol = binder.lookup(operand.table, scope) if scope is not None else None
+    if symbol is None or symbol.projections is None:
+        return None
+
+    for projection in symbol.projections:
+        if projection.alias_or_name == operand.name:
+            value = projection.unalias().unnest()
+            if isinstance(value, exp.Select):
+                value = value.expressions[0]
+            return value if ex.is_row_function(value) else None
+    return None
+
+
 def rewrite_anonymous_row_field_access(statement: exp.Expr, query: UserDefinedFunctionQuery) -> None:
     """
     Rewrites named field access on an inlined anonymous `ROW(...)` to its positional name, because Postgres
@@ -793,8 +822,9 @@ def rewrite_anonymous_row_field_access(statement: exp.Expr, query: UserDefinedFu
             After:  WITH c AS (SELECT ROW('a', 'b') AS p) SELECT (c.p).f1 FROM c
     """
     names = [column.name for column in query.return_columns]
+    binder = RelationBinder(statement, query.object_mapping)
     for dot in list(statement.find_all(exp.Dot)):
-        row = _find_row_projection(statement, dot.this)
+        row = find_row_projection(binder, dot.this)
         if row is None or len(row.expressions) != len(names):
             continue
         if dot.arg_key == "expressions" and isinstance(dot.expression, exp.Star):
@@ -822,33 +852,3 @@ def _expand_row_star(dot: exp.Dot, names: list[str]) -> None:
     ]
     select = dot.parent
     select.set("expressions", select.expressions[: dot.index] + fields + select.expressions[dot.index + 1 :])
-
-
-def _find_row_projection(statement: exp.Expr, operand: exp.Expr) -> exp.Expr | None:
-    """
-    Returns the `ROW(...)` behind an operand: an inlined subquery, or a column of a CTE or derived table
-    (unwrapping a scalar subquery).
-
-    Example:
-        Given `WITH c AS (SELECT (SELECT ROW('a', 'b')) AS p) SELECT ...`:
-            `_find_row_projection(statement, c.p)` -> `ROW('a', 'b')`
-        Given `(SELECT ROW('a', 'b') FROM items) .a`:
-            `_find_row_projection(statement, SELECT ROW('a', 'b') FROM items)` -> `ROW('a', 'b')`
-    """
-    while isinstance(operand, (exp.Paren, exp.Subquery)):
-        operand = operand.this
-    if isinstance(operand, exp.Select):
-        value = operand.expressions[0].unalias()
-        return value if ex.is_row_function(value) else None
-    if not isinstance(operand, exp.Column):
-        return None
-    for source in statement.find_all(exp.CTE, exp.Subquery):
-        if source.alias != operand.table or not isinstance(source.this, exp.Select):
-            continue
-        for projection in source.this.expressions:
-            if projection.alias_or_name == operand.name:
-                value = projection.unalias().unnest()
-                if isinstance(value, exp.Select):
-                    value = value.expressions[0]
-                return value if ex.is_row_function(value) else None
-    return None

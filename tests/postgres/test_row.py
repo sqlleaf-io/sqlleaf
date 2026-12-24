@@ -3,10 +3,9 @@ import sys
 
 import pytest
 from sqlglot import exp, parse_one
-from sqlglot.optimizer.scope import build_scope
 
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
+from sqlleaf.processors.binder import RelationBinder
 from tests.new_fixtures import holder as holder
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -45,9 +44,10 @@ def test__row_source_columns_from_registered_composite_udf(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
     mapping = h.holders[-1].original.object_mapping
-    scope = build_scope(parse_one("SELECT f.* FROM public.get_users() f", dialect=DIALECT))
+    statement = parse_one("SELECT f.* FROM public.get_users() f", dialect=DIALECT)
+    binder = RelationBinder(statement, mapping)
 
-    assert resolve_source_columns("f", scope, mapping) == ["first_name", "last_name"]
+    assert binder.lookup("f", binder.scopes[id(statement)]).columns == ["first_name", "last_name"]
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
         "SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m"
@@ -61,9 +61,10 @@ def test__row_source_columns_from_registered_composite_udf(holder):
 def test__row_source_columns_from_empty_table_ddl(holder):
     h = holder(sql="CREATE TABLE empty_source ();", dialect=DIALECT)
     mapping = h.holders[-1].original.object_mapping
-    scope = build_scope(parse_one("SELECT e.* FROM empty_source e", dialect=DIALECT))
+    statement = parse_one("SELECT e.* FROM empty_source e", dialect=DIALECT)
+    binder = RelationBinder(statement, mapping)
 
-    assert resolve_source_columns("e", scope, mapping) == []
+    assert binder.lookup("e", binder.scopes[id(statement)]).columns == []
     assert h.paths == []
 
 
@@ -122,7 +123,9 @@ def test__row_resolve_source_columns(sql, expected):
     statement = parse_one(sql, dialect=DIALECT)
     original = statement.copy()
 
-    assert resolve_source_columns("j", build_scope(statement), mapping) == expected
+    binder = RelationBinder(statement, mapping)
+
+    assert binder.lookup("j", binder.scopes[id(statement)]).columns == expected
     assert statement == original
 
 
@@ -1233,3 +1236,81 @@ def test__row_cast_derived_table_column_casts_to_field_type(holder):
         "INSERT INTO public.dest (x) SELECT CAST(src.a AS INT) AS x FROM public.src AS src"
     )
     assert h.paths == [["column[public.src.a]", "function[CAST]", "column[public.dest.x]"]]
+
+
+ROW_CAST_COLLISION_SETUP = """
+CREATE TYPE t AS (x INT, y TEXT);
+CREATE TABLE t1 (a INT, b TEXT);
+CREATE TABLE t2 (a INT, b TEXT);
+CREATE TABLE dest (x INT, y INT);
+"""
+
+
+def test__row_cast_same_alias_column_in_two_derived_tables(holder):
+    sql = ROW_CAST_COLLISION_SETUP + """
+    INSERT INTO dest (x, y)
+    SELECT (s.r).x, (u.r).x
+    FROM (SELECT ROW(t1.a, t1.b)::t AS r FROM t1) s, (SELECT ROW(t2.a + 1, t2.b)::t AS r FROM t2) u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x, y) SELECT t1.a AS x, t2.a + 1 AS y FROM public.t1 AS t1, public.t2 AS t2"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "column[public.dest.x]"],
+        ["column[public.t2.a]", "function[ADD]", "column[public.dest.y]"],
+        ["literal[1]", "function[ADD]", "column[public.dest.y]"],
+    ]
+
+
+def test__row_cast_same_alias_column_in_a_derived_table_that_is_not_a_row(holder):
+    sql = ROW_CAST_COLLISION_SETUP + """
+    INSERT INTO dest (x, y) SELECT (s.r).x, u.r FROM (SELECT ROW(t1.a, t1.b)::t AS r FROM t1) s, (SELECT 5 AS r) u;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x, y) SELECT t1.a AS x, u.r AS y FROM public.t1 AS t1, (SELECT 5 AS r) AS u"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "column[public.dest.x]"],
+        ["literal[5]", "column[u.r]", "column[public.dest.y]"],
+    ]
+
+
+def test__row_cast_same_derived_table_alias_in_different_scopes(holder):
+    sql = ROW_CAST_COLLISION_SETUP + """
+    INSERT INTO dest (x, y)
+    SELECT (s.r).x, (SELECT (s.r).x FROM (SELECT ROW(t2.a + 1, t2.b)::t AS r FROM t2) s LIMIT 1)
+    FROM (SELECT ROW(t1.a, t1.b)::t AS r FROM t1) s;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x, y) SELECT t1.a AS x, "
+        "(SELECT t2.a + 1 AS x FROM public.t2 AS t2 LIMIT 1) AS y FROM public.t1 AS t1"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "column[public.dest.x]"],
+        ["column[public.t2.a]", "function[ADD]", "column[public.dest.y]"],
+        ["literal[1]", "function[ADD]", "column[public.dest.y]"],
+    ]
+
+
+def test__row_cast_field_access_through_a_star_passthrough(holder):
+    sql = ROW_CAST_COLLISION_SETUP + """
+    INSERT INTO dest (x, y)
+    WITH c AS (SELECT ROW(t1.a, t1.b)::t AS r FROM t1)
+    SELECT (d.r).x, (d.r).x FROM (SELECT * FROM c) d;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.dest (x, y) WITH c AS (SELECT t1.a AS x FROM public.t1 AS t1) "
+        "SELECT c.x AS x, c.x AS y FROM c AS c"
+    )
+    assert h.paths == [
+        ["column[public.t1.a]", "column[c.x]", "column[public.dest.x]"],
+        ["column[public.t1.a]", "column[c.x]", "column[public.dest.y]"],
+    ]

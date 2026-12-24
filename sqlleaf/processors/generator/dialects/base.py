@@ -40,14 +40,12 @@ from sqlleaf.models.query import TableQuery
 from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
+from sqlleaf.processors.binder import RelationSymbol
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
-from sqlleaf.util.scope import get_lateral_source, get_select_scopes, get_subquery_scope
+from sqlleaf.util.scope import get_select_scopes, get_subquery_scope
 
 logger = logging.getLogger("sqlleaf")
-
-# Scopes that can be nested inside another scope
-NESTED_SCOPE_TYPES = frozenset({ScopeType.SUBQUERY, ScopeType.SET_OPERATION, ScopeType.DERIVED_TABLE, ScopeType.CTE})
 
 
 class SingleDispatchMethodLogger(singledispatchmethod):
@@ -498,7 +496,7 @@ class BaseGenerator:
 
                 scope = t.cast(Scope, gen_ctx.scope)
                 query = base.this
-                subquery_scope = next((s for s in scope.subquery_scopes if s.expression == query), None)
+                subquery_scope = next((s for s in scope.subquery_scopes if s.expression is query), None)
                 if subquery_scope is None:
                     return
 
@@ -601,13 +599,13 @@ class BaseGenerator:
         expr = expr.unnest()
         scope = gen_ctx.scope
 
-        if (
-            isinstance(expr, (exp.Column, exp.TableColumn))
-            and not expr.args.get("table")
-            and isinstance(scope, Scope)
-            and expr.name in scope.selected_sources
-        ):
-            return exp.column(field.copy(), table=expr.this.copy())
+        if isinstance(expr, (exp.Column, exp.TableColumn)) and not expr.args.get("table") and isinstance(scope, Scope):
+            binder = gen_ctx.binder
+            # The generator's own scope is paired with the binder's by its expression
+            binder_scope = ex.find_enclosing_scope(scope.expression, binder.scopes)
+            row_source = None if binder_scope is None else binder.find_row_alias(expr, binder_scope)
+            if row_source is not None:
+                return exp.column(field.copy(), table=row_source[0].copy())
 
         row = RowConstructor.from_expression(expr, gen_ctx.query.object_mapping)
         if row is not None and row.is_function and row.cast is not None:
@@ -652,13 +650,7 @@ class BaseGenerator:
             and (self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY))
         ):
             # A UDTF such as 'string_agg(my_table)'
-            source_table = dict(scope.references).get(expr.name)  # Should be UNNEST()
-
-            # A subquery inside a LATERAL reads the row of a source of the outer query
-            outer = scope.parent
-            while source_table is None and outer is not None:
-                source_table = get_lateral_source(outer, expr.name)
-                outer = outer.parent
+            source_table, symbol = gen_ctx.binder.find_table_column_source(expr)
 
             parent = (
                 ColumnNode(
@@ -667,6 +659,7 @@ class BaseGenerator:
                     table=expr.name,
                     column=expr.name,
                     source=source_table,
+                    symbol=symbol,
                 )
                 .with_context(gen_ctx)
                 .with_positions(pos_ctx)
@@ -677,42 +670,13 @@ class BaseGenerator:
         else:
             raise exception.GeneratorError(f"Unexpected scope type: {scope.scope_type}")
 
+
+
     @process.register
     def process_column(
         self, expr: exp.Column, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        source_table = None
-        scope = gen_ctx.scope
-
-        if scope and isinstance(scope, Scope):
-            # Lateral queries are processed differently
-            if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
-                source_table = get_lateral_source(scope, expr.table)
-
-            else:
-                source_table = dict(scope.references).get(expr.table)
-
-                if not source_table and scope.scope_type in NESTED_SCOPE_TYPES:
-                    # Check the scope's parents recursively for the actual source.
-                    # This occurs in a subquery, e.g. SELECT ((SELECT r.name)) FROM fruit.raw r
-                    # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
-                    # or in a subquery inside a lateral, e.g. SELECT (SELECT s.v FROM LATERAL (SELECT r.name AS v) s) FROM fruit.raw r
-                    parent = scope.parent
-                    while parent:
-                        source_table = dict(parent.references).get(expr.table)
-                        if not source_table:
-                            source_table = get_lateral_source(parent, expr.table)
-
-                        if source_table or parent.scope_type not in NESTED_SCOPE_TYPES | {ScopeType.UDTF}:
-                            break
-                        parent = parent.parent
-
-            if source_table:
-                if not isinstance(
-                    source_table,
-                    (exp.Table, exp.Subquery, exp.Select, exp.SetOperation, exp.Lateral, exp.Unnest),
-                ):
-                    raise exception.GeneratorError(message=f"Unexpected source type: {type(source_table)}")
+        source_table, symbol = gen_ctx.binder.find_column_source(expr, gen_ctx.scope)
 
         parent = (
             ColumnNode(
@@ -721,6 +685,7 @@ class BaseGenerator:
                 table=expr.table,
                 column=expr.name,
                 source=source_table,
+                symbol=symbol,
             )
             .with_context(gen_ctx)
             .with_positions(pos_ctx)

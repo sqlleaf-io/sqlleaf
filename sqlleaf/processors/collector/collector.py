@@ -14,7 +14,7 @@ from sqlleaf.models.query import *
 from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import transformer
-from sqlleaf.processors.transformer.expressions.functional_notation import rewrite_functional_notation_columns
+from sqlleaf.processors.transformer.expressions import functional_notation as fn
 from sqlleaf.processors.qualifier import expander
 
 logger = logging.getLogger("sqlleaf")
@@ -330,7 +330,7 @@ def _resolve_call_sites(
         return
     else:
         annotate_types(query.statement, dialect=dialect, schema=object_mapping)
-        rewrite_functional_notation_columns(query.statement, object_mapping)
+        fn.rewrite_functional_notation_columns(query.statement, object_mapping)
 
         for subst_stmt, stmt_index in substitute.substitute_udf(query):
             process_statement(subst_stmt, dialect, object_mapping, stmt_index, parent_holder=holder)

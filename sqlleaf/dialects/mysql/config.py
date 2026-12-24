@@ -11,6 +11,15 @@ class MySQLConfig(DialectConfig):
     DEFAULT_PROCEDURE_LANGUAGE = "SQL"
     SUPPORTS_SELECT_INTO_TABLE = False
 
+    def iter_default_column_names(self, elems: list[t.Any]) -> t.Generator[str]:
+        """
+        Generates the default column names of a VALUES list, which are 0-based in MySQL.
+
+        Example: 2 elements -> `column_0, column_1`.
+        """
+        for i in range(len(elems)):
+            yield f"column_{i}"
+
 
 # Wrap a function parameter parser so that it also accepts IN, OUT, and INOUT parameter modes
 def with_parameter_modes(parse_function_parameter: t.Callable) -> t.Callable:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlglot.dialects.postgres import Postgres
 from sqlglot.tokens import Token
 
+from sqlleaf.dialects.config import DialectConfig
 from sqlleaf.dialects.plpgsql.p_generator import PlPgSQLGenerator
 from sqlleaf.dialects.plpgsql.p_parser import PlPgSQLParser
 from sqlleaf.dialects.plpgsql.p_tokenizer import PLPGSQL_KEYWORD_TOKEN_NAMES, TokenType
@@ -146,3 +147,9 @@ class PlPgSQL(Postgres):
     Parser = PlPgSQLParser
 
 plpgsql = PlPgSQL
+
+
+class PlPgSQLConfig(DialectConfig):
+    DIALECT = "plpgsql"
+    # A name that is both a variable and a column is ambiguous, which is the default of `plpgsql.variable_conflict`
+    VARIABLE_CONFLICT = "error"

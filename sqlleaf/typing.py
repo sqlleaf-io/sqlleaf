@@ -88,3 +88,21 @@ class TableSubtype(StrEnum):
 class TableFormat(StrEnum):
     REGULAR = auto()
     ICEBERG = auto()
+
+
+class NameKind(StrEnum):
+    """
+    The meaning of a name/identifier in a query.
+    """
+
+    # The name refers to a FROM item as a whole row.
+    # Example: `p` in `SELECT p FROM items p`
+    ALIAS = auto()
+
+    # The name could mean more than one thing.
+    # Example: `a` in `SELECT a FROM t1, t2` when both expose `a`
+    AMBIGUOUS = auto()
+
+    # The name reads a column exposed by exactly one FROM item in its scope.
+    # Example: `a` in `SELECT a FROM items p`
+    COLUMN = auto()

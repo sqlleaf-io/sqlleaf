@@ -276,3 +276,28 @@ def test__insert_select_star_with_warn_on_error(holder):
         ["star[*]", "column[fruit.raw.name]"],
     ]
     assert [InsertQuery] == h.query_types
+
+
+def test__insert_on_conflict_excluded_reads_column_of_joined_table(holder):
+    sql = """
+    CREATE TABLE t (id int PRIMARY KEY, name text, note text);
+    CREATE TABLE s (id int, name text);
+    CREATE TABLE w (id int, note text);
+    INSERT INTO t (id, name, note)
+    SELECT s.id, s.name, UPPER(note)
+    FROM s JOIN w ON s.id = w.id
+    ON CONFLICT (id)
+    DO UPDATE SET note = EXCLUDED.note;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.holders[-1].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.t (note) SELECT UPPER(w.note) AS note FROM public.s AS s JOIN public.w AS w ON s.id = w.id"
+    )
+    assert h.paths == [
+        ["column[public.s.id]", "column[public.t.id]"],
+        ["column[public.s.name]", "column[public.t.name]"],
+        ["column[public.w.note]", "function[UPPER]", "column[public.t.note]"],
+        ["column[public.w.note]", "function[UPPER]", "column[public.t.note]"],
+    ]

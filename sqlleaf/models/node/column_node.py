@@ -13,7 +13,9 @@ from sqlleaf.models.context import GeneratorContext
 from sqlleaf.models.node import NodeAttributes, NodeKind
 from sqlleaf.typing import TableOrScopeType, TableSubtype, TableType
 from sqlleaf.util.expression import unwrap_relation
-from sqlleaf.util.scope import get_lateral_scope
+
+if t.TYPE_CHECKING:
+    from sqlleaf.processors.binder import RelationSymbol
 
 logger = logging.getLogger("sqlleaf")
 
@@ -35,6 +37,7 @@ class ColumnNode(NodeAttributes):
         subkind: str = "",
         data_type: str = "",
         source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None = None,
+        symbol: RelationSymbol | None = None,
     ) -> None:
         super().__init__(name=column, data_type=data_type)
         self.catalog = catalog
@@ -47,6 +50,8 @@ class ColumnNode(NodeAttributes):
         self.metadata_field: str | None = None
         self.source_scope: TableOrScopeType | exp.Selectable | None = None
         self._source = source
+        # The relation the binder found for the column, or None for a column the generator built itself
+        self._symbol = symbol
         # The names of the field of a stored composite column that this node stands for, e.g. ('q', 'x') for `v:q.x`
         self.field_path: tuple[str, ...] = ()
 
@@ -151,19 +156,18 @@ class ColumnNode(NodeAttributes):
         inspecting the query's scope and the table mapping.
         """
         scope = gen_ctx.scope
+        alias = table
 
         # logical_source is what we use to determine CTE/UDTF etc.
         logical_source = source
-        if isinstance(scope, Scope):
-            # Always try to get the Scope from sources if it exists for this alias
-            logical_source = scope.sources.get(table) or source
+        if owner := self._find_owner_scope(scope):
+            # The binder says which relation the column reads, and the scope that exposes it
+            scope, alias = owner, self._symbol.name
+            logical_source = scope.sources.get(alias) or source
 
-            if not isinstance(logical_source, Scope) and (lateral_scope := get_lateral_scope(scope.parent, table)):
-                logical_source = lateral_scope
-
-            if not logical_source:
-                # Nested 'rows_from' queries have their aliases in 'references'
-                logical_source = dict(scope.references).get(table)
+        if isinstance(scope, Scope) and not logical_source:
+            # Nested 'rows_from' queries have their aliases in 'references'
+            logical_source = dict(scope.references).get(alias)
 
         self.source_scope = logical_source
 
@@ -171,31 +175,45 @@ class ColumnNode(NodeAttributes):
         if (
             logical_source is not None
             and isinstance(scope, Scope)
-            and table not in scope.sources
-            and table in dict(scope.references)
+            and alias not in scope.sources
         ):
             self.parent_kind = TableType.DERIVED_TABLE
             return
 
         # Determine logical properties (CTE, UDTF, Derived Table)
-        if self._set_kind_of_derived_table(logical_source, table, gen_ctx):
+        if self._set_kind_of_derived_table(logical_source):
             return
 
         # Determine physical properties (TABLE, VIEW, etc.)
         self._set_kind_of_physical_table(catalog, schema, table, source or logical_source, gen_ctx)
 
+    def _find_owner_scope(self, scope: Scope | None) -> Scope | None:
+        """
+        Find the generator's scope that exposes the relation the binder found for the column, which is
+        `scope` or one of its parents. Returns None when the column has no binder relation.
+
+        Example: for `SELECT (SELECT r.x) FROM items r`, the owner of `r.x` is the outer SELECT's scope.
+        """
+        if self._symbol is None:
+            return None
+
+        while isinstance(scope, Scope):
+            if scope.expression is self._symbol.scope.expression:
+                return scope
+
+            scope = scope.parent
+        return None
+
     def _set_kind_of_derived_table(
         self,
         source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None,
-        table: str,
-        gen_ctx: GeneratorContext,
     ) -> bool:
         """
         Identify if the source is a logical entity such as a CTE, UDTF, or derived table and set its properties.
         """
         if isinstance(source, Scope):
             if source.scope_type == ScopeType.CTE:
-                self._set_cte_properties(source, table, gen_ctx)
+                self._set_cte_properties()
                 return True
 
             if source.scope_type == ScopeType.DERIVED_TABLE:
@@ -223,42 +241,26 @@ class ColumnNode(NodeAttributes):
 
         return False
 
-    def _set_cte_properties(self, source: Scope, table: str, gen_ctx: GeneratorContext) -> None:
+    def _set_cte_properties(self) -> None:
         """
         Resolve and set properties specific to Common Table Expressions, including recursive and materialized status.
+        The CTE is the definition of the relation that the binder found for the column.
+
+        Example: for `WITH RECURSIVE c AS (..) SELECT c.v FROM c`, the column `c.v` gets the subkind `recursive`.
         """
         self.parent_kind = TableType.CTE
         logger.debug("Set node to be a CTE.")
 
-        # Check if it's recursive or materialized
-        if not source.parent:
-            return
+        cte = None if self._symbol is None else self._symbol.definition
+        if not isinstance(cte, exp.CTE):
+            # A recursive CTE's read of itself binds to the first branch of its UNION, which has no definition
+            raise exception.InvalidQueryError(message=f"Cannot find the definition of the CTE '{self.table}'.")
 
-        scope = gen_ctx.scope
-        if not isinstance(scope, Scope):
-            return
-
-        selected_table, _ = scope.selected_sources.get(table, (None, None))
-        if not selected_table:
-            # Try the regular sources; may occur when column nested inside subquery references a CTE outside itself
-            # In this case, skip it.
-            selected_source = scope.sources.get(table)
-            if isinstance(selected_source, Scope) and selected_source.scope_type == ScopeType.CTE:
-                return
-            else:
-                message = f"Table '{table}' is referenced but there is no FROM containing it."
-                raise exception.MappingError(message=message)
-
-        for cte in source.parent.ctes:
-            if cte.alias_or_name == selected_table.name:
-                if cte.args.get("materialized"):
-                    self.parent_subkind = TableSubtype.MATERIALIZED
-                else:
-                    with_ = cte.parent
-                    if isinstance(with_, exp.With) and with_.recursive:
-                        logger.debug("Set node to be a recursive CTE.")
-                        self.parent_subkind = TableSubtype.RECURSIVE
-                break
+        if cte.args.get("materialized"):
+            self.parent_subkind = TableSubtype.MATERIALIZED
+        elif isinstance(cte.parent, exp.With) and cte.parent.recursive:
+            logger.debug("Set node to be a recursive CTE.")
+            self.parent_subkind = TableSubtype.RECURSIVE
 
     def _set_kind_of_physical_table(
         self,

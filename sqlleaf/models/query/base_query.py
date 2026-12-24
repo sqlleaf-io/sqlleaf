@@ -9,6 +9,7 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception, mappings
+from sqlleaf.util import expression as ex
 from sqlleaf.util import helpers
 from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
@@ -231,9 +232,9 @@ class Query:
             table = table.this
         if not isinstance(table, exp.Table) or table.db:
             return None
-        return next(
-            (cte for cte in self.get_ctes() if cte.alias_or_name == table.name and isinstance(cte, exp.CTE)), None
-        )
+        ctes = self.get_ctes()
+        index = ex.find_cte_index(ctes, table.name)
+        return None if index is None else ctes[index]
 
     def get_sources(self) -> list[exp.Expr]:
         """

@@ -34,6 +34,7 @@ class PostgresConfig(DialectConfig):
     ]
     SUPPORTS_COMPOSITE_TYPES = True
     SUPPORTS_SELECT_INTO_TABLE = True
+    VARIABLE_CONFLICT = "error"
     SYSTEM_FUNCTIONS = {
         "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
         "json_array_elements": ["value"],
@@ -85,6 +86,63 @@ class PostgresConfig(DialectConfig):
         if name in VARIADIC_FUNCTIONS:
             return arity >= max(a for n, a in FUNCTIONS if n == name)
         return False
+
+    def preserve_output_names(self, root: exp.Expr) -> None:
+        """
+        Keep PostgreSQL's implicit names, e.g. `?column?` instead of `_col_0`.
+
+        Example:
+            `SELECT (SELECT 1 + 2)` keeps the inner projection named `?column?`.
+        """
+        for values in root.find_all(exp.Values):
+            alias = values.args.get("alias")
+
+            if isinstance(values.parent, exp.Subquery) and isinstance(values.parent.parent, exp.Lateral):
+                alias = values.parent.parent.args.get("alias")
+
+            if alias and values.expressions:
+                width = len(values.expressions[0].expressions)
+                alias.set(
+                    "columns",
+                    alias.columns + [exp.to_identifier(f"column{i + 1}") for i in range(len(alias.columns), width)],
+                )
+
+        for select in root.find_all(exp.Select):
+            if select is root:
+                continue
+
+            for projection in select.expressions[:]:
+                value = projection.unnest()
+                if isinstance(projection, exp.Alias) or value.is_star or isinstance(value, exp.Column):
+                    continue
+
+                name = _get_implicit_projection_name(value) or exp.to_identifier("?column?", quoted=True)
+                # The projection is moved, not copied: a copy would replace the scalar subqueries inside it, and the
+                # scopes of the originals could no longer be paired with their qualified twins
+                projection.replace(exp.Alias(this=exp.Null(), alias=name)).set("this", projection)
+
+
+def _get_implicit_projection_name(value: exp.Expr) -> exp.Identifier | None:
+    """Get an implicit PostgreSQL column name when known, e.g. `LOWER(x)` gives `lower`.
+
+    Example:
+        `LOWER(name)` yields the identifier `lower`.
+    """
+    while isinstance(value, exp.Cast):
+        value = value.this.unnest()
+    if isinstance(value, exp.Dot):
+        value = value.expression
+    if isinstance(value, exp.Identifier):
+        return value.copy()
+    if isinstance(value, exp.Column):
+        return value.this.copy()
+    if isinstance(value, exp.Anonymous):
+        return value.this.copy() if isinstance(value.this, exp.Identifier) else exp.to_identifier(value.name)
+    if isinstance(value, exp.Func):
+        name, paren, _ = value.sql(dialect="postgres").partition("(")
+        if paren and name.isidentifier():
+            return exp.to_identifier(name.lower())
+    return None
 
 
 # sqlglot is missing pseudocolumns for Postgres

@@ -21,13 +21,13 @@ def test_offset(holder):
     assert h.nodes == [
         "series[]",
         "function[UNNEST]",
-        "column[s.tags]",
+        "column[source.tags]",
         "column[tag.off]",
         "column[tag.tag]",
         "column[target.name]",
         "column[target.pos]",
     ]
     assert h.paths == [
-        ["column[s.tags]", "function[UNNEST]", "column[tag.tag]", "column[target.name]"],
+        ["column[source.tags]", "function[UNNEST]", "column[tag.tag]", "column[target.name]"],
         ["series[]", "column[tag.off]", "column[target.pos]"],
     ]

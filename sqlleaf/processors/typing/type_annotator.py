@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.util.expression import find_enclosing, get_row_alias, get_unnest, is_ambiguous_column, unwrap_relation
-from sqlleaf.util.scope import build_row_scopes
+from sqlleaf.typing import NameKind
+from sqlleaf.util.expression import find_enclosing_scope, get_unnest, unwrap_relation
+from sqlleaf.util.scope import find_source_scope
 from sqlleaf.processors.typing.type_resolver import (
     get_composite_table,
     get_row_type,
@@ -15,6 +18,9 @@ from sqlleaf.processors.typing.type_resolver import (
     lookup_composite_fields,
     try_lookup_udf_call,
 )
+
+if TYPE_CHECKING:
+    from sqlleaf.processors.binder import RelationBinder
 
 ANNOTATED_EXPRESSIONS = (
     exp.Column,
@@ -32,7 +38,7 @@ ANNOTATED_EXPRESSIONS = (
 
 
 def annotate_statement(
-    statement: exp.Expr, mapping: ObjectMapping, overwrite_types: bool = False
+    statement: exp.Expr, mapping: ObjectMapping, overwrite_types: bool = False, binder: RelationBinder | None = None
 ) -> CompositeTypeAnnotator | None:
     """Annotate a statement's types in place: sqlglot's types first, then PostgreSQL composite types.
 
@@ -44,7 +50,7 @@ def annotate_statement(
     annotate_types(statement, dialect=mapping.dialect, schema=mapping, overwrite_types=overwrite_types)
     if not mapping.dialect_config.SUPPORTS_COMPOSITE_TYPES:
         return None
-    annotator = CompositeTypeAnnotator(statement, mapping)
+    annotator = CompositeTypeAnnotator(statement, mapping, binder)
     annotator.annotate()
     return annotator
 
@@ -52,13 +58,20 @@ def annotate_statement(
 class CompositeTypeAnnotator:
     """Infer the composite types of a statement's expressions and store them on `.type`.
 
+    The scopes come from a RelationBinder, shared with the caller's other rewrites when one is passed in.
+    The binder must reflect the statement as it is now, so call `binder.refresh()` after a rewrite first.
+
     Example: `CompositeTypeAnnotator(stmt, mapping).type_of(column)` gives `pair` for a `pair` column.
     """
 
-    def __init__(self, statement: exp.Expr, mapping: ObjectMapping) -> None:
+    def __init__(self, statement: exp.Expr, mapping: ObjectMapping, binder: RelationBinder | None = None) -> None:
+        from sqlleaf.processors.binder import RelationBinder  # deferred: the binder imports the qualifier, which imports this module
+
         self.statement = statement
         self.mapping = mapping
-        self.resolvers = {key: Resolver(scope, mapping) for key, scope in build_row_scopes(statement).items()}
+        self.binder = binder or RelationBinder(statement, mapping)
+        self.resolvers = {key: Resolver(scope, mapping) for key, scope in self.binder.scopes.items()}
+        self._resolver_by_scope = {id(resolver.scope): resolver for resolver in self.resolvers.values()}
         self._cache: dict[tuple[int, int], tuple[exp.Expr, exp.DataType | None]] = {}
 
     def annotate(self) -> None:
@@ -76,7 +89,7 @@ class CompositeTypeAnnotator:
         Example: `unnest(i.tags)` with `tags pair[]` gives `pair`.
         """
         expression = expression.unnest()
-        resolver = resolver or find_enclosing(expression, self.resolvers)
+        resolver = resolver or find_enclosing_scope(expression, self.resolvers)
         key = (id(expression), id(resolver))
         cached = self._cache.get(key)
         if cached is not None and cached[0] is expression:
@@ -132,31 +145,30 @@ class CompositeTypeAnnotator:
         return self.type_of(projections[0].unalias(), self.resolvers.get(id(source)))
 
     def _infer_column(self, expression: exp.Column, resolver: Resolver) -> exp.DataType | None:
-        """Infer a column's composite type, trying each enclosing resolver in turn.
+        """Infer a column's composite type: a qualified column from its source, a bare name by what the binder says it is.
 
-        Falls back to SQLGlot's own inferred type when no candidate resolver can answer.
+        Falls back to sqlglot's own inferred type when nothing claims the column.
 
         Example: `p.items` inside a scalar subquery can resolve against an outer `FROM items p`.
         """
-        for candidate in (resolver, *resolver.outer_resolvers()):
-            table = get_column_table_name(expression, candidate)
+        if expression.table:
+            # Not `lookup`: it reads the relation's columns, and the qualifier calls this annotator while qualifying
+            owner_scope = find_source_scope(expression.table, resolver.scope)
+            if owner_scope is None:
+                return expression.type
+            return self._infer_from_source(expression, expression.table, self._resolver_by_scope[id(owner_scope)])
 
-            if not expression.table and is_inside_source(expression, candidate, table):
-                if expression.name in candidate.scope.selected_sources:
-                    return get_row_type(expression.name, candidate)
-                continue
+        binding = self.binder.resolve_name(expression.name, resolver.scope, within=expression)
+        if binding is None:
+            return expression.type
+        if binding.kind is NameKind.AMBIGUOUS:
+            return None
 
-            alias = None if table else get_row_alias(expression, candidate)
-            if alias is not None:
-                return get_row_type(alias.name, candidate) or self._infer_unnest_row(alias.name, candidate)
-
-            if table in candidate.scope.selected_sources:
-                return self._infer_from_source(expression, table, candidate)
-
-            if not expression.table and is_ambiguous_column(expression.name, candidate):
-                return None
-
-        return expression.type
+        symbol = binding.symbol
+        owner = self._resolver_by_scope[id(symbol.scope)]
+        if binding.kind is NameKind.COLUMN:
+            return self._infer_from_source(expression, symbol.name, owner)
+        return get_row_type(symbol) or self._infer_unnest_row(symbol.name, owner)
 
     def _infer_from_source(self, expression: exp.Column, table: str, resolver: Resolver) -> exp.DataType | None:
         """Infer a column's type from the table or derived-table source bound to `table`.
@@ -198,7 +210,7 @@ class CompositeTypeAnnotator:
     def _infer_array(self, expression: exp.Array | exp.ArrayAgg, resolver: Resolver | None) -> exp.DataType | None:
         """Infer an array's type from its first element.
 
-        Falls back to SQLGlot's own inferred type when the element's type can't be determined.
+        Falls back to sqlglot's own inferred type when the element's type can't be determined.
 
         Example: `ARRAY[p.items]` gives an array of `p.items`'s type.
         """
@@ -213,7 +225,7 @@ class CompositeTypeAnnotator:
     ) -> exp.DataType | None:
         """Infer an array element's type from an indexing, EXPLODE, or UNNEST operation.
 
-        Falls back to SQLGlot's own inferred type when the array's own type can't be determined.
+        Falls back to sqlglot's own inferred type when the array's own type can't be determined.
 
         Example: `UNNEST(p.items)` gives the element type of `p.items`.
         """
@@ -238,7 +250,7 @@ class CompositeTypeAnnotator:
     def _infer_call(self, expression: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
         """Infer a function call's return type, covering record-populating and user-defined functions.
 
-        Falls back to SQLGlot's own inferred type when the call has no known return type.
+        Falls back to sqlglot's own inferred type when the call has no known return type.
 
         Example: `make_pair(1, 2)` gives the user-defined function's declared return type.
         """
@@ -251,15 +263,6 @@ class CompositeTypeAnnotator:
 
         udf = try_lookup_udf_call(call, self.mapping)
         return udf.return_type if udf and udf.return_type is not None else expression.type
-
-
-def is_inside_source(expression: exp.Expr, resolver: Resolver, table: str) -> bool:
-    """Whether the expression sits inside the derived table or lateral subquery bound to `table`, which cannot see its own alias.
-
-    Example: `u` in `FROM users u, LATERAL (SELECT u) s` is inside `s`, so it can't mean `s.u`.
-    """
-    source = resolver.scope.selected_sources.get(table, (None, None))[1]
-    return isinstance(source, Scope) and find_enclosing(expression, {id(source.expression): source}) is not None
 
 
 def find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.Expr | None:
@@ -306,14 +309,3 @@ def is_composite_type(data_type: exp.DataType | None) -> bool:
     while isinstance(data_type, exp.DataType) and data_type.is_type(exp.DType.ARRAY) and data_type.expressions:
         data_type = data_type.expressions[0]
     return get_composite_table(data_type) is not None
-
-
-def get_column_table_name(column: exp.Column, resolver: Resolver) -> str:
-    """Return a column's table name, as written or else as resolved by the resolver, or "" if unknown.
-
-    Example: `p.items` gives `p`; a bare `items` over `FROM items_t p` gives `p`.
-    """
-    if column.table:
-        return column.table
-    identifier = resolver.get_table(column)
-    return identifier.name if identifier is not None else ""

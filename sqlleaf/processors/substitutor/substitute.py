@@ -3,6 +3,7 @@ import typing as t
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope, traverse_scope
 from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf.util.log import transformation
@@ -17,6 +18,9 @@ from sqlleaf.processors.transformer.expressions.row import (
     transform_row_function_to_subquery,
 )
 from sqlleaf.util.column import get_expression_for_column
+from sqlleaf.dialects.config import get_dialect_config
+from sqlleaf.processors.binder import RelationBinder
+from sqlleaf.util.scope import find_source_scope
 
 logger = logging.getLogger("sqlleaf")
 
@@ -179,14 +183,15 @@ def substitute_cursor_parameters(
     params = [FunctionParam(name=arg.this.name, type=arg.args.get("kind")) for arg in cursor_args]
     params_from_variables = {param.name: object_mapping.variables.get_variable(param.name, raise_on_missing=False) for param in params}
     param_map, positional_map = _build_parameter_maps(args=call_args or [], params=params, params_from_variables=params_from_variables)
-    return substitute_parameters(cursor_query, None, param_map, positional_map)
+    return substitute_parameters(cursor_query, None, param_map, positional_map, object_mapping=object_mapping)
 
 
 def substitute_parameters(
     expr: exp.Expr,
-    query: UserDefinedFunctionQuery,
+    query: UserDefinedFunctionQuery | None,
     param_map: dict[str, exp.Expr],
     positional_map: dict[str, exp.Expr],
+    object_mapping: mappings.ObjectMapping | None = None,
 ) -> exp.Expr:
     """
     Replaces parameter references within an expression and its child expressions with their corresponding arguments.
@@ -207,16 +212,126 @@ def substitute_parameters(
         if param_id in positional_map:
             return positional_map[param_id].copy()
 
-    # 2. Walk and replace all references in the expression tree
+    # 2. Keep the arguments' qualifiers from being captured by aliases declared in the body
+    _rename_conflicting_aliases(expr, [*param_map.values(), *positional_map.values()])
+
+    # 3. Bind every parameter reference once, against the body as written
+    if object_mapping is None and query is not None:
+        object_mapping = query.object_mapping
+    bound = _bind_parameters(expr, param_map, query.function_name if query else None, object_mapping)
+
+    # 4. Walk and replace the bound references in the expression tree
     for subnode in expr.walk():
-        _substitute_parameter_node(subnode, query, param_map, positional_map)
+        _substitute_parameter_node(subnode, bound, param_map, positional_map)
 
     return expr
 
 
+def _bind_parameters(
+    body: exp.Expr,
+    param_map: dict[str, exp.Expr],
+    function_name: str | None,
+    object_mapping: mappings.ObjectMapping | None,
+) -> dict[int, exp.Column]:
+    """
+    Finds the columns in `body` that refer to a parameter, keyed by `id(column)`.
+
+    Like Postgres, a name is first looked up in the query scopes (innermost to outermost, including CTEs and
+    derived tables), and only falls back to the parameter if no source provides it. A column qualified with the
+    function name (`fn.param`) always refers to the parameter, unless a source has that alias.
+
+    The returned columns are kept alive by the dict so that their ids cannot be reused during substitution.
+
+    Example:
+        Body: `SELECT (SELECT x FROM other) FROM src`, parameter `x`, where only `src` has column `x`
+        -> `{}`, since `x` is bound to `src.x`
+    """
+    if not param_map:
+        return {}
+
+    scope_of = {id(column): scope for scope in traverse_scope(body) for column in scope.columns}
+    bound = {}
+    for column in body.find_all(exp.Column):
+        if column.name.lower() not in param_map:
+            continue
+
+        scope = scope_of.get(id(column))
+        if not column.table:
+            is_parameter = scope is None or not _is_provided_by_sources(column.name, scope, object_mapping)
+        elif function_name and not column.db and column.table.lower() == function_name.lower():
+            is_parameter = scope is None or find_source_scope(column.table, scope) is None
+        else:
+            is_parameter = False
+
+        if is_parameter:
+            bound[id(column)] = column
+    return bound
+
+
+def _is_provided_by_sources(name: str, scope: Scope | None, object_mapping: mappings.ObjectMapping | None) -> bool:
+    """
+    Whether a column called `name` is exposed by a source of `scope` or of any scope it can be correlated to.
+
+    Example: in `SELECT (SELECT x FROM other) FROM src`, `x` is provided by `src` when looked up from the inner scope.
+    """
+    while scope is not None:
+        sources = [*(source for _, source in scope.selected_sources.values()), *dict(scope.lateral_sources).values()]
+        if any(_does_source_provide_column(name, source, object_mapping) for source in sources):
+            return True
+        scope = scope.parent if scope.can_be_correlated else None
+    return False
+
+
+def _does_source_provide_column(
+    name: str, source: exp.Expr | Scope, object_mapping: mappings.ObjectMapping | None
+) -> bool:
+    """
+    Whether a FROM source (a table, or the Scope of a CTE/derived table) has a column called `name`.
+
+    Example: for the CTE `WITH c AS (SELECT 1 AS x) ...`, `x` is provided.
+    """
+    name = name.lower()
+    expression = source.expression if isinstance(source, Scope) else source
+
+    for node in (expression, expression.parent):
+        if alias_columns := getattr(node, "alias_column_names", None):
+            return name in {c.lower() for c in alias_columns}
+
+    if isinstance(source, Scope):
+        if not isinstance(expression, exp.Query):
+            return False
+        selects = [s.lower() for s in expression.named_selects]
+        if "*" in selects:
+            return any(_does_source_provide_column(name, s, object_mapping) for _, s in source.selected_sources.values())
+        return name in selects
+
+    if object_mapping is None or not isinstance(source, exp.Table) or not isinstance(source.this, exp.Identifier):
+        return False
+    table_query = object_mapping.lookup_table_query(source, raise_on_missing=False)
+    return table_query is not None and name in {c.name.lower() for c in table_query.get_column_defs()}
+
+
+def _rename_conflicting_aliases(body: exp.Expr, arguments: list[exp.Expr]) -> None:
+    """
+    Renames sources declared in `body` whose alias equals a column qualifier used by an argument,
+    so that inlining the argument cannot capture it.
+
+    Example:
+        Body: `SELECT p + s.b FROM other s`, argument: `s.a` -> body becomes `SELECT p + s_2.b FROM other s_2`
+    """
+    qualifiers = {column.table for arg in arguments for column in arg.find_all(exp.Column) if column.table}
+    declared = {
+        node.args["alias"].name
+        for node in body.find_all(exp.Table, exp.Subquery, exp.Lateral, exp.Unnest, exp.Values)
+        if node.args.get("alias") is not None
+    }
+    for alias in sorted(qualifiers & declared):
+        ex.rename_source_alias(body, alias, ex.create_fresh_alias(body, alias, reserved=qualifiers))
+
+
 def _substitute_parameter_node(
     node: exp.Expr,
-    query: UserDefinedFunctionQuery,
+    bound: dict[int, exp.Column],
     param_map: dict[str, exp.Expr],
     positional_map: dict[str, exp.Expr],
 ) -> None:
@@ -230,19 +345,9 @@ def _substitute_parameter_node(
     replacement = None
 
     # 1. Determine if this node is a parameter reference and find its replacement
-    if isinstance(node, exp.Column) and not node.table:
-        col_name = node.this.name.lower()
-        if col_name in param_map:
-            # In Postgres, if a param name matches a column name in a query with a
-            # FROM clause, the column takes precedence.
-            parent_select = node.find_ancestor(exp.Select)
-            if parent_select:
-                for table in parent_select.find_all(exp.Table):
-                    table_query = query.object_mapping.lookup_table_query(table)
-                    if table_query and col_name in [c.name for c in table_query.get_column_defs()]:
-                        return
-
-            replacement = param_map[col_name]
+    if isinstance(node, exp.Column):
+        if id(node) in bound:
+            replacement = param_map[node.name.lower()]
     elif isinstance(node, exp.Parameter):
         param_id = node.this.name
         if param_id in positional_map:
@@ -263,11 +368,14 @@ def _substitute_parameter_node(
 
     # 3. Handle member access (e.g. SELECT x.name)
     elif isinstance(node, exp.Dot):
-        _replace_dot_reference(node, param_map, positional_map)
+        _replace_dot_reference(node, bound, param_map, positional_map)
 
 
 def _replace_dot_reference(
-    node: exp.Dot, param_map: dict[str, exp.Expr], positional_map: dict[str, exp.Expr]
+    node: exp.Dot,
+    bound: dict[int, exp.Column],
+    param_map: dict[str, exp.Expr],
+    positional_map: dict[str, exp.Expr],
 ) -> None:
     """
     Replacements related to member access on parameters (e.g., $1.field -> table.field).
@@ -280,7 +388,7 @@ def _replace_dot_reference(
     left = node.left
     sub = (
         param_map.get(left.this.name.lower())
-        if isinstance(left, exp.Column) and not left.table
+        if isinstance(left, exp.Column) and not left.table and id(left) in bound
         else positional_map.get(left.this.name)
         if isinstance(left, (exp.Parameter, exp.Placeholder))
         else None
@@ -497,7 +605,6 @@ def _create_subquery_with_alias(
     replacement_expr: exp.Expr, columns: list[exp.Identifier], alias: str = "t"
 ) -> exp.Subquery:
     """Creates a Subquery with a table alias and the given column names."""
-    # TODO: prevent conflict with alias 't'
     return exp.Subquery(
         this=replacement_expr,
         alias=exp.TableAlias(this=exp.Identifier(this=alias, quoted=False), columns=columns),
@@ -526,7 +633,7 @@ def _transform_udf_to_subquery_if_table_reference(
         return
 
     if query.return_columns:
-        alias = _get_alias(node) or "t"
+        alias = _get_alias(node) or ex.create_fresh_alias(node, "t")
         table_alias = node.parent.args.get("alias")
         if table_alias and table_alias.columns:
             columns = [c.copy() for c in table_alias.columns]
@@ -854,8 +961,15 @@ def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
     if isinstance(statement, pgexp.PGDeclareItem) and (statement.args.get("cursor") or statement.args.get("cursor_args")):
         return
 
+    object_mapping = query.object_mapping
+    conflict_rule = get_dialect_config(query.dialect).VARIABLE_CONFLICT
+    # The scope of each column, and the scope of the target and sources of UPDATE/MERGE statements, as written
+    binder = RelationBinder(statement, object_mapping)
+    row_scopes = binder.scopes
+    scope_of = {id(column): scope for scope in row_scopes.values() for column in scope.columns}
+
     for column in list(statement.find_all(exp.Column)):
-        if column.parent is None:
+        if column.parent is None or _is_assignment_target(column):
             continue
 
         # If the column is on the LHS of an assignment or declaration, skip it.
@@ -871,24 +985,67 @@ def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
                 continue
 
         table_name = column.table
+        scopes = _get_column_scopes(column, scope_of, row_scopes)
 
         if table_name:
-            table_query = query.object_mapping.lookup_table_query(
-                table=exp.to_table(table_name), raise_on_missing=False
-            )
-            if not table_query:
-                variable = query.object_mapping.variables.get_variable(table_name, raise_on_missing=False)
-                if variable is not None and isinstance(variable, exp.Query):
-                    replacement = exp.Dot(this=_as_subquery(variable), expression=exp.to_identifier(column.name))
-                    logger.debug(f"Replacing field access '{column.sql(query.dialect)}' with '{replacement.sql(query.dialect)}'")
-                    column.replace(replacement)
+            variable = object_mapping.variables.get_variable(table_name, raise_on_missing=False)
+            if not isinstance(variable, exp.Query):
+                continue
+            if any(find_source_scope(table_name, scope) for scope in scopes):
+                if not _does_variable_win(column, conflict_rule):
                     continue
+            replacement = exp.Dot(this=_as_subquery(variable), expression=exp.to_identifier(column.name))
+            logger.debug(f"Replacing field access '{column.sql(query.dialect)}' with '{replacement.sql(query.dialect)}'")
+            column.replace(replacement)
+        else:
+            variable = object_mapping.variables.get_variable(column.name, raise_on_missing=False)
+            if variable is None:
+                continue
+            if any(_is_provided_by_sources(column.name, scope, object_mapping) for scope in scopes):
+                if not _does_variable_win(column, conflict_rule):
+                    continue
+            logger.debug(f"Replacing column '{column.name}' with variable '{str(variable)}'")
+            column.replace(variable.copy())
 
-        if not table_name:
-            variable = query.object_mapping.variables.get_variable(column.name, raise_on_missing=False)
-            if variable is not None:
-                logger.debug(f"Replacing column '{column.name}' with variable '{str(variable)}'")
-                column.replace(variable.copy())
+
+def _is_assignment_target(column: exp.Column) -> bool:
+    """
+    Whether a column is the target of a `SET` or `ON CONFLICT DO UPDATE SET` assignment, which names a column of the
+    table being written and never refers to a variable.
+
+    Example: in `UPDATE tgt SET name = src.a`, `name` is a target; in `SET other = name`, `name` is not.
+    """
+    parent = column.parent
+    return isinstance(parent, exp.EQ) and parent.this is column and isinstance(parent.parent, (exp.Update, exp.OnConflict))
+
+
+def _get_column_scopes(column: exp.Column, scope_of: dict[int, Scope], row_scopes: dict[int, Scope]) -> list[Scope]:
+    """
+    Returns the scopes whose sources a column can refer to: its query scope, and the target and sources of the
+    enclosing UPDATE/MERGE, which sqlglot does not scope.
+
+    Example: for `UPDATE tgt SET x = (SELECT y FROM src) WHERE z = 1`, `y` sees `src` and `z` sees `tgt`.
+    """
+    dml = column.find_ancestor(exp.Merge) or column.find_ancestor(exp.Update)
+    candidates = [scope_of.get(id(column)), row_scopes.get(id(dml)) if dml is not None else None]
+    return [scope for scope in candidates if scope is not None]
+
+
+def _does_variable_win(column: exp.Column, conflict_rule: str) -> bool:
+    """
+    Applies the dialect's rule to a reference that is both a variable and a column of a source, and returns whether
+    the variable is the one referred to. An ambiguous reference is an error, as in PL/pgSQL.
+
+    Example: with rule 'use_column', `a` in `SELECT a FROM src` (where `src` has `a`) is the column, so returns False.
+    """
+    if conflict_rule == "use_variable":
+        return True
+    if conflict_rule == "error":
+        exception.raise_error(
+            exception.InvalidQueryError,
+            f'Column reference "{column.sql()}" is ambiguous. It could refer to either a variable or a table column.',
+        )
+    return False
 
 
 def _substitute_placeholders(statement: exp.Expr, arguments: t.Sequence[exp.Expr], object_mapping: mappings.ObjectMapping) -> exp.Expr:

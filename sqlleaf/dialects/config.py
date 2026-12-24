@@ -28,6 +28,9 @@ class DialectConfig:
     TEMPORARY_TABLE_PREFIX: str = ""
     # The language of procedures that do not declare one explicitly
     DEFAULT_PROCEDURE_LANGUAGE: str = ""
+    # How a variable that has the same name as a column of a source in the query is resolved: 'error' (the reference is
+    # ambiguous, as in PL/pgSQL), 'use_variable' (the variable wins, as in MySQL) or 'use_column' (the column wins)
+    VARIABLE_CONFLICT: t.Literal["error", "use_variable", "use_column"] = "use_variable"
     # The functions that take a sequence name as their first argument (e.g. nextval('my_seq'))
     SEQUENCE_FUNCTIONS: list[str] = []
     # The functions that expand a JSON record's fields into columns (e.g. json_populate_record(NULL::pair, '{}'))
@@ -79,6 +82,22 @@ class DialectConfig:
             exp.ColumnDef(this=exp.to_identifier(name), kind=exp.DataType.build(kind, self.DIALECT))
             for name, kind in self.METADATA_FIELDS[suffix].items()
         ]
+
+    def preserve_output_names(self, root: exp.Expr) -> None:
+        """
+        Keeps the implicit output names that the dialect gives to unaliased projections. Does nothing by default.
+
+        Example: `PostgresConfig` names the inner projection of `SELECT (SELECT 1 + 2)` as `?column?`.
+        """
+
+    def iter_default_column_names(self, elems: list[t.Any]) -> t.Generator[str]:
+        """
+        Generates the default column names of a VALUES list, one per element.
+
+        Example: 2 elements -> `column1, column2`; MySQL gives `column_0, column_1`.
+        """
+        for i in range(len(elems)):
+            yield f"column{i + 1}"
 
 
 def get_dialect_config(dialect: str) -> DialectConfig:

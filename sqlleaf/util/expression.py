@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp
 from sqlglot.optimizer import Scope
-from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
 from sqlleaf.dialects.config import get_dialect_config
@@ -67,24 +68,6 @@ def is_table_position(node: exp.Expr) -> bool:
             return child.arg_key == "laterals"
         child = parent
     return False
-
-
-def get_owning_relation(node: exp.Expr) -> exp.CTE | exp.Subquery | exp.Lateral | None:
-    """
-    Get the closest CTE, or derived table / lateral in table position, that a node is part of.
-
-    Scalar subqueries are skipped.
-
-    Example: for `x` in `FROM (SELECT (SELECT 1) AS x) AS q`, the owner is the derived table `q`, not the scalar subquery.
-    """
-    ancestor = node.parent
-    while ancestor is not None:
-        if isinstance(ancestor, exp.CTE):
-            return ancestor
-        if isinstance(ancestor, (exp.Subquery, exp.Lateral)) and is_table_position(ancestor):
-            return ancestor
-        ancestor = ancestor.parent
-    return None
 
 
 def copy_expression[E: exp.Expr](expr: E) -> E:
@@ -288,31 +271,15 @@ def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool)
             raise exception.InvalidQueryError(message="'location' is required for ICEBERG CTAS tables")
 
 
-def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifier | None:
-    if resolver is None:
-        return None
-    if isinstance(argument, exp.TableColumn):
-        alias = argument.this
-    elif isinstance(argument, exp.Column) and argument.is_star:
-        alias = argument.args.get("table")
-    elif isinstance(argument, exp.Column) and not argument.table:
-        if argument.name not in resolver.scope.selected_sources or argument.name in resolver.all_columns:
-            return None
-        alias = argument.this
-    else:
-        return None
-    return alias if alias is not None and alias.name in resolver.scope.selected_sources else None
+def find_cte_index(ctes: list[exp.Expr], name: str) -> int | None:
+    """Find the position of the CTE called `name` in a WITH list.
 
-
-def is_ambiguous_column(name: str, resolver: Resolver) -> bool:
-    """Check whether a bare identifier's source can't be conclusively determined.
-
-    Example: `total` is ambiguous when two FROM sources both expose a `total` column.
+    Example: `find_cte_index(with_.expressions, "c")` is 1 for `WITH a AS (..), c AS (..)`.
     """
-    return name in resolver.all_columns or resolver.has_unknown_sources
+    return next((i for i, cte in enumerate(ctes) if isinstance(cte, exp.CTE) and cte.alias_or_name == name), None)
 
 
-def find_enclosing[T](node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
+def find_enclosing_scope(node: exp.Expr | None, by_id: dict[int, Scope]) -> Scope | None:
     """Walk up from a node, inclusive, to the nearest ancestor registered in `by_id` by its identity.
 
     Example: `find_enclosing(column, {id(select): scope})` returns `scope` when `column` sits inside `select`.
@@ -346,14 +313,74 @@ def attach_derived_table(select: exp.Select, derived: exp.Select, name: str) -> 
     sources += [join.this for join in select.args.get("joins") or []]
     existing = {source.alias: source for source in sources if isinstance(source, exp.Subquery)}
     alias, count = name, 1
-    while alias in existing:
-        if existing[alias].this == derived:
-            return alias
+
+    while alias in existing and existing[alias].this != derived:
         count += 1
         alias = f"{name}_{count}"
+
+    if alias in existing:
+        return alias
+
+    alias = create_fresh_alias(select, alias)
     subquery = derived.subquery(alias, copy=False)
+
     if select.args.get("from_"):
         select.join(subquery, join_type="cross", copy=False)
     else:
         select.from_(subquery, copy=False)
     return alias
+
+
+def get_declared_names(expr: exp.Expr) -> set[str]:
+    """
+    Returns the lower-cased names of every table, CTE, alias and column qualifier in the whole tree containing `expr`.
+
+    Example:
+        `get_declared_names(SELECT a.x FROM src AS a)` -> {"src", "a"}
+    """
+    root = expr.root()
+    names: set[str] = set()
+    for node in root.find_all(exp.Table, exp.TableAlias, exp.CTE, exp.Subquery, exp.Column):
+        if isinstance(node, exp.Column):
+            if node.table:
+                names.add(node.table.lower())
+        elif isinstance(node, exp.Table):
+            names.add(node.name.lower())
+            if node.alias:
+                names.add(node.alias.lower())
+        elif node.alias_or_name:
+            names.add(node.alias_or_name.lower())
+    return names
+
+
+def create_fresh_alias(scope_root: exp.Expr, base: str, reserved: t.Iterable[str] = ()) -> str:
+    """
+    Returns `base`, or `base_2`, `base_3`, ... so that it clashes with no name declared anywhere in the tree of
+    `scope_root` (tables, CTEs, aliases, outer scopes) nor with `reserved`.
+
+    Example:
+        `create_fresh_alias(SELECT 1 FROM t, "t")` -> "t_2"
+    """
+    taken = get_declared_names(scope_root) | {name.lower() for name in reserved}
+    alias, count = base, 1
+    while alias.lower() in taken:
+        count += 1
+        alias = f"{base}_{count}"
+    return alias
+
+
+def rename_source_alias(scope_root: exp.Expr, old: str, new: str) -> None:
+    """
+    Renames every source aliased `old` under `scope_root` to `new`, together with the columns qualified by it.
+
+    Example:
+        `rename_source_alias(SELECT s.b FROM other AS s, "s", "s_2")` -> `SELECT s_2.b FROM other AS s_2`
+    """
+    for node in scope_root.find_all(exp.Table, exp.Subquery, exp.Lateral, exp.Unnest, exp.Values):
+        alias = node.args.get("alias")
+        if alias is not None and alias.name == old:
+            alias.set("this", exp.to_identifier(new))
+
+    for column in scope_root.find_all(exp.Column):
+        if column.table == old:
+            column.set("table", exp.to_identifier(new))

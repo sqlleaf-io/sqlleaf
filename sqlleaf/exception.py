@@ -75,6 +75,10 @@ class GraphError(SqlLeafException):
     pass
 
 
+class StaleBindingError(SqlLeafException):
+    pass
+
+
 PRINT_FULL_EXCEPTION = False
 
 
