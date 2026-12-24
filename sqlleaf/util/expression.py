@@ -4,6 +4,7 @@ import typing as t
 
 from sqlglot import exp
 from sqlglot.optimizer import Scope
+from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
 from sqlleaf.dialects.config import get_dialect_config
@@ -25,7 +26,7 @@ def unwrap_expression(expr: exp.Expr) -> exp.Expr:
 
 def unwrap_relation(source: exp.Expr | Scope | None) -> exp.Expr | None:
     """
-    Get the relation behind a Scope and a LATERAL.
+    Get the relation behind a Scope and a LATERAL. A relation is a source of rows.
 
     Example: the Scope of `LATERAL UNNEST(t.arr) AS u(x)` -> `UNNEST(t.arr)`
     """
@@ -130,8 +131,10 @@ def restore_temporary_prefix(statement: exp.Expr) -> exp.Expr:
             identifier.set("this", prefix + identifier.this)
             identifier.set("temporary", None)
             identifier.set("global_", None)
+
     for into in statement.find_all(exp.Into):
         into.set("temporary", None)
+
     return statement
 
 
@@ -279,7 +282,7 @@ def find_cte_index(ctes: list[exp.Expr], name: str) -> int | None:
     return next((i for i, cte in enumerate(ctes) if isinstance(cte, exp.CTE) and cte.alias_or_name == name), None)
 
 
-def find_enclosing_scope(node: exp.Expr | None, by_id: dict[int, Scope]) -> Scope | None:
+def find_enclosing_scope[T: Resolver | Scope](node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
     """Walk up from a node, inclusive, to the nearest ancestor registered in `by_id` by its identity.
 
     Example: `find_enclosing(column, {id(select): scope})` returns `scope` when `column` sits inside `select`.
@@ -384,3 +387,21 @@ def rename_source_alias(scope_root: exp.Expr, old: str, new: str) -> None:
     for column in scope_root.find_all(exp.Column):
         if column.table == old:
             column.set("table", exp.to_identifier(new))
+
+
+def is_named_table(source: exp.Expr | Scope | None) -> bool:
+    """
+    Whether an expression is a named table.
+
+    Example: `items` in `SELECT FROM items`
+    """
+    return isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier)
+
+
+def is_table_function(source: exp.Expr | Scope | None) -> bool:
+    """
+    Whether an expression table function call.
+
+    Example: `generate_series` in `SELECT FROM generate_series(1, 3) g` is a table function
+    """
+    return isinstance(source, exp.Table) and not isinstance(source.this, exp.Identifier)

@@ -7,19 +7,26 @@ from functools import cached_property
 import sqlglot
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect
-from sqlglot.optimizer import build_scope, normalize_identifiers
-from sqlglot.optimizer.annotate_types import annotate_types
+from sqlglot.optimizer import build_scope
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from sqlleaf import exception
 from sqlleaf.exception import StaleBindingError
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.processors.qualifier import qualifier
-from sqlleaf.processors.qualifier.functions import qualify_function_columns
+from sqlleaf.processors.qualifier.qualifier import normalize_annotate_and_qualify
 from sqlleaf.typing import NameKind
 from sqlleaf.util import expression as ex
-from sqlleaf.util.scope import _enclosing_scopes, find_source_scope
+from sqlleaf.util.expression import is_named_table, is_table_function
+from sqlleaf.util.scope import enclosing_scopes, find_source_scope
+
+"""
+A symbol table for names in SQL expressions.
+It is a lazy, read-through memo cache with manual invalidation.
+Symbols are added on demand, but the qualified copies that supply their column lists are built all at once, the first time any column list is needed.
+Nothing is written back to the statement or to the ObjectMapping.
+The original statement is never mutated; qualification happens on a copy.
+"""
 
 
 @dataclass(eq=False)
@@ -153,7 +160,7 @@ class RelationBinder:
 
         return scopes
 
-    def refresh(self) -> None:
+    def invalidate(self) -> None:
         """
         Discard the qualified copies and symbols so the next lookup sees the statement as it is now.
         Call it after a rewrite that changes what a relation exposes. A rewrite that only swaps nodes and keeps
@@ -175,16 +182,16 @@ class RelationBinder:
 
         Example: expanding `VALUES (p.*)` to `VALUES (p.a, p.b)` without `refresh()` fails the next lookup.
         """
-        if self._snapshot_shape is None or not _is_checking():
+        if self._snapshot_shape is None or not _stale_check_enabled():
             return
 
-        if _get_shape(self.statement) != self._snapshot_shape:
+        if _statement_fingerprint(self.statement) != self._snapshot_shape:
             raise StaleBindingError(
                 f"Relation shape changed since the binder snapshot; call refresh() after the rewrite: "
                 f"{self.statement.sql(dialect=self.mapping.dialect)}"
             )
 
-    def owner_of(self, node: exp.Expr) -> RelationSymbol | None:
+    def find_enclosing_relation(self, node: exp.Expr) -> RelationSymbol | None:
         """
         Find the relation that a node is part of: the nearest enclosing CTE, or derived table or LATERAL in table
         position. Scalar subqueries are skipped. The result is None outside any such relation, and for a CTE that
@@ -207,12 +214,13 @@ class RelationBinder:
         for scope in readers:
             for alias, (_, relation) in scope.selected_sources.items():
                 if isinstance(relation, Scope) and relation.expression is body:
-                    return self.lookup(alias, scope)
+                    return self.symbol_for_alias(alias, scope)
         return None
 
-    def lookup(self, alias: str, scope: Scope) -> RelationSymbol | None:
+    def symbol_for_alias(self, alias: str, scope: Scope) -> RelationSymbol | None:
         """
-        Find the relation named `alias`, walking out through correlated parent scopes.
+        Find the relation named `alias` by walking out through correlated parent scopes, and then
+        creates and caches the symbol.
 
         Example: in `SELECT (SELECT p.x) FROM items p`, looking up `p` from the inner scope finds `items p`.
         """
@@ -225,7 +233,7 @@ class RelationBinder:
         if key not in self._symbols:
             node, relation = owner.selected_sources[alias]
             node = node.parent if isinstance(node.parent, exp.Subquery) else node
-            columns = self._get_columns(owner, alias, node, relation)
+            columns = self._read_columns_of_relation(owner, alias, node, relation)
             self._symbols[key] = RelationSymbol(alias, owner, relation, columns)
 
         return self._symbols[key]
@@ -234,9 +242,14 @@ class RelationBinder:
         """
         Check whether the visible source can be null-extended by an outer join in this scope.
 
+        Null extension is how an outer join fills in the side that has no matching row. A row with no partner on the
+        other side is still kept, and every column of the missing side is set to NULL. A LEFT join null-extends its
+        right side, a RIGHT join its left side, and a FULL join both. A source on a null-extended side is nullable.
+
         `scope` must be one of the binder's scopes.
 
-        Example: In `FROM t q LEFT JOIN t p ON FALSE`, `p` is nullable and `q` is not.
+        Example: In `FROM t q LEFT JOIN t p ON FALSE`, no row of `p` ever matches, so each row of `q` is kept with
+        `p` set to NULL. `p` is nullable and `q` is not.
         """
         owner = find_source_scope(alias, scope)
         if owner is None:
@@ -244,7 +257,7 @@ class RelationBinder:
         _, nullable = _get_join_sources(owner.expression)
         return alias in nullable
 
-    def find_relation_of(self, column: exp.Column) -> RelationSymbol | None:
+    def find_column_relation(self, column: exp.Column) -> RelationSymbol | None:
         """
         Find the relation a column reads from, or None when that is unknown or ambiguous.
 
@@ -260,29 +273,25 @@ class RelationBinder:
             return None
 
         if column.table:
-            return self.lookup(column.table, scope)
+            return self.symbol_for_alias(column.table, scope)
 
-        binding = self.resolve_name(column.name, scope, within=column)
+        binding = self.classify_name(column.name, scope, within=column)
         return binding.symbol if binding is not None and binding.kind is NameKind.COLUMN else None
 
-    def find_pseudocolumn_owner(self, column: exp.Column) -> RelationSymbol | None:
+    def find_table_alias_for_pseudocolumn(self, column: exp.Column) -> RelationSymbol | None:
         """
         Find the table that a bare pseudocolumn (`xmin`) belongs to: the nearest scope that has tables, since only
         tables have pseudocolumns. The answer is None when that scope has several tables, or when no scope has one.
 
         Example: in `SELECT xmin FROM (SELECT 1 AS r) s, items i`, `xmin` belongs to `i`.
         """
-        for scope in _enclosing_scopes(ex.find_enclosing_scope(column, self.scopes)):
-            tables = [
-                alias
-                for alias, (_, source) in scope.selected_sources.items()
-                if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier)
-            ]
+        for scope in enclosing_scopes(ex.find_enclosing_scope(column, self.scopes)):
+            tables = [alias for alias, (_, source) in scope.selected_sources.items() if is_named_table(source)]
             if tables:
-                return self.lookup(tables[0], scope) if len(tables) == 1 else None
+                return self.symbol_for_alias(tables[0], scope) if len(tables) == 1 else None
         return None
 
-    def find_target_relation(self) -> RelationSymbol | None:
+    def find_update_target(self) -> RelationSymbol | None:
         """
         Find the relation that the statement's UPDATE modifies, as seen by the columns of its SET and FROM clauses.
         The result is None when the statement is not an UPDATE of a table.
@@ -294,22 +303,24 @@ class RelationBinder:
         target = self.statement.this if isinstance(self.statement, exp.Update) else None
         if scope is None or not isinstance(target, exp.Table):
             return None
-        return self.lookup(target.alias_or_name, scope)
+        return self.symbol_for_alias(target.alias_or_name, scope)
 
-    def lookup_from(self, name: str, node: exp.Expr) -> RelationSymbol | None:
+    def lookup_alias_at(self, name: str, node: exp.Expr) -> RelationSymbol | None:
         """
-        Find the relation that an alias names when it is used from `node`, or None when unknown. `node` is either
-        an expression inside the statement, or the expression of a scope. A scope expression finds its own scope,
-        so this also answers for a column the generator built itself, which is not part of the statement.
+        Find the relation that an alias names when it is used from `node`, or None when unknown.
+
+        `node` is either an expression inside the statement, or the expression of a scope. A scope
+        expression finds its own scope, so this also answers for a column the generator built itself,
+        which is not part of the statement.
 
         Example: in `SELECT string_agg(r) FROM items r`, looking up `r` from the function finds `items r`.
         Example: for a generated `p.first_name` read in `SELECT .. FROM items p`, looking up `p` from that SELECT
         finds `items p`.
         """
         scope = ex.find_enclosing_scope(node, self.scopes)
-        return None if scope is None else self.lookup(name, scope)
+        return None if scope is None else self.symbol_for_alias(name, scope)
 
-    def find_table_column_source(self, expr: exp.TableColumn) -> tuple[exp.Expr | None, RelationSymbol | None]:
+    def find_table_value_source(self, expr: exp.TableColumn) -> tuple[exp.Expr | None, RelationSymbol | None]:
         """
         Find the FROM item that a table-valued name such as `string_agg(my_table)` refers to, and the binder's
         relation for it. The qualifier creates these names inside the statement, so they are looked up from their
@@ -317,12 +328,14 @@ class RelationBinder:
 
         Example: in `SELECT string_agg(r) FROM items r`, the source of `r` is the `items r` Table.
         """
-        symbol = self.lookup_from(expr.name, expr)
+        symbol = self.lookup_alias_at(expr.name, expr)
         if not symbol:
             return None, None
         return symbol.source, symbol
 
-    def find_column_source(self, expr: exp.Column, scope: Scope) -> tuple[exp.Expr | None, RelationSymbol | None]:
+    def find_column_source_and_symbol(
+        self, expr: exp.Column, scope: Scope
+    ) -> tuple[exp.Expr | None, RelationSymbol | None]:
         """
         Find the FROM item that a column reads from, and the binder's relation for it. A column the generator
         built itself is looked up from the scope it is read in; one without a scope has no source.
@@ -330,9 +343,9 @@ class RelationBinder:
         Example: in `SELECT r.x FROM items r`, the source of `r.x` is the `items r` Table.
         """
         if expr.root() is self.statement:
-            symbol = self.find_relation_of(expr)
+            symbol = self.find_column_relation(expr)
         elif isinstance(scope, Scope) and expr.table:
-            symbol = self.lookup_from(expr.table, scope.expression)
+            symbol = self.lookup_alias_at(expr.table, scope.expression)
         else:
             symbol = None
 
@@ -352,7 +365,7 @@ class RelationBinder:
 
         Example: in `WITH c AS (SELECT 1 AS r) SELECT d.r FROM (SELECT * FROM c) d`, `d.r` is defined by `c`.
         """
-        symbol = self.find_relation_of(column)
+        symbol = self.find_column_relation(column)
         while symbol is not None and isinstance(symbol.relation, Scope):
             select = symbol.relation.expression
             if not isinstance(select, exp.Select):
@@ -363,36 +376,39 @@ class RelationBinder:
                 inner = projection.unalias()
                 if not isinstance(inner, exp.Column) or inner.is_star:
                     return symbol
-                symbol = self.find_relation_of(inner)
+                symbol = self.find_column_relation(inner)
                 continue
 
-            symbol = self._follow_star(symbol, column)
+            symbol = self._find_star_relation(symbol, column)
         return symbol
 
-    def _follow_star(self, symbol: RelationSymbol, column: exp.Column) -> RelationSymbol | None:
+    def _find_star_relation(self, symbol: RelationSymbol, column: exp.Column) -> RelationSymbol | None:
         """
-        Step through the single `*` of a query's projections to the relation that supplies `column`, or None when
-        there is not exactly one star or the supplier is unknown or ambiguous.
+        Find the relation that supplies a column through a '*'.
+        Returns None when there is not exactly one star or the supplier is unknown or ambiguous.
 
-        Example: for `d` in `FROM (SELECT * FROM c) d`, following `r` gives `c`; for `SELECT t.*, u.*` it gives None.
+        Examples:
+            - `FROM (SELECT * FROM c) d`, following `r` gives `c`;
+            - `SELECT t.*, u.*`, following `d` gives None.
         """
         scope = symbol.relation
         stars = [p for p in scope.expression.expressions if p.is_star]
         if len(stars) != 1:
             return None
 
-        qualifier = stars[0].table if isinstance(stars[0], exp.Column) else ""
-        if qualifier:
-            return self.lookup(qualifier, scope)
+        star = stars[0]
+        if isinstance(star, exp.Column) and star.table:
+            return self.symbol_for_alias(star.table, scope)
 
-        candidates = [self.lookup(alias, scope) for alias in scope.selected_sources]
-        candidates = [c for c in candidates if c.columns is None or column.name in c.columns]
-        if len(candidates) != 1 or candidates[0].columns is None:
+        suppliers = [self.symbol_for_alias(alias, scope) for alias in scope.selected_sources]
+        candidates = [s for s in suppliers if s.columns is None or column.name in s.columns]
+        if len(candidates) != 1:
             return None
 
-        return candidates[0]
+        supplier = candidates[0]
+        return supplier if supplier.columns is not None else None
 
-    def resolve_name(self, name: str, scope: Scope, within: exp.Expr | None = None) -> NameBinding | None:
+    def classify_name(self, name: str, scope: Scope, within: exp.Expr | None = None) -> NameBinding | None:
         """
         Decide what a bare name refers to, walking out through correlated parent scopes. One rule, in this order,
         per scope:
@@ -415,11 +431,11 @@ class RelationBinder:
             # Names inside it resolve against the statement's row scope, which sees every FROM item.
             scope = ex.find_enclosing_scope(scope.expression.parent, self.scopes) or scope
 
-        for current in _enclosing_scopes(scope):
+        for current in enclosing_scopes(scope):
             owners, unknown = [], False
 
             for alias in current.selected_sources:
-                symbol = self.lookup(alias, current)
+                symbol = self.symbol_for_alias(alias, current)
                 if within is not None and isinstance(symbol.relation, Scope):
                     if ex.find_enclosing_scope(within, {id(symbol.relation.expression): symbol}) is not None:
                         continue
@@ -432,13 +448,15 @@ class RelationBinder:
             if owners:
                 return NameBinding(NameKind.COLUMN, owners[0]) if len(owners) == 1 else NameBinding(NameKind.AMBIGUOUS)
             if name in current.selected_sources:
-                return NameBinding(NameKind.ALIAS, self.lookup(name, current))
+                return NameBinding(NameKind.ALIAS, self.symbol_for_alias(name, current))
             if unknown:
                 return NameBinding(NameKind.AMBIGUOUS)
 
         return None
 
-    def find_row_alias(self, argument: exp.Expr, scope: Scope) -> tuple[exp.Identifier | None, RelationSymbol | None] | None:
+    def find_whole_row_reference(
+        self, argument: exp.Expr, scope: Scope
+    ) -> tuple[exp.Identifier | None, RelationSymbol | None] | None:
         """
         Find the FROM item that an expression names as a whole row, with the identifier that spells it. The answer
         is None when the expression is not a whole-row reference, or when a column of that name wins over the alias.
@@ -454,25 +472,27 @@ class RelationBinder:
         elif isinstance(argument, exp.Column) and argument.is_star:
             identifier = argument.args.get("table")
         elif isinstance(argument, exp.Column) and not argument.table:
-            binding = self.resolve_name(argument.name, scope, within=argument)
+            binding = self.classify_name(argument.name, scope, within=argument)
             if binding is None or binding.kind is not NameKind.ALIAS:
                 return None
             return argument.this, binding.symbol
         else:
             return None
 
-        symbol = None if identifier is None else self.lookup(identifier.name, scope)
+        symbol = None if identifier is None else self.symbol_for_alias(identifier.name, scope)
         return None if symbol is None else (identifier, symbol)
 
-    def _get_columns(self, scope: Scope, alias: str, node: exp.Expr, relation: exp.Expr | Scope) -> list[str] | None:
+    def _read_columns_of_relation(
+        self, scope: Scope, alias: str, node: exp.Expr, relation: exp.Expr | Scope
+    ) -> list[str] | None:
         """
         Read a relation's columns from the qualified copy of the statement.
 
         Example: for alias `t` in `SELECT t.a FROM t`, returns ["a"] when `t` has only column a.
         """
-        if (resolver := self._get_resolver(scope)) is not None:
+        if (resolver := self._get_resolver_for_scope(scope)) is not None:
             source = resolver.scope.sources.get(alias)
-            if isinstance(source, exp.Table) and not isinstance(source.this, exp.Identifier):
+            if is_table_function(source):
                 names = source.alias_column_names
             elif alias == "":
                 names = []
@@ -482,22 +502,22 @@ class RelationBinder:
             dialect = Dialect.get_or_raise(self.mapping.dialect)
             if dialect.EXCLUDES_PSEUDOCOLUMNS_FROM_STAR:
                 names = [name for name in names if name.upper() not in dialect.PSEUDOCOLUMNS]
-            if _is_usable(names):
+            if _has_real_column_names(names):
                 return names
 
-        return [] if _is_known_empty(node, relation, self.mapping) else None
+        return [] if _relation_has_known_columns(node, relation, self.mapping) else None
 
-    def _get_resolver(self, scope: Scope) -> Resolver | None:
+    def _get_resolver_for_scope(self, scope: Scope) -> Resolver | None:
         """
         Get the Resolver over the qualified copy of a scope.
 
         Example: the resolver of `SELECT t.* FROM t` lists the columns of `t` after the star is expanded.
         """
         if not self._resolvers:
-            self._qualify_copies()
+            self._set_resolvers()
         return self._resolvers.get(id(scope.expression))
 
-    def _qualify_copies(self) -> None:
+    def _set_resolvers(self) -> None:
         """
         Copy, qualify and scope every root expression once, and record a Resolver for each original scope.
 
@@ -505,13 +525,13 @@ class RelationBinder:
         """
         self._resolvers = {}
 
-        if _is_checking():
-            self._snapshot_shape = _get_shape(self.statement)
+        if _stale_check_enabled():
+            self._snapshot_shape = _statement_fingerprint(self.statement)
 
         for root, originals in self._group_scopes_by_root():
-            self._bind_root(root, originals)
+            self._set_resolvers_for_root(root, originals)
 
-    def _bind_root(self, root: exp.Expr, originals: list[Scope]) -> None:
+    def _set_resolvers_for_root(self, root: exp.Expr, originals: list[Scope]) -> None:
         """
         Qualify a copy of `root` and give each original scope the Resolver of its qualified twin.
 
@@ -526,7 +546,7 @@ class RelationBinder:
         twins = {id(original): twin for original, twin in zip(root.walk(), copy.walk())}
 
         try:
-            self._qualify(copy)
+            normalize_annotate_and_qualify(self.mapping, copy)
         except sqlglot.errors.OptimizeError:
             # TODO: avoid try/catch if possible as it catches many errors
             # sqlglot rejects some DML shapes, such as `UPDATE .. FROM r JOIN o`, so their scopes stay unbound
@@ -559,20 +579,6 @@ class RelationBinder:
 
         return list(groups.values())
 
-    def _qualify(self, root: exp.Expr) -> None:
-        """
-        Normalize, annotate and qualify a copy in place so its stars are expanded when the sources are known.
-
-        Example:
-            `SELECT t.* FROM t` becomes `SELECT t.a AS a, t.b AS b FROM t` when `t` has columns a and b.
-        """
-        dialect = self.mapping.dialect
-        normalize_identifiers.normalize_identifiers(root, dialect=dialect)
-        self.mapping.dialect_config.preserve_output_names(root)
-        annotate_types(root, dialect=dialect, schema=self.mapping, overwrite_types=False)
-        qualify_function_columns(root, self.mapping)
-        qualifier.apply_qualify(root, dialect, self.mapping, validate_columns=False, allow_partial_qualification=True)
-
 
 def _find_enclosing_definition(node: exp.Expr) -> exp.CTE | exp.Subquery | exp.Lateral | None:
     """
@@ -603,7 +609,15 @@ def _get_join_sources(expression: exp.Expr) -> tuple[set[str], set[str]]:
     """
     Collect visible aliases and nullable aliases from a FROM join tree.
 
-    Example: `a LEFT JOIN (b FULL JOIN c ON TRUE) ON FALSE` null-extends `b` and `c`.
+    A visible alias is any relation the FROM clause exposes to the query, including those on the right of a join.
+    A nullable alias is a visible relation that an outer join can NULL-extend, so its columns may be NULL.
+
+    Example:
+        1. In `a LEFT JOIN b ON a.id = b.id`,
+            `a` and `b` are visible, but only `b` is nullable, since the LEFT join keeps every row of `a`.
+        2. In `a LEFT JOIN (b FULL JOIN c ON TRUE) ON FALSE`,
+            `a`, `b` and `c` are visible, and `b` and `c` are nullable: the LEFT join null-extends its
+            whole right side, and the FULL join makes both of its sides nullable.
     """
     aliases, nullable = set(), set()
     if isinstance(expression, exp.Select):
@@ -630,14 +644,14 @@ def _get_join_sources(expression: exp.Expr) -> tuple[set[str], set[str]]:
     return aliases, nullable
 
 
-def _is_checking() -> bool:
+def _stale_check_enabled() -> bool:
     """
     Check whether the stale-snapshot debug check is on.
     """
     return os.environ.get("SQLLEAF_CHECK_BINDER", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _get_shape(statement: exp.Expr) -> int:
+def _statement_fingerprint(statement: exp.Expr) -> int:
     """
     Fingerprint what the relations of a statement expose: projection names, VALUES width, FROM sources and
     alias columns. Rewrites that keep this unchanged leave the binder's snapshot valid.
@@ -657,7 +671,7 @@ def _get_shape(statement: exp.Expr) -> int:
     return hash(tuple(shape))
 
 
-def _is_usable(columns: list[str]) -> bool:
+def _has_real_column_names(columns: list[str]) -> bool:
     """
     Check that column names are all known, named and unique so they can safely identify columns.
 
@@ -668,13 +682,13 @@ def _is_usable(columns: list[str]) -> bool:
     return not {"", "*", "?column?"}.intersection(columns)
 
 
-def _is_known_empty(node: exp.Expr, relation: exp.Expr | Scope, object_mapping: ObjectMapping) -> bool:
+def _relation_has_known_columns(node: exp.Expr, relation: exp.Expr | Scope, object_mapping: ObjectMapping) -> bool:
     """Check whether a FROM item is known to have no columns, as opposed to having unknown ones.
 
     Example:
         A table created with no column definitions is known empty; an unregistered table is not.
     """
-    if isinstance(relation, exp.Table) and isinstance(relation.this, exp.Identifier):
+    if is_named_table(relation):
         if node.alias_column_names:
             return False
 

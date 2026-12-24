@@ -40,7 +40,6 @@ from sqlleaf.models.query import TableQuery
 from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
-from sqlleaf.processors.binder import RelationSymbol
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
 from sqlleaf.util.scope import get_select_scopes, get_subquery_scope
@@ -603,7 +602,7 @@ class BaseGenerator:
             binder = gen_ctx.binder
             # The generator's own scope is paired with the binder's by its expression
             binder_scope = ex.find_enclosing_scope(scope.expression, binder.scopes)
-            row_source = None if binder_scope is None else binder.find_row_alias(expr, binder_scope)
+            row_source = None if binder_scope is None else binder.find_whole_row_reference(expr, binder_scope)
             if row_source is not None:
                 return exp.column(field.copy(), table=row_source[0].copy())
 
@@ -650,7 +649,7 @@ class BaseGenerator:
             and (self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY))
         ):
             # A UDTF such as 'string_agg(my_table)'
-            source_table, symbol = gen_ctx.binder.find_table_column_source(expr)
+            source_table, symbol = gen_ctx.binder.find_table_value_source(expr)
 
             parent = (
                 ColumnNode(
@@ -676,7 +675,7 @@ class BaseGenerator:
     def process_column(
         self, expr: exp.Column, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        source_table, symbol = gen_ctx.binder.find_column_source(expr, gen_ctx.scope)
+        source_table, symbol = gen_ctx.binder.find_column_source_and_symbol(expr, gen_ctx.scope)
 
         parent = (
             ColumnNode(

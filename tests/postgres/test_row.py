@@ -47,7 +47,7 @@ def test__row_source_columns_from_registered_composite_udf(holder):
     statement = parse_one("SELECT f.* FROM public.get_users() f", dialect=DIALECT)
     binder = RelationBinder(statement, mapping)
 
-    assert binder.lookup("f", binder.scopes[id(statement)]).columns == ["first_name", "last_name"]
+    assert binder.symbol_for_alias("f", binder.scopes[id(statement)]).columns == ["first_name", "last_name"]
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
         "SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m"
@@ -64,7 +64,7 @@ def test__row_source_columns_from_empty_table_ddl(holder):
     statement = parse_one("SELECT e.* FROM empty_source e", dialect=DIALECT)
     binder = RelationBinder(statement, mapping)
 
-    assert binder.lookup("e", binder.scopes[id(statement)]).columns == []
+    assert binder.symbol_for_alias("e", binder.scopes[id(statement)]).columns == []
     assert h.paths == []
 
 
@@ -125,7 +125,7 @@ def test__row_resolve_source_columns(sql, expected):
 
     binder = RelationBinder(statement, mapping)
 
-    assert binder.lookup("j", binder.scopes[id(statement)]).columns == expected
+    assert binder.symbol_for_alias("j", binder.scopes[id(statement)]).columns == expected
     assert statement == original
 
 

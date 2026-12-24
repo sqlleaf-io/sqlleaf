@@ -6,8 +6,8 @@ import typing as t
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types
 
-from sqlleaf.util.log import transformation
 from sqlleaf import exception, mappings
+from sqlleaf.util.log import transformation
 
 if t.TYPE_CHECKING:
     from sqlleaf.models.query.base_query import Query
@@ -114,7 +114,7 @@ def rename_returning_columns(statement: exp.CTE, child_table: exp.Table) -> None
                 col.set("table", exp.to_identifier(child_table.alias, quoted=False))
             else:
                 col.args["table"].pop()
-                if isinstance(col.this, exp.Star):
+                if col.is_star:
                     # optimize() needs Star(), not Column(Star())
                     col.replace(col.this)
 
@@ -151,11 +151,7 @@ def expand_output_star(query: Query, statement: exp.Expr) -> None:
     column_names = [c.name for c in table_query.get_column_defs()]
     expanded = []
     for expr in returning.expressions:
-        if (
-            isinstance(expr, exp.Column)
-            and isinstance(expr.this, exp.Star)
-            and expr.table.lower() in ("inserted", "deleted")
-        ):
+        if isinstance(expr, exp.Column) and expr.is_star and expr.table.lower() in ("inserted", "deleted"):
             expanded.extend(exp.column(name, table=expr.table) for name in column_names)
         else:
             expanded.append(expr)

@@ -29,6 +29,7 @@ def rewrite_functional_notation_columns(statement: exp.Expr, mapping: ObjectMapp
 
     binder = binder or RelationBinder(statement, mapping)
     annotator = CompositeTypeAnnotator(statement, mapping, binder)
+
     for node in reversed(list(statement.find_all(exp.Anonymous, exp.Column))):
         if isinstance(node, exp.Anonymous):
             _rewrite_call_as_field_access(node, annotator, binder)
@@ -51,7 +52,7 @@ def _rewrite_call_as_field_access(node: exp.Anonymous, annotator: CompositeTypeA
     resolver = find_enclosing_scope(node, annotator.resolvers)
     argument = node.expressions[0].unnest()
     field = node.this.copy() if isinstance(node.this, exp.Identifier) else exp.to_identifier(node.name.lower())
-    row_source = binder.find_row_alias(argument, resolver.scope) if resolver is not None else None
+    row_source = binder.find_whole_row_reference(argument, resolver.scope) if resolver is not None else None
     row_alias = None
 
     if row_source is not None:
@@ -81,7 +82,7 @@ def _rewrite_column_as_function_call(node: exp.Column, annotator: CompositeTypeA
     """
     mapping = annotator.mapping
     resolver = find_enclosing_scope(node, annotator.resolvers)
-    symbol = binder.lookup(node.table, resolver.scope) if resolver is not None else None
+    symbol = binder.symbol_for_alias(node.table, resolver.scope) if resolver is not None else None
     if symbol is None:
         return
 

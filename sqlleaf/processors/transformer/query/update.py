@@ -144,7 +144,7 @@ class UpdateTransformer(BaseQueryTransformer):
         for source_col, col in zip(original.find_all(exp.Column), inlined.find_all(exp.Column)):
             if col.table or col.find_ancestor(exp.Select):
                 continue
-            if (relation := binder.find_relation_of(source_col)) is not None:
+            if (relation := binder.find_column_relation(source_col)) is not None:
                 col.set("table", exp.to_identifier(relation.name))
 
     @transformation

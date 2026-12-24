@@ -9,6 +9,7 @@ from sqlglot.optimizer.simplify import simplify
 from sqlleaf.util.log import transformation
 from sqlleaf import exception, mappings
 from sqlleaf.util import expression as ex
+from sqlleaf.util.expression import is_named_table
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
 from sqlleaf.processors.qualifier.qualifier import apply_qualify
@@ -305,7 +306,7 @@ def _does_source_provide_column(
             return any(_does_source_provide_column(name, s, object_mapping) for _, s in source.selected_sources.values())
         return name in selects
 
-    if object_mapping is None or not isinstance(source, exp.Table) or not isinstance(source.this, exp.Identifier):
+    if object_mapping is None or not is_named_table(source):
         return False
     table_query = object_mapping.lookup_table_query(source, raise_on_missing=False)
     return table_query is not None and name in {c.name.lower() for c in table_query.get_column_defs()}

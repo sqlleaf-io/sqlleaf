@@ -83,7 +83,7 @@ class DialectConfig:
             for name, kind in self.METADATA_FIELDS[suffix].items()
         ]
 
-    def preserve_output_names(self, root: exp.Expr) -> None:
+    def set_alias_names(self, root: exp.Expr) -> None:
         """
         Keeps the implicit output names that the dialect gives to unaliased projections. Does nothing by default.
 

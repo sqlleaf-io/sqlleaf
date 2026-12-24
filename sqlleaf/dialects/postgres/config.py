@@ -87,7 +87,7 @@ class PostgresConfig(DialectConfig):
             return arity >= max(a for n, a in FUNCTIONS if n == name)
         return False
 
-    def preserve_output_names(self, root: exp.Expr) -> None:
+    def set_alias_names(self, root: exp.Expr) -> None:
         """
         Keep PostgreSQL's implicit names, e.g. `?column?` instead of `_col_0`.
 

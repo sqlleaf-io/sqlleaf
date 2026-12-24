@@ -584,6 +584,12 @@ class ObjectMapping(MappingSchema):
 
         return resolve_overloaded_procedure(call_args, candidates)
 
+    def match_callable_arguments_wrapper(self, args: list[exp.Expr], params: list[FunctionParam]) -> bool:
+        """
+        A wrapper to a function to avoid circular imports.
+        """
+        return match_callable_arguments(args, params)
+
 
 def resolve_overloaded_function(
     node: exp.Anonymous, candidates: list[UserDefinedFunctionQuery]
@@ -700,20 +706,25 @@ def match_callable_arguments(args: list[exp.Expr], params: list[FunctionParam]) 
     A trailing variadic parameter absorbs the remaining positional arguments.
     Bound input parameters are type-checked, while OUT parameters and NULL arguments match any type.
     """
+    # Split positional arguments from named ones (`name => value`)
     positional = [arg for arg in args if not isinstance(arg, (exp.Kwarg, exp.PropertyEQ))]
     named = [arg for arg in args if isinstance(arg, (exp.Kwarg, exp.PropertyEQ))]
 
+    # Parameters that take exactly one positional argument, excluding a trailing variadic one
     has_variadic = bool(params) and params[-1].is_variadic
     fixed_count = len(params) - 1 if has_variadic else len(params)
+    # Positional arguments beyond the fixed parameters are absorbed by the variadic parameter
     absorbed = [_get_call_arg_value(arg) for arg in positional[fixed_count:]]
     if absorbed and not has_variadic:
         return False
 
+    # Bind positional arguments in order and track which parameter indexes are already taken
     bound = {i: _get_call_arg_value(arg) for i, arg in enumerate(positional[:fixed_count])}
     taken = set(bound)
     if absorbed:
         taken.add(fixed_count)
 
+    # Bind named arguments by parameter name; unknown or already-bound names fail the match
     for arg in named:
         arg_key = arg.this if isinstance(arg, exp.Kwarg) else arg.left
         index = next((i for i, p in enumerate(params) if p.name.lower() == arg_key.name.lower()), None)
@@ -722,16 +733,24 @@ def match_callable_arguments(args: list[exp.Expr], params: list[FunctionParam]) 
         taken.add(index)
         bound[index] = _get_call_arg_value(arg)
 
+    # Validate each parameter against its binding
     for i, param in enumerate(params):
+        # Variadic slot: type-check all absorbed arguments together
         if absorbed and i == fixed_count:
             if not _match_variadic_arguments(absorbed, param.type):
                 return False
+
+        # Unbound parameter is only valid if it has a default (or is variadic)
         elif i not in bound:
             if param.default is None and not param.is_variadic:
                 return False
+
+        # Type-check bound input parameters; NULL arguments match any type
         elif param.is_input and not isinstance(bound[i], exp.Null):
+            # Unqualified column in an OUT parameter is a placeholder and is not type-checked
             if param.is_output and isinstance(bound[i], exp.Column) and not bound[i].table:
                 continue
+
             if not _match_argument(bound[i], param.type):
                 return False
 

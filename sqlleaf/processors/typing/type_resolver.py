@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING
 from sqlglot import exp
 
 from sqlleaf import exception
-from sqlleaf.mappings import ObjectMapping, match_callable_arguments
-from sqlleaf.models.query import UserDefinedFunctionQuery
+from sqlleaf.util.expression import is_named_table
 
 if TYPE_CHECKING:
+    from sqlleaf.mappings import ObjectMapping
+    from sqlleaf.models.query import UserDefinedFunctionQuery
     from sqlleaf.processors.binder import RelationSymbol
 
 
@@ -21,6 +22,7 @@ def try_lookup_udf_call(call: exp.Expr, mapping: ObjectMapping) -> UserDefinedFu
     if not isinstance(call, exp.Anonymous):
         return None
     try:
+        # TODO: smell - let it raise?
         return mapping.lookup_udf_call(call)
     except exception.MappingError:
         return None
@@ -34,6 +36,7 @@ def lookup_composite_fields(data_type: exp.DataType | None, mapping: ObjectMappi
     table = get_composite_table(data_type)
     if table is None:
         return None
+
     query = mapping.lookup_type_query(table, raise_on_missing=False) or mapping.lookup_table_query(
         table, raise_on_missing=False
     )
@@ -79,7 +82,7 @@ def get_row_type(symbol: RelationSymbol) -> exp.DataType | None:
     Example: the symbol of `FROM items p` gives the composite type `items`, while a subquery source gives `None`.
     """
     source = symbol.relation
-    if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
+    if is_named_table(source):
         return build_composite_type(source)
     return None
 
@@ -141,7 +144,7 @@ def lookup_udf(
         probe = call.copy()
         probe.expressions[0].type = data_type
         udf = try_lookup_udf_call(probe, mapping)
-        if udf and match_callable_arguments(probe.expressions, udf.parameters):
+        if udf and mapping.match_callable_arguments_wrapper(probe.expressions, udf.parameters):
             return udf
     return None
 

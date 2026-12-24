@@ -3,7 +3,6 @@ import sys
 
 import pytest
 
-from sqlleaf.models.node import EdgeAttributes
 from sqlleaf.models.query import Query, QueryHolder
 from sqlleaf.models.query.table_query import TableQuery
 from sqlleaf.processors.collector.collector import CollectQueryResult
@@ -16,6 +15,10 @@ from sqlglot import exp
 
 import sqlleaf
 from sqlleaf import exception
+
+import typing as t
+if t.TYPE_CHECKING:
+    from sqlleaf.models.node import EdgeAttributes
 
 exception.set_print_full_exception(True)
 

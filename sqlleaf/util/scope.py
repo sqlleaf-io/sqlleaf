@@ -8,7 +8,7 @@ from sqlglot.optimizer import Scope
 
 def get_subquery_scope(scope: Scope, query: exp.Expr) -> Scope:
     """
-    Find the Scope of a subquery, which may sit inside a table function such as UNNEST((SELECT ...)).
+    Find the Scope of a subquery, which may sit inside a table function.
 
     For example, in `SELECT p.a FROM UNNEST((SELECT ARRAY_AGG(a) FROM items)) AS p(a)`, the subquery
     `SELECT ARRAY_AGG(a) FROM items` belongs to the UNNEST's scope, not to the outer SELECT's scope.
@@ -40,7 +40,7 @@ def find_source_scope(alias: str, scope: Scope) -> Scope | None:
     return scope
 
 
-def _enclosing_scopes(scope: Scope | None) -> t.Iterator[Scope]:
+def enclosing_scopes(scope: Scope | None) -> t.Iterator[Scope]:
     """
     Yield a scope, then the parent scopes that a column in it can correlate with, nearest first.
 

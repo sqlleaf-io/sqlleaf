@@ -17,9 +17,9 @@ from sqlleaf.models.node import (
 )
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
 from sqlleaf.processors.transformer.expressions.whole_row import (
-    is_array_element_star,
     is_whole_row_argument,
 )
+from sqlleaf.util.column import is_array_element_star
 from sqlleaf.typing import SourceInfo, SqlObjectType
 
 logger = logging.getLogger("sqlleaf")

@@ -34,6 +34,7 @@ def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, s
             # Convert the statement into a CTAS for simplicity TODO: find a way to do in transformer?
             if dialect == "tsql":
                 statement = ex.restore_temporary_prefix(statement.copy())
+
             select = statement.copy()
             into_select = _get_leftmost_select(select)
             into = into_select.args["into"]

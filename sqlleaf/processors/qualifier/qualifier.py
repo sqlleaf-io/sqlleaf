@@ -3,11 +3,12 @@ from __future__ import annotations
 import logging
 
 from sqlglot import exp
-from sqlglot.optimizer import annotate_types, qualify
+from sqlglot.optimizer import annotate_types, normalize_identifiers, qualify
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf import mappings
+from sqlleaf.processors.qualifier.functions import qualify_function_columns
 from sqlleaf.util import expression
 from sqlleaf.util.log import transformation
 from sqlleaf.util.scope import find_source_scope
@@ -83,7 +84,7 @@ def rename_duplicate_star_source_columns(statement: exp.Expr) -> None:
                 projection.replace(projection.unalias().as_(f"{name}_{seen[name]}"))
 
 
-def qualify_temporary_tables_in_catalog(
+def qualify_temporary_tables(
     statement: exp.Expr, object_mapping: mappings.ObjectMapping, qualify_schema: bool = False
 ) -> None:
     """
@@ -143,7 +144,7 @@ def apply_qualify(
         f"Qualifying statement using: TEMPORARY_CATALOG={dc.DEFAULT_TEMPORARY_CATALOG} TEMPORARY_SCHEMA={dc.DEFAULT_TEMPORARY_SCHEMA} SYSTEM_SCHEMA={dc.DEFAULT_SYSTEM_SCHEMA}"
     )
     if dc.DEFAULT_TEMPORARY_CATALOG:
-        qualify_temporary_tables_in_catalog(statement, object_mapping, qualify_schema=True)
+        qualify_temporary_tables(statement, object_mapping, qualify_schema=True)
     _qualify_tables_in_schemas(
         statement, [s for s in (dc.DEFAULT_TEMPORARY_SCHEMA, dc.DEFAULT_SYSTEM_SCHEMA) if s], object_mapping
     )
@@ -166,6 +167,12 @@ def _qualify(
     validate_columns: bool = False,
     allow_partial_qualification: bool = False,
 ) -> exp.Expr:
+    """
+    Run sqlglot's qualify() on the expression and return the qualified result. For PostgreSQL, a table-shaped UDF
+    with column aliases is turned into a LATERAL first, so its output names are read, and it is restored afterwards.
+
+    Example: `SELECT id FROM users` is qualified with `db` as `SELECT users.id AS id FROM db.users AS users`.
+    """
     functions = []
     if dialect == "postgres":
         # A table-shaped UDF can be looked up as a regular table before sqlglot reads
@@ -224,7 +231,7 @@ def _unnest_whole_row_references(expr: exp.Expr) -> None:
 
 
 @transformation
-def expand_outer_table_stars_inside_lateral_subquery(
+def expand_outer_table_stars_inside_subqueries(
     statement: exp.Expr, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
@@ -242,9 +249,11 @@ def expand_outer_table_stars_inside_lateral_subquery(
 
         projections = []
         for projection in scope.expression.selects:
+            # Check for `t.*` where `t` is a source of an enclosing query, not of this scope.
+            # If its columns are known, they replace the star, without system columns; otherwise keep the projection.
             if (
                 isinstance(projection, exp.Column)
-                and isinstance(projection.this, exp.Star)
+                and projection.is_star
                 and projection.table
                 and projection.table not in scope.sources
                 and scope.parent
@@ -255,6 +264,7 @@ def expand_outer_table_stars_inside_lateral_subquery(
                 if columns and "*" not in columns:
                     projections.extend(exp.column(name, table=projection.table) for name in columns)
                     continue
+
             projections.append(projection)
         scope.expression.set("expressions", projections)
 
@@ -325,7 +335,13 @@ def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_m
 
 
 def qualify_and_annotate(expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping) -> None:
-    qualify_temporary_tables_in_catalog(expr, object_mapping)
+    """
+    Qualify the names of a statement with its temporary catalog, the target schema of a CREATE and the user schema,
+    then annotate the types of the qualified statement.
+
+    Example: `CREATE TABLE t AS SELECT 1 AS a` gets its target `t` qualified with the current schema when it has none.
+    """
+    qualify_temporary_tables(expr, object_mapping)
 
     # Only the target lives in the temporary schema; the sources are qualified with the user schema below
     if isinstance(expr, exp.Create) and (target := expr.this.find(exp.Table)):
@@ -333,3 +349,18 @@ def qualify_and_annotate(expr: exp.Expr, dialect: str, object_mapping: mappings.
 
     stmt = _qualify(expr, dialect, object_mapping, db=object_mapping.current_user_schema)
     annotate_types.annotate_types(stmt, dialect=dialect, schema=object_mapping)
+
+
+def normalize_annotate_and_qualify(mapping, root: exp.Expr) -> None:
+    """
+    Normalize, annotate and qualify a copy in place so its stars are expanded when the sources are known.
+
+    Example:
+        `SELECT t.* FROM t` becomes `SELECT t.a AS a, t.b AS b FROM t` when `t` has columns a and b.
+    """
+    dialect = mapping.dialect
+    normalize_identifiers.normalize_identifiers(root, dialect=dialect)
+    mapping.dialect_config.set_alias_names(root)
+    annotate_types.annotate_types(root, dialect=dialect, schema=mapping, overwrite_types=False)
+    qualify_function_columns(root, mapping)
+    apply_qualify(root, dialect, mapping, validate_columns=False, allow_partial_qualification=True)

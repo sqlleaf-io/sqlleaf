@@ -32,7 +32,7 @@ from sqlleaf.processors.transformer.expressions.row import (
 )
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
 from sqlleaf.typing import E, SqlObjectType
-from sqlleaf.processors.typing.type_annotator import annotate_statement
+from sqlleaf.processors.typing.type_annotator import annotate_statement_types
 from sqlleaf.util import column, expression as ex
 
 logger = logging.getLogger("sqlleaf")
@@ -53,7 +53,7 @@ def annotate_rule(expression: exp.Expr, schema: ObjectMapping) -> exp.Expr:
 
     Example: `optimize(stmt, rules=[..., annotate_rule, canonicalize, simplify])`
     """
-    annotate_statement(expression, schema, overwrite_types=True)
+    annotate_statement_types(expression, schema, overwrite_types=True)
     return expression
 
 
@@ -151,12 +151,12 @@ class BaseQueryTransformer:
             where_expr.pop()
 
         # Output stars were expanded and WHERE clauses removed, so what the relations expose has changed.
-        binder.refresh()
+        binder.invalidate()
         expand_whole_item_stars(statement, self.query.object_mapping, binder)
         expand_expression_stars(statement, self.query.object_mapping, binder)
         # Star expansion changed what the relations expose, so the annotator needs fresh scopes
-        binder.refresh()
-        annotate_statement(statement, self.query.object_mapping, binder=binder)
+        binder.invalidate()
+        annotate_statement_types(statement, self.query.object_mapping, binder=binder)
         simplify_row(statement, self.query)
         simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
 
@@ -182,7 +182,7 @@ class BaseQueryTransformer:
         qualify_function_columns(statement, self.query.object_mapping)
         expand_expression_stars(statement, self.query.object_mapping)
         qualifier.rename_duplicate_star_source_columns(statement)
-        qualifier.expand_outer_table_stars_inside_lateral_subquery(statement, self.query.object_mapping)
+        qualifier.expand_outer_table_stars_inside_subqueries(statement, self.query.object_mapping)
         qualifier.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
@@ -462,7 +462,7 @@ class BaseQueryTransformer:
 
         binder = RelationBinder(statement, self.query.object_mapping)
         for pseudo in pseudocolumns:
-            if (relation := binder.find_pseudocolumn_owner(pseudo)) is not None:
+            if (relation := binder.find_table_alias_for_pseudocolumn(pseudo)) is not None:
                 pseudo.set("table", exp.to_identifier(relation.name))
 
     @transformation
@@ -796,7 +796,7 @@ class BaseQueryTransformer:
                     column_names = [expr.left]
                     column_values = [expr.right]
 
-                if any(value.is_star or isinstance(value, exp.Star) for value in column_values):
+                if any(value.is_star for value in column_values):
                     # A star stands for several columns, so keep it unaliased and let the INSERT's column list
                     # name them, e.g. SET (a, b) = (SELECT s.* ...) -> INSERT (a, b) SELECT s.* ...
                     alias_names.extend(name_expr.this for name_expr in column_names)
@@ -880,11 +880,11 @@ class BaseQueryTransformer:
             for `SET kind = r.kind` it returns False.
         """
         binder = RelationBinder(statement, self.query.object_mapping)
-        target = binder.find_target_relation()
+        target = binder.find_update_target()
         for eq in statement.expressions:
             value = eq.right if isinstance(eq, exp.EQ) else eq
             for col in value.find_all(exp.Column):
-                relation = binder.find_relation_of(col)
+                relation = binder.find_column_relation(col)
                 if relation is None or relation is target:
                     return True
         return False
@@ -965,10 +965,10 @@ class BaseQueryTransformer:
         Example:
             For `UPDATE v SET c = o.a FROM other o` where `v.a` maps to `base.b`, `o.a` stays and `v.a` becomes `base.b`.
         """
-        target = binder.find_target_relation()
+        target = binder.find_update_target()
         assigned = {id(col) for eq in statement.expressions for col in eq.left.find_all(exp.Column)}
         for column in list(statement.find_all(exp.Column)):
-            if id(column) not in assigned and binder.find_relation_of(column) is not target:
+            if id(column) not in assigned and binder.find_column_relation(column) is not target:
                 continue
             base_name = column_names.get(column.name)
             if base_name is None:

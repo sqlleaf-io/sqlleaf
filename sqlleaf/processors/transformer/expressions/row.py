@@ -121,7 +121,7 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping, binder:
                     items.append(item)
                     continue
                 if star.table not in columns_by_source:
-                    symbol = binder.lookup(star.table, scope)
+                    symbol = binder.symbol_for_alias(star.table, scope)
                     names = None if symbol is None else symbol.columns
                     columns_by_source[star.table] = names
                     if names:
@@ -138,7 +138,7 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping, binder:
 
             if items != row.items:
                 row.items = items
-                binder.refresh()
+                binder.invalidate()
 
 
 @transformation
@@ -174,7 +174,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping, binder:
 
         resolver = find_enclosing_scope(dot, annotator.resolvers)
         # The annotator's scopes are used, because `binder.refresh()` below makes the binder build new ones
-        row_source = binder.find_row_alias(left, resolver.scope) if resolver is not None else None
+        row_source = binder.find_whole_row_reference(left, resolver.scope) if resolver is not None else None
         row_alias = None
         if row_source is not None:
             row_alias, symbol = row_source
@@ -209,7 +209,7 @@ def expand_expression_stars(statement: exp.Expr, mapping: ObjectMapping, binder:
             _expand_dot_identifier(dot, left, right, fields, row_alias, row, host, is_whole_item)
         else:
             _expand_dot_star(item, host, left, fields, row_alias, row, is_projection, mapping)
-        binder.refresh()
+        binder.invalidate()
 
 
 def _expand_dot_identifier(
@@ -361,7 +361,7 @@ def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr, bi
         if not fields:
             continue
 
-        owner = binder.owner_of(alias_node)
+        owner = binder.find_enclosing_relation(alias_node)
         if owner is None:
             continue
 
@@ -373,7 +373,7 @@ def _expand_row_cast_aliases(rows: list[RowConstructor], statement: exp.Expr, bi
         _expand_owner_alias_columns(alias_node, fields, owner)
         _expand_to_select_list(alias_node, items, fields)
         # The relation now exposes the fields instead of the record column
-        binder.refresh()
+        binder.invalidate()
 
 
 @transformation
@@ -798,7 +798,7 @@ def find_row_projection(binder: RelationBinder, operand: exp.Expr) -> exp.Expr |
         return None
 
     scope = find_enclosing_scope(operand, binder.scopes)
-    symbol = binder.lookup(operand.table, scope) if scope is not None else None
+    symbol = binder.symbol_for_alias(operand.table, scope) if scope is not None else None
     if symbol is None or symbol.projections is None:
         return None
 

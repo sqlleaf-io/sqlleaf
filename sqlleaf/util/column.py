@@ -124,3 +124,21 @@ def get_identity_constraint(expr: exp.ColumnDef) -> exp.GeneratedAsIdentityColum
         if isinstance(c, exp.ColumnConstraint) and isinstance(c.kind, exp.GeneratedAsIdentityColumnConstraint)
     ]
     return constraints[0] if constraints else None
+
+
+def is_array_element_star(column: exp.Column) -> bool:
+    """Check whether a qualified star is one whole-row element of an `ARRAY[...]` constructor.
+
+    PostgreSQL keeps `p.*` inside `ARRAY[...]` as a single element, so it must stay one node.
+    Unlike a `SELECT` list, where `p.*` expands to one output per column, here it is the whole row of `p`
+    as one composite value; a bare `*` has no such value meaning.
+
+    Example:
+        `ARRAY[p.*]` matches; `ARRAY[s.p.*]` and `ARRAY[*]` do not.
+    """
+    return (
+        column.is_star
+        and bool(column.table)
+        and not (column.db or column.catalog)
+        and isinstance(column.parent, exp.Array)
+    )
