@@ -8,7 +8,7 @@ from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.models.query import Query, ViewQuery
+from sqlleaf.models.query import BlockQuery, Query, ViewQuery
 from sqlleaf.processors.binder import RelationBinder
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.qualifier import expander, qualifier
@@ -345,12 +345,15 @@ class BaseQueryTransformer:
             SELECT system_user (exp.Var)
         """
         dialect_config = self.query.object_mapping.dialect_config
+
         for column in list(statement.find_all(exp.Column)):
             if column.table or column.db or column.catalog or not dialect_config.has_function(column.name.lower(), 0):
                 continue
+
             select = column.find_ancestor(exp.Select)
             if select is None or select.args.get("from_"):
                 continue
+
             column.replace(exp.Var(this=column.name))
 
     @transformation
@@ -592,6 +595,9 @@ class BaseQueryTransformer:
         """
         Call sqlglot's optimization functions, which simplify a range of expressions.
         """
+        if isinstance(self.query, BlockQuery):
+            return statement
+
         if statement.parent:
             # Allows changes to be isolated and ensures tree isn't modified before subsequent use
             statement = statement.copy()

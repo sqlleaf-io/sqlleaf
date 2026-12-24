@@ -1,5 +1,6 @@
 from sqlleaf.processors.transformer.query.assignment import AssignmentTransformer
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
+from sqlleaf.processors.transformer.query.block import BlockTransformer
 from sqlleaf.processors.transformer.query.call import CallTransformer
 from sqlleaf.processors.transformer.query.case import CaseTransformer
 from sqlleaf.processors.transformer.query.copy import CopyTransformer
@@ -20,6 +21,7 @@ from sqlleaf.processors.transformer.query.view import ViewTransformer
 __all__ = [
     "AssignmentTransformer",
     "BaseQueryTransformer",
+    "BlockTransformer",
     "CallTransformer",
     "CaseTransformer",
     "CTASTransformer",

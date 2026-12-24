@@ -173,13 +173,14 @@ class ObjectMapping(MappingSchema):
     """
 
     def __init__(self, dialect: str):
+        # Load the dialect first: this registers custom dialects (e.g. plpgsql) with sqlglot, which the super() call requires
+        self.dialect_config = get_dialect_config(dialect)
         super().__init__(
             dialect=dialect, normalize=False
         )  # Set `normalize=False` to prevent an unnecessary second parse.
         self.kind_mapping: dict[str, dict] = {}
         self.kind_mapping_trie: dict = {}
         self.dialect_name: str = dialect
-        self.dialect_config = get_dialect_config(dialect)
         # The catalog that user objects belong to, the schema that unqualified user objects are created in, and the schema holding system objects
         self.current_catalog: str = self.dialect_config.DEFAULT_CATALOG
         self.current_user_schema: str = self.dialect_config.DEFAULT_USER_SCHEMA
