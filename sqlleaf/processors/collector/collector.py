@@ -11,7 +11,7 @@ from sqlleaf import exception
 from sqlleaf.registry import mappings, variables
 from sqlleaf.util import expression
 from sqlleaf.dialects.plpgsql import pgexp
-from sqlleaf.models.query import *
+from sqlleaf.models import query as q
 from sqlleaf.processors.collector import classify
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer import transformer
@@ -20,16 +20,16 @@ from sqlleaf.processors.qualifier import expander
 
 logger = logging.getLogger("sqlleaf")
 
-TRANSFORM_BEFORE_COLLECT = (BlockQuery, CaseQuery, ExceptionQuery, ForInQuery, IfQuery, LoopQuery, OpenQuery, WhileQuery)
+TRANSFORM_BEFORE_COLLECT = (q.BlockQuery, q.CaseQuery, q.ExceptionQuery, q.ForInQuery, q.IfQuery, q.LoopQuery, q.OpenQuery, q.WhileQuery)
 
 """
-Parses text for SQL statements and collects them into Query models.
+Parses text for SQL statements and collects them into q.Query models.
 """
 
 
 @dataclass(frozen=True)
 class CollectQueryResult:
-    queries: list[QueryHolder] = field(default_factory=list)  # Successfully processed, top-level queries
+    queries: list[q.QueryHolder] = field(default_factory=list)  # Successfully processed, top-level queries
     unknown: dict[str, int] = field(default_factory=dict)  # Unsupported by sqlleaf (no handler)
     unsupported: list[tuple[int, exp.Expr]] = field(default_factory=list)  # Unsupported by sqlglot (no grammar)
 
@@ -45,7 +45,7 @@ def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapp
     The statements must be provided in the order in which they depend on each other.
     If B depends on A, A must be created before B.
     """
-    queries: list[QueryHolder] = []
+    queries: list[q.QueryHolder] = []
     unknown: dict[str, int] = {}
     unsupported: list[tuple[int, exp.Expr]] = []
 
@@ -70,31 +70,31 @@ def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapp
     return CollectQueryResult(queries=queries, unknown=unknown, unsupported=unsupported)
 
 
-_NAMED_QUERY_CLASSES: dict[str, type[Query]] = {
-    "database": DatabaseQuery,
-    "prepare": PrepareQuery,
-    "procedure": ProcedureQuery,
-    "schema": SchemaQuery,
-    "select_into": SelectIntoQuery,
-    "stage": StageQuery,
-    "trigger": TriggerQuery,
-    "type": TypeQuery,
+_NAMED_QUERY_CLASSES: dict[str, type[q.Query]] = {
+    "database": q.DatabaseQuery,
+    "prepare": q.PrepareQuery,
+    "procedure": q.ProcedureQuery,
+    "schema": q.SchemaQuery,
+    "select_into": q.SelectIntoQuery,
+    "stage": q.StageQuery,
+    "trigger": q.TriggerQuery,
+    "type": q.TypeQuery,
 }
 
-_UNREGISTERED_QUERY_CLASSES: dict[str, type[Query]] = {
-    "execute": ExecuteQuery,
-    "replace": ReplaceQuery,
-    "unload": UnloadQuery,
+_UNREGISTERED_QUERY_CLASSES: dict[str, type[q.Query]] = {
+    "execute": q.ExecuteQuery,
+    "replace": q.ReplaceQuery,
+    "unload": q.UnloadQuery,
 }
 
-# The Query class of the statement of a plan or command that has been substituted into an EXECUTE
-_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[Query]] = {
-    exp.Insert: InsertQuery,
-    exp.Update: UpdateQuery,
-    exp.Delete: DeleteQuery,
-    exp.Merge: MergeQuery,
-    exp.Select: SelectQuery,
-    exp.Union: SelectQuery,
+# The q.Query class of the statement of a plan or command that has been substituted into an EXECUTE
+_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[q.Query]] = {
+    exp.Insert: q.InsertQuery,
+    exp.Update: q.UpdateQuery,
+    exp.Delete: q.DeleteQuery,
+    exp.Merge: q.MergeQuery,
+    exp.Select: q.SelectQuery,
+    exp.Union: q.SelectQuery,
 }
 
 
@@ -104,8 +104,8 @@ def process_statement(
     object_mapping: mappings.ObjectMapping,
     statement_index: int,
     kind: str = "",
-    parent_holder: QueryHolder = None,
-) -> QueryHolder | None:
+    parent_holder: q.QueryHolder = None,
+) -> q.QueryHolder | None:
     """
     Classify, transform, and build a query holder for a single statement.
     """
@@ -144,7 +144,7 @@ def process_statement(
         )
     else:
         try:
-            query: Query | None = _process_unnamed(
+            query: q.Query | None = _process_unnamed(
                 statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
             )
         except exception.UnsupportedFeatureError:
@@ -154,7 +154,7 @@ def process_statement(
         return None
 
     # Store the original query
-    holder = QueryHolder(original=query)
+    holder = q.QueryHolder(original=query)
     if parent_holder:
         parent_holder.add_downstream_holder(holder)
 
@@ -190,20 +190,20 @@ def _classify_statement(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, st
     return statement, kind, True
 
 
-def do_transform_query(query_holder: QueryHolder) -> None:
+def do_transform_query(query_holder: q.QueryHolder) -> None:
     """
     Calls the Transformer for a query. This converts a query into a normalized form.
     """
     query = query_holder.original
 
-    if isinstance(query, (ExecuteQuery, ExecuteDynamicQuery)):
+    if isinstance(query, (q.ExecuteQuery, q.ExecuteDynamicQuery)):
         # Get the EXECUTE's underlying query that was created via PREPARE
         query = _resolve_execute(query)
 
     transformed_statement = transformer.transform_statement(query)
 
     kwargs: dict[str, t.Any] = {}
-    if isinstance(query, (CTASQuery, ViewQuery)):
+    if isinstance(query, (q.CTASQuery, q.ViewQuery)):
         # The new table's columns are known once its SELECT has been transformed (e.g. its stars are expanded)
         col_defs = _determine_column_defs(transformed_statement, query.dialect)
         _register_created_table(query, col_defs)
@@ -218,19 +218,19 @@ def do_transform_query(query_holder: QueryHolder) -> None:
     variables.set_variables_in_scope(query=transformed_query)
 
 
-def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
+def _resolve_execute(query: q.ExecuteQuery | q.ExecuteDynamicQuery) -> q.Query | None:
     """
-    Build the Query for the statement that an EXECUTE stands for.
+    Build the q.Query for the statement that an EXECUTE stands for.
 
     Example:
-        PrepareQuery(PREPARE stmt AS INSERT INTO target SELECT name FROM source)
-        ExecuteQuery(EXECUTE stmt)
+        q.PrepareQuery(PREPARE stmt AS INSERT INTO target SELECT name FROM source)
+        q.ExecuteQuery(EXECUTE stmt)
         ->
-        InsertQuery(INSERT INTO target SELECT name FROM source)
+        q.InsertQuery(INSERT INTO target SELECT name FROM source)
 
     Returns None if the statement could not be resolved (a dynamic EXECUTE of an unresolvable command).
     """
-    if isinstance(query, ExecuteQuery):
+    if isinstance(query, q.ExecuteQuery):
         statement = substitute.resolve_execute_statement(
             execute_name=query.parameters.name,
             execute_arguments=query.parameters.arguments,
@@ -256,7 +256,7 @@ def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:
     return _make_query(cls, statement, from_query=query, statement_index=query._index)
 
 
-def _register_created_table(query: CTASQuery | ViewQuery, col_defs: list[exp.ColumnDef]) -> None:
+def _register_created_table(query: q.CTASQuery | q.ViewQuery, col_defs: list[exp.ColumnDef]) -> None:
     """
     Set the columns of a CTAS or view and store it in the object mapping so that later statements can read it.
 
@@ -273,12 +273,12 @@ def _register_created_table(query: CTASQuery | ViewQuery, col_defs: list[exp.Col
     query.refresh_source_and_target_info()
 
 
-def _build_transformed_query(original_query: Query, transformed_statement: exp.Expr, **kwargs: t.Any) -> Query:
+def _build_transformed_query(original_query: q.Query, transformed_statement: exp.Expr, **kwargs: t.Any) -> q.Query:
     """
-    Create a new Query instance whose statement is the transformed expression.
-    Statements converted to INSERT become an InsertQuery. Otherwise the Query subclass is kept.
+    Create a new q.Query instance whose statement is the transformed expression.
+    Statements converted to INSERT become an q.InsertQuery. Otherwise the q.Query subclass is kept.
     """
-    cls = InsertQuery if isinstance(transformed_statement, exp.Insert) else type(original_query)
+    cls = q.InsertQuery if isinstance(transformed_statement, exp.Insert) else type(original_query)
 
     return _make_query(
         cls, transformed_statement, from_query=original_query, statement_index=original_query._index, **kwargs
@@ -286,10 +286,10 @@ def _build_transformed_query(original_query: Query, transformed_statement: exp.E
 
 
 def _make_query(
-    query_class: type[Query], statement: exp.Expr, from_query: Query, statement_index: int, **kwargs: t.Any
-) -> Query:
+    query_class: type[q.Query], statement: exp.Expr, from_query: q.Query, statement_index: int, **kwargs: t.Any
+) -> q.Query:
     """
-    Create a Query that shares its dialect and object mapping with an existing query.
+    Create a q.Query that shares its dialect and object mapping with an existing query.
     """
     return query_class(
         statement=statement,
@@ -300,18 +300,18 @@ def _make_query(
     )
 
 
-def _attach_child_to_holder(parent_holder: QueryHolder, query: Query) -> QueryHolder:
+def _attach_child_to_holder(parent_holder: q.QueryHolder, query: q.Query) -> q.QueryHolder:
     """
-    Wrap a query in a new QueryHolder and attach it as a downstream holder of the parent.
+    Wrap a query in a new q.QueryHolder and attach it as a downstream holder of the parent.
     """
-    holder = QueryHolder(original=query)
+    holder = q.QueryHolder(original=query)
     parent_holder.add_downstream_holder(holder)
     return holder
 
 
 def _resolve_call_sites(
-    query: Query,
-    holder: QueryHolder,
+    query: q.Query,
+    holder: q.QueryHolder,
     dialect: str,
     object_mapping: mappings.ObjectMapping,
 ) -> None:
@@ -321,13 +321,13 @@ def _resolve_call_sites(
     """
     subst_statements: list[exp.Expr] = []
     call_scope_pushed = False
-    if isinstance(query, CallQuery):
+    if isinstance(query, q.CallQuery):
         subst_statements, bindings = substitute.resolve_call_statements(query=query)
         object_mapping.variables.push_scope(bindings)
         call_scope_pushed = True
-    elif isinstance(query, DoQuery):
+    elif isinstance(query, q.DoQuery):
         subst_statements = query.inner_statements
-    elif isinstance(query, UserDefinedFunctionQuery):
+    elif isinstance(query, q.UserDefinedFunctionQuery):
         return
     else:
         annotate_types(query.statement, dialect=dialect, schema=object_mapping)
@@ -344,17 +344,17 @@ def _resolve_call_sites(
 
 
 def _collect_sequential_children(
-    query: Query, holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
+    query: q.Query, holder: q.QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Collect queries inside a dynamic SQL block.
     This transforms queries as soon as they are discovered, allowing subsequent queries
     to use their results (e.g. variables/state).
     """
-    if isinstance(query, (BlockQuery, ForInQuery, LoopQuery, WhileQuery)):
+    if isinstance(query, (q.BlockQuery, q.ForInQuery, q.LoopQuery, q.WhileQuery)):
         object_mapping.variables.push_block()
 
-    if isinstance(query, BlockQuery):
+    if isinstance(query, q.BlockQuery):
         statement_idx = 0
         for item in query.declare_statements:
             process_statement(item, dialect, object_mapping, statement_idx, parent_holder=holder)
@@ -368,14 +368,14 @@ def _collect_sequential_children(
             process_statement(query.exception_statement, dialect, object_mapping, statement_idx, parent_holder=holder)
             statement_idx += 1
 
-    elif isinstance(query, ExceptionQuery):
+    elif isinstance(query, q.ExceptionQuery):
         statement_idx = 0
         for when in query.whens:
             for stmt in when.args.get("then") or []:
                 process_statement(stmt, dialect, object_mapping, statement_idx, parent_holder=holder)
                 statement_idx += 1
 
-    elif isinstance(query, ForInQuery):
+    elif isinstance(query, q.ForInQuery):
         if query.is_range:
             target_name = query.target.name
             statement_idx = 0
@@ -395,7 +395,7 @@ def _collect_sequential_children(
             for i, stmt in enumerate(query.inner_statements):
                 process_statement(stmt, dialect, object_mapping, i + 1, parent_holder=holder)
 
-    elif isinstance(query, (IfQuery, CaseQuery)):
+    elif isinstance(query, (q.IfQuery, q.CaseQuery)):
         statement_idx = 0
         for branch in query.branches:
             for stmt in branch.args.get("then") or []:
@@ -405,32 +405,32 @@ def _collect_sequential_children(
             process_statement(stmt, dialect, object_mapping, statement_idx, parent_holder=holder)
             statement_idx += 1
 
-    elif isinstance(query, (LoopQuery, WhileQuery)):
+    elif isinstance(query, (q.LoopQuery, q.WhileQuery)):
         for i, stmt in enumerate(query.inner_statements):
             process_statement(stmt, dialect, object_mapping, i + 1, parent_holder=holder)
 
-    if isinstance(query, (BlockQuery, ForInQuery, LoopQuery, WhileQuery)):
+    if isinstance(query, (q.BlockQuery, q.ForInQuery, q.LoopQuery, q.WhileQuery)):
         object_mapping.variables.pop_block()
 
 
 def _collect_structural_children(
-    query: Query, holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
+    query: q.Query, holder: q.QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Collect 'structural' children of a query. These are purely structural decompositions of an
     already-parsed statement, such as a MERGE's child INSERT/UPDATE statements, or a CTE with an INSERT.
     """
-    if isinstance(query, InsertQuery):
+    if isinstance(query, q.InsertQuery):
         _collect_insert_children(query, holder)
-    elif isinstance(query, MergeQuery):
+    elif isinstance(query, q.MergeQuery):
         _collect_merge_children(query, holder)
-    elif isinstance(query, MultitableInsertQuery):
+    elif isinstance(query, q.MultitableInsertQuery):
         _collect_multitable_insert_children(query, holder)
 
-    if isinstance(query, (InsertQuery, UpdateQuery, DeleteQuery)):
+    if isinstance(query, (q.InsertQuery, q.UpdateQuery, q.DeleteQuery)):
         _collect_output_into_children(query, holder)
 
-    if not isinstance(query, (CopyQuery, PutQuery)):
+    if not isinstance(query, (q.CopyQuery, q.PutQuery)):
         _collect_writable_cte_queries(query, holder, dialect, object_mapping)
 
     for child_holder in list(holder.downstream_holders):
@@ -438,7 +438,7 @@ def _collect_structural_children(
 
 
 def _collect_writable_cte_queries(
-    parent_query: Query, parent_holder: QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
+    parent_query: q.Query, parent_holder: q.QueryHolder, dialect: str, object_mapping: mappings.ObjectMapping
 ) -> None:
     """
     Collect any writable (DML) CTEs and attach them as downstream holders to the parent query.
@@ -466,7 +466,7 @@ def _collect_writable_cte_queries(
         _attach_child_to_holder(parent_holder, query)
 
 
-def _collect_insert_children(query: InsertQuery, parent_holder: QueryHolder) -> None:
+def _collect_insert_children(query: q.InsertQuery, parent_holder: q.QueryHolder) -> None:
     """
     Collect any additional queries inside an INSERT. For Postgres, this is 'INSERT .. ON CONFLICT DO UPDATE'.
     """
@@ -478,12 +478,12 @@ def _collect_insert_children(query: InsertQuery, parent_holder: QueryHolder) -> 
         return
 
     update_query = _make_query(
-        UpdateQuery, on_conflict, from_query=query, statement_index=0, table=query.get_target_as_table()
+        q.UpdateQuery, on_conflict, from_query=query, statement_index=0, table=query.get_target_as_table()
     )
     _attach_child_to_holder(parent_holder, update_query)
 
 
-def _collect_output_into_children(query: InsertQuery | UpdateQuery | DeleteQuery, parent_holder: QueryHolder) -> None:
+def _collect_output_into_children(query: q.InsertQuery | q.UpdateQuery | q.DeleteQuery, parent_holder: q.QueryHolder) -> None:
     """
     Collect the T-SQL 'OUTPUT <pseudotable>.<col> INTO <table> (<col>)' clause of an INSERT, UPDATE or DELETE
     as a child INSERT. The 'inserted' and 'deleted' pseudotables are mapped to the target table.
@@ -542,7 +542,7 @@ def _collect_output_into_children(query: InsertQuery | UpdateQuery | DeleteQuery
         columns=[exp.to_identifier(col.name) for col in columns] or None,
         dialect=query.dialect,
     )
-    _attach_child_to_holder(parent_holder, _make_query(InsertQuery, insert_expr, from_query=query, statement_index=0))
+    _attach_child_to_holder(parent_holder, _make_query(q.InsertQuery, insert_expr, from_query=query, statement_index=0))
 
 
 def _map_output_pseudocolumn(
@@ -564,7 +564,7 @@ def _map_output_pseudocolumn(
     return exp.column(node.name, table=target_alias)
 
 
-def _collect_merge_children(parent_query: MergeQuery, parent_holder: QueryHolder) -> None:
+def _collect_merge_children(parent_query: q.MergeQuery, parent_holder: q.QueryHolder) -> None:
     """
     Transform any nested statements (INSERT or UPDATE) into fully qualified queries.
 
@@ -601,19 +601,19 @@ def _collect_merge_children(parent_query: MergeQuery, parent_holder: QueryHolder
 
         if isinstance(when_expr, exp.Update):
             update_query = _make_query(
-                UpdateQuery, when_expr, from_query=parent_query, statement_index=i, table=merge.get_target_as_table()
+                q.UpdateQuery, when_expr, from_query=parent_query, statement_index=i, table=merge.get_target_as_table()
             )
             _attach_child_to_holder(parent_holder, update_query)
 
         elif isinstance(when_expr, exp.Insert):
             insert_query = _make_query(
-                InsertQuery, when_expr, from_query=parent_query, statement_index=i, table=merge.get_target_as_table()
+                q.InsertQuery, when_expr, from_query=parent_query, statement_index=i, table=merge.get_target_as_table()
             )
             insert_query.target_info = merge.target_info
             _attach_child_to_holder(parent_holder, insert_query)
 
 
-def _collect_multitable_insert_children(parent_query: MultitableInsertQuery, parent_holder: QueryHolder) -> None:
+def _collect_multitable_insert_children(parent_query: q.MultitableInsertQuery, parent_holder: q.QueryHolder) -> None:
     """
     Extract the ConditionalInsert (exp.Insert) branches from a Multitable INSERT statement.
     """
@@ -634,55 +634,55 @@ def _collect_multitable_insert_children(parent_query: MultitableInsertQuery, par
             copied_expr.set("expression", parent_query.source_info.expression)
 
         _attach_child_to_holder(
-            parent_holder, _make_query(InsertQuery, copied_expr, from_query=parent_query, statement_index=i)
+            parent_holder, _make_query(q.InsertQuery, copied_expr, from_query=parent_query, statement_index=i)
         )
 
 
 _UNNAMED_TYPE_MAP: dict[type, type] = {
-    exp.Insert: InsertQuery,
-    exp.Update: UpdateQuery,
-    exp.Merge: MergeQuery,
-    exp.MultitableInserts: MultitableInsertQuery,
-    exp.Delete: DeleteQuery,
-    exp.Select: SelectQuery,
-    exp.Union: SelectQuery,
-    exp.Copy: CopyQuery,
-    exp.Values: ValuesQuery,
-    exp.Put: PutQuery,
-    exp.Set: SetQuery,
-    exp.Use: UseQuery,
+    exp.Insert: q.InsertQuery,
+    exp.Update: q.UpdateQuery,
+    exp.Merge: q.MergeQuery,
+    exp.MultitableInserts: q.MultitableInsertQuery,
+    exp.Delete: q.DeleteQuery,
+    exp.Select: q.SelectQuery,
+    exp.Union: q.SelectQuery,
+    exp.Copy: q.CopyQuery,
+    exp.Values: q.ValuesQuery,
+    exp.Put: q.PutQuery,
+    exp.Set: q.SetQuery,
+    exp.Use: q.UseQuery,
     # PL/pgSQL
-    pgexp.PGBlock: BlockQuery,
-    pgexp.PGCase: CaseQuery,
-    pgexp.PGDeclareItem: AssignmentQuery,
-    pgexp.PGException: ExceptionQuery,
-    pgexp.PGFetch: FetchQuery,
-    pgexp.PGForIn: ForInQuery,
-    pgexp.PGIf: IfQuery,
-    pgexp.PGOpen: OpenQuery,
-    pgexp.PGPerform: PerformQuery,
-    pgexp.PGUpdate: UpdateQuery,
-    pgexp.PGExecute: ExecuteDynamicQuery,
-    pgexp.PGLoop: LoopQuery,
-    exp.PropertyEQ: AssignmentQuery,
-    exp.Declare: AssignmentQuery,
-    exp.WhileBlock: WhileQuery,
+    pgexp.PGBlock: q.BlockQuery,
+    pgexp.PGCase: q.CaseQuery,
+    pgexp.PGDeclareItem: q.AssignmentQuery,
+    pgexp.PGException: q.ExceptionQuery,
+    pgexp.PGFetch: q.FetchQuery,
+    pgexp.PGForIn: q.ForInQuery,
+    pgexp.PGIf: q.IfQuery,
+    pgexp.PGOpen: q.OpenQuery,
+    pgexp.PGPerform: q.PerformQuery,
+    pgexp.PGUpdate: q.UpdateQuery,
+    pgexp.PGExecute: q.ExecuteDynamicQuery,
+    pgexp.PGLoop: q.LoopQuery,
+    exp.PropertyEQ: q.AssignmentQuery,
+    exp.Declare: q.AssignmentQuery,
+    exp.WhileBlock: q.WhileQuery,
 }
 
 
-# The Query class of an exp.Command, keyed by its upper-cased command name
+# The q.Query class of an exp.Command, keyed by its upper-cased command name
 _COMMAND_TYPE_MAP: dict[str, type] = {
-    "CALL": CallQuery,
-    "DO": DoQuery,
-    "EXECUTE": ExecuteQuery,
-    "SET": SetQuery,
-    "RESET": ResetQuery,
+    "CALL": q.CallQuery,
+    "DO": q.DoQuery,
+    "EXECUTE": q.ExecuteQuery,
+    "SET": q.SetQuery,
+    "RESET": q.ResetQuery,
 }
 
 
 def _process_unnamed(
     statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
+) -> q.Query:
     """
     Process an unnamed statement - one not inside a 'CREATE <name>' statement.
     """
@@ -691,7 +691,7 @@ def _process_unnamed(
         query = query_class(
             statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
-        if isinstance(query, DeleteQuery) and not statement.find(exp.Insert, exp.Update, exp.Merge):
+        if isinstance(query, q.DeleteQuery) and not statement.find(exp.Insert, exp.Update, exp.Merge):
             logger.warning(
                 "Skipping statement: A DELETE query must have a data-modifying statement, "
                 "such as an INSERT, to contain lineage."
@@ -720,11 +720,11 @@ def _process_unnamed(
 
 def _process_table(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> TableQuery:
+) -> q.TableQuery:
     """
     Process a 'CREATE TABLE' statement.
     """
-    query = TableQuery(
+    query = q.TableQuery(
         statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
     )
     query.set_column_defs()
@@ -738,11 +738,11 @@ def _process_table(
 
 def _process_sequence(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> SequenceQuery:
+) -> q.SequenceQuery:
     """
     Process a 'CREATE SEQUENCE' statement.
     """
-    query = SequenceQuery(
+    query = q.SequenceQuery(
         statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
     )
     object_mapping.add_query(query=query)
@@ -751,7 +751,7 @@ def _process_sequence(
 
 def _process_views_and_ctas(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
+) -> q.Query:
     """
     Process a `CREATE VIEW/TABLE AS ...` statement.
     The new table is registered, with its columns, after the Transformer has run (see do_transform_query()).
@@ -762,12 +762,12 @@ def _process_views_and_ctas(
 
     if statement.kind == "VIEW":
         # CREATE VIEW ...
-        return ViewQuery(
+        return q.ViewQuery(
             statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
     if statement.kind == "TABLE":
         # CREATE TABLE AS ...
-        return CTASQuery(
+        return q.CTASQuery(
             statement=statement, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
         )
     raise exception.UnsupportedFeatureError(message=f"Unhandled statement kind: {statement.kind}")
@@ -775,11 +775,11 @@ def _process_views_and_ctas(
 
 def _process_functions(
     statement: exp.Create, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
-) -> Query:
+) -> q.Query:
     """
     Process a "CREATE FUNCTION" statement.
     """
-    query = UserDefinedFunctionQuery(
+    query = q.UserDefinedFunctionQuery(
         statement=statement,
         dialect=dialect,
         object_mapping=object_mapping,
@@ -795,8 +795,8 @@ def _process_object(
     dialect: str,
     object_mapping: mappings.ObjectMapping,
     statement_index: int,
-    query_class: type[Query],
-) -> Query:
+    query_class: type[q.Query],
+) -> q.Query:
     """
     Process a statement that creates a named object (e.g. trigger, procedure, schema) and store it in the mapping.
     """
@@ -812,8 +812,8 @@ def _process_unregistered(
     dialect: str,
     object_mapping: mappings.ObjectMapping,
     statement_index: int,
-    query_class: type[Query],
-) -> Query:
+    query_class: type[q.Query],
+) -> q.Query:
     """
     Process a statement without a named target. It is not stored in the mapping, as it cannot be looked up by name.
     """

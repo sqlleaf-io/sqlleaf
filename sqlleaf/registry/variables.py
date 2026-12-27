@@ -8,7 +8,7 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.dialects.plpgsql import pgexp
-from sqlleaf.models.query import *
+from sqlleaf.models import query as q
 
 logger = logging.getLogger("sqlleaf")
 
@@ -154,11 +154,11 @@ class Variables:
 
 
 
-def set_variables_in_scope(query: Query) -> None:
+def set_variables_in_scope(query: q.Query) -> None:
     """
     Set variables for this scope in the variable stack (VS).
     """
-    if isinstance(query, AssignmentQuery):
+    if isinstance(query, q.AssignmentQuery):
         # `my_var := 42`
         name = query.get_key()
         value = query.get_value()
@@ -167,7 +167,7 @@ def set_variables_in_scope(query: Query) -> None:
         else:
             query.object_mapping.variables.set_variable(name=name, value=value)
 
-    elif isinstance(query, SelectQuery):
+    elif isinstance(query, q.SelectQuery):
         original_stmt = query.holder.original.statement
         original_parent = original_stmt.parent
 
@@ -183,14 +183,14 @@ def set_variables_in_scope(query: Query) -> None:
             value = query.statement
             query.object_mapping.variables.set_variable(name=name, value=value)
 
-    elif isinstance(query, SelectIntoQuery):
+    elif isinstance(query, q.SelectIntoQuery):
         # `SELECT expr INTO @var`
         original_stmt = query.holder.original.statement
         name = original_stmt.args["into"].this.this.this.name
         value = query.statement.expressions[0].unalias()
         query.object_mapping.variables.set_variable(name=name, value=value, declare=True)
 
-    elif isinstance(query, FetchQuery):
+    elif isinstance(query, q.FetchQuery):
         # FETCH <source> INTO <target>;
         # Look up the value for the key and write it to the new key.
         # TODO: should we just substitute the query as the variable?
@@ -212,5 +212,5 @@ def set_variables_in_scope(query: Query) -> None:
                     value = var_val
                 query.object_mapping.variables.set_variable(name=target.name, value=value)
 
-    elif isinstance(query, OpenQuery):
+    elif isinstance(query, q.OpenQuery):
         query.object_mapping.variables.set_variable(name=query.target().name, value=query.source())

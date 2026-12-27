@@ -304,7 +304,7 @@ class ColumnNode(NodeAttributes):
         """
         return self.parent_kind in (TableType.TABLE, TableType.VIEW)
 
-    def get_name(self):
+    def get_name(self) -> str:
         tokens = [self.catalog, self.schema, self.table, self.name]
         name = ".".join([_quote_if_spaced(tok) for tok in tokens if tok])
         if self.field_path:

@@ -91,7 +91,7 @@ class SetQuery(Query):
         """
         self.object_mapping.current_user_schema = self.object_mapping.dialect_config.DEFAULT_USER_SCHEMA
 
-    def _collect_set_command(self):
+    def _collect_set_command(self) -> None:
         """
         Handles 'SET [SESSION] search_path = a, b' which sqlglot parses as a raw Command.
         """
@@ -112,7 +112,7 @@ class SetQuery(Query):
         schemas = [token.text.lower() for token in values if token.token_type != TokenType.COMMA]
         self._set_search_path(schemas)
 
-    def _collect_variables(self):
+    def _collect_variables(self) -> None:
         """
         Extracts session variables from the SET statement and store them inside the object mapping.
         """

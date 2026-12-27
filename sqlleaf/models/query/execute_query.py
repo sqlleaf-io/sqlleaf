@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Self
 
 import sqlglot
 from sqlglot import exp
@@ -16,7 +17,7 @@ class ExecuteQueryProperties:
     arguments: list[exp.Literal]
 
     @classmethod
-    def from_expression(cls, expr: exp.Command, dialect: str):
+    def from_expression(cls, expr: exp.Command, dialect: str) -> Self:
         """
         EXECUTE <name>(<arguments>);
         """

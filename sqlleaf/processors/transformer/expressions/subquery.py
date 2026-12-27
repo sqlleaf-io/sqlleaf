@@ -6,7 +6,6 @@ from sqlglot import exp
 
 from sqlleaf.util import expression as ex
 from sqlleaf.util.log import transformation
-from sqlleaf.typing import E
 
 logger = logging.getLogger("sqlleaf")
 
@@ -20,7 +19,7 @@ _NON_SCALAR_PARENTS = (exp.In, exp.Exists, exp.Any, exp.All, exp.Dot, exp.Bracke
 
 
 @transformation
-def unnest_scalar_subqueries(statement: E) -> None:
+def unnest_scalar_subqueries(statement: exp.Expr) -> None:
     """
     Lift a scalar subquery that is the only projection of a SELECT with no FROM, joins or laterals
     into that SELECT. This does not touch `SELECT .. FROM (SELECT ..)`.
@@ -63,7 +62,7 @@ def _unnest_scalar_subquery(outer: exp.Select) -> None:
 
 
 @transformation
-def inline_scalar_subqueries(statement: E) -> None:
+def inline_scalar_subqueries(statement: exp.Expr) -> None:
     """
     Replace every FROM-less scalar subquery that has a single projection by that projection.
     Unlike `unnest_scalar_subqueries()`, the subquery may sit anywhere in a scalar position.

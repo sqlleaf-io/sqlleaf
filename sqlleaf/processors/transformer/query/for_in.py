@@ -7,7 +7,6 @@ from sqlleaf.util.log import transformation
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import ForInQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
-from sqlleaf.typing import E
 
 logger = logging.getLogger("sqlleaf")
 
@@ -16,7 +15,7 @@ class ForInTransformer(BaseQueryTransformer):
     QUERY = ForInQuery
 
     @transformation
-    def transform(self, statement: E) -> E:
+    def transform(self, statement: exp.Expr) -> exp.Expr:
         """
         Simplify range bounds (start, end, and step expressions) in a FOR ... IN loop statement.
 

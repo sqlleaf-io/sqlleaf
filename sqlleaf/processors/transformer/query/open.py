@@ -7,7 +7,6 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import OpenQuery
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
-from sqlleaf.typing import E
 
 
 class OpenTransformer(BaseQueryTransformer):
@@ -53,7 +52,7 @@ class OpenTransformer(BaseQueryTransformer):
         return statement
 
     @transformation
-    def _substitute_cursor_parameters(self, statement: E, cursor_args: list[pgexp.PGCursorArg]) -> E:
+    def _substitute_cursor_parameters[E: exp.Expr](self, statement: E, cursor_args: list[pgexp.PGCursorArg]) -> E:
         """
         Substitute cursor parameters into the referenced cursor.
         """
