@@ -7,7 +7,8 @@ from sqlglot import exp
 from sqlglot.optimizer import annotate_types
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings
 
 if t.TYPE_CHECKING:
     from sqlleaf.models.query.base_query import Query

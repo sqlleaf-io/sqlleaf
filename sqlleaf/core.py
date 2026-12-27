@@ -4,7 +4,8 @@ import typing as t
 
 from networkx import MultiDiGraph
 
-from sqlleaf import exception, mappings, path
+from sqlleaf import exception, path
+from sqlleaf.registry import mappings
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import EdgeAttributes, GraphAttributes, NodeAttributes
 from sqlleaf.models.query.base_query import Query

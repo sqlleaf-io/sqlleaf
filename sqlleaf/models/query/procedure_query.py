@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.util import expression, iterators
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.user_defined_function_query import FunctionParam, _extract_function_info

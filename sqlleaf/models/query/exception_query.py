@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 

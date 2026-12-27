@@ -6,7 +6,8 @@ import re
 import sqlglot
 from sqlglot import exp
 
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo

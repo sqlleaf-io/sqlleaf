@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlglot
 from sqlglot import TokenType, exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.util import expression as ex, iterators
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import TargetInfo

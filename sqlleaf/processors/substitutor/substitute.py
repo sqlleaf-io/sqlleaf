@@ -6,7 +6,8 @@ from sqlglot import exp
 from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings, variables
 from sqlleaf.util import expression as ex
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import (CallQuery, FunctionParam, Query, UserDefinedFunctionQuery)
@@ -318,7 +319,7 @@ def _resolve_call_args(query: CallQuery) -> list[exp.Expr]:
     return resolved_args
 
 
-def resolve_call_statements(query: CallQuery) -> tuple[list[exp.Expr], dict[str, mappings.ParamBinding]]:
+def resolve_call_statements(query: CallQuery) -> tuple[list[exp.Expr], dict[str, variables.ParamBinding]]:
     """
     Substitutes a CALL statement's arguments into the statmenets inside its body and returns them.
     Circular references in procedure-to-procedure calls could cause infinite recursion.
@@ -352,10 +353,10 @@ def resolve_call_statements(query: CallQuery) -> tuple[list[exp.Expr], dict[str,
                 initial_value = arg_expr.copy()
             arg_name = raw_arg_expr.name if isinstance(raw_arg_expr, exp.Column) and not raw_arg_expr.table else None
             mode = "INOUT" if param.is_input else "OUT"
-            bindings[param.name.lower()] = mappings.ParamBinding(value=initial_value, mode=mode, arg_name=arg_name)
+            bindings[param.name.lower()] = variables.ParamBinding(value=initial_value, mode=mode, arg_name=arg_name)
         else:
             value = arg_expr or param.default or exp.Null()
-            bindings[param.name.lower()] = mappings.ParamBinding(value=value.copy(), mode="IN")
+            bindings[param.name.lower()] = variables.ParamBinding(value=value.copy(), mode="IN")
 
         if arg_expr:
             positional_map[str(i + 1)] = arg_expr

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.table_query import TableQuery

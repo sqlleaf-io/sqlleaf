@@ -7,7 +7,7 @@ from sqlglot.optimizer import annotate_types, qualify
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.util import expression
 from sqlleaf.util.log import transformation
 from sqlleaf.util.scope import find_source_scope

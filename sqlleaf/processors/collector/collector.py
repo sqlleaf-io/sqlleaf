@@ -7,7 +7,8 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings, variables
 from sqlleaf.util import expression
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import *
@@ -214,7 +215,7 @@ def do_transform_query(query_holder: QueryHolder) -> None:
     query_holder.set_transformed_query(query=transformed_query)
 
     # Set the variables here
-    mappings.set_variables_in_scope(query=transformed_query)
+    variables.set_variables_in_scope(query=transformed_query)
 
 
 def _resolve_execute(query: ExecuteQuery | ExecuteDynamicQuery) -> Query | None:

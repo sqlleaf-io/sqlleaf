@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlglot
 from sqlglot import exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.models.query.insert_query import InsertQuery
 
 

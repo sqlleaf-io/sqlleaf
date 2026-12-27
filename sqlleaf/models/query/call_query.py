@@ -10,7 +10,7 @@ from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SqlObjectType, TargetInfo
 
 if t.TYPE_CHECKING:
-    from sqlleaf import mappings
+    from sqlleaf.registry import mappings
 
 
 @dataclass(frozen=True)
