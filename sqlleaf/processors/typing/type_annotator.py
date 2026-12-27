@@ -65,55 +65,55 @@ class CompositeTypeAnnotator:
             if isinstance(node, ANNOTATED_EXPRESSIONS):
                 store_type(node, self.type_of(node))
 
-    def type_of(self, expression: exp.Expr, resolver: Resolver | None = None) -> exp.DataType | None:
+    def type_of(self, expr: exp.Expr, resolver: Resolver | None = None) -> exp.DataType | None:
         """Return an expression's type, inferring composite types once per expression and resolver.
 
         Example: `unnest(i.tags)` with `tags pair[]` gives `pair`.
         """
-        expression = expression.unnest()
-        resolver = resolver or find_enclosing(expression, self.resolvers)
-        key = (id(expression), id(resolver))
+        expr = expr.unnest()
+        resolver = resolver or find_enclosing(expr, self.resolvers)
+        key = (id(expr), id(resolver))
         cached = self._cache.get(key)
-        if cached is not None and cached[0] is expression:
+        if cached is not None and cached[0] is expr:
             return cached[1]
-        self._cache[key] = (expression, None)  # stops infinite recursion on self-referencing CTEs
-        data_type = self._infer(expression, resolver)
-        self._cache[key] = (expression, data_type)
+        self._cache[key] = (expr, None)  # stops infinite recursion on self-referencing CTEs
+        data_type = self._infer(expr, resolver)
+        self._cache[key] = (expr, data_type)
         return data_type
 
-    def fields_of(self, expression: exp.Expr, resolver: Resolver | None = None) -> list[exp.ColumnDef] | None:
+    def fields_of(self, expr: exp.Expr, resolver: Resolver | None = None) -> list[exp.ColumnDef] | None:
         """Return the fields of a composite expression, preferring a UDF's declared OUT columns.
 
         Example: `(get_pairs()).*` gives the two columns of its `RETURNS TABLE`.
         """
-        call = expression.expression if isinstance(expression, exp.Dot) else expression
+        call = expr.expression if isinstance(expr, exp.Dot) else expr
         udf = self.mapping.lookup_udf_call(call, raise_on_missing=False)
         if udf and udf.return_columns:
             return udf.return_columns
-        return lookup_composite_fields(self.type_of(expression, resolver), self.mapping)
+        return lookup_composite_fields(self.type_of(expr, resolver), self.mapping)
 
-    def _infer(self, expression: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
+    def _infer(self, expr: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
         """Infer an expression's type, dispatching on its shape and falling back to sqlglot's own type.
 
         Example: for `p.items pair[]`, both `p.items[1]` and `unnest(p.items)` give `pair`.
         """
-        match expression:
+        match expr:
             case exp.Cast():
-                return expression.to
+                return expr.to
             case exp.Subquery() | exp.Select():
-                return self._infer_subquery(expression)
+                return self._infer_subquery(expr)
             case exp.Column() if resolver is not None:
-                return self._infer_column(expression, resolver)
-            case exp.Dot() if isinstance(expression.expression, exp.Identifier):
-                return self._infer_dot_field(expression, resolver)
+                return self._infer_column(expr, resolver)
+            case exp.Dot() if isinstance(expr.expression, exp.Identifier):
+                return self._infer_dot_field(expr, resolver)
             case exp.Array() | exp.ArrayAgg():
-                return self._infer_array(expression, resolver)
+                return self._infer_array(expr, resolver)
             case exp.Bracket() | exp.Explode() | exp.Unnest():
-                return self._infer_array_element(expression, resolver)
+                return self._infer_array_element(expr, resolver)
             case exp.Window():
-                return self._infer_window(expression, resolver)
+                return self._infer_window(expr, resolver)
             case _:
-                return self._infer_call(expression, resolver)
+                return self._infer_call(expr, resolver)
 
     def _infer_subquery(self, expression: exp.Subquery | exp.Select) -> exp.DataType | None:
         """Infer a single-column subquery's output type.
@@ -230,31 +230,31 @@ class CompositeTypeAnnotator:
             return self.type_of(expression.this.this, resolver)
         return expression.type
 
-    def _infer_call(self, expression: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
+    def _infer_call(self, expr: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
         """Infer a function call's return type, covering record-populating and user-defined functions.
 
         Falls back to SQLGlot's own inferred type when the call has no known return type.
 
         Example: `make_pair(1, 2)` gives the user-defined function's declared return type.
         """
-        call = expression.expression if isinstance(expression, exp.Dot) else expression
+        call = expr.expression if isinstance(expr, exp.Dot) else expr
         if not isinstance(call, exp.Anonymous):
-            return expression.type
+            return expr.type
 
         if call.name.lower() in self.mapping.dialect_config.POPULATE_RECORD_FUNCTIONS and call.expressions:
-            return self.type_of(call.expressions[0], resolver) or expression.type
+            return self.type_of(call.expressions[0], resolver) or expr.type
 
         udf = self.mapping.lookup_udf_call(call, raise_on_missing=False)
-        return udf.return_type if udf and udf.return_type is not None else expression.type
+        return udf.return_type if udf and udf.return_type is not None else expr.type
 
 
-def is_inside_source(expression: exp.Expr, resolver: Resolver, table: str) -> bool:
+def is_inside_source(expr: exp.Expr, resolver: Resolver, table: str) -> bool:
     """Whether the expression sits inside the derived table or lateral subquery bound to `table`, which cannot see its own alias.
 
     Example: `u` in `FROM users u, LATERAL (SELECT u) s` is inside `s`, so it can't mean `s.u`.
     """
     source = resolver.scope.selected_sources.get(table, (None, None))[1]
-    return isinstance(source, Scope) and find_enclosing(expression, {id(source.expression): source}) is not None
+    return isinstance(source, Scope) and find_enclosing(expr, {id(source.expression): source}) is not None
 
 
 def find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.Expr | None:

@@ -264,17 +264,17 @@ def _expand_dot_star(
         host.set("expressions", items)
 
 
-def _resolve_row_alias(expression: exp.Expr, resolver: Resolver | None) -> tuple[exp.Identifier, Scope] | None:
+def _resolve_row_alias(expr: exp.Expr, resolver: Resolver | None) -> tuple[exp.Identifier, Scope] | None:
     """Resolve a whole-row alias, including outer aliases visible to a scalar subquery.
 
     Example: `p` in `(SELECT p)` can refer to the outer `FROM items p`.
     """
-    if resolver is None or not isinstance(expression, (exp.Column, exp.TableColumn)):
+    if resolver is None or not isinstance(expr, (exp.Column, exp.TableColumn)):
         return None
     for candidate in (resolver, *resolver.outer_resolvers()):
-        if alias := get_row_alias(expression, candidate):
+        if alias := get_row_alias(expr, candidate):
             return alias, candidate.scope
-        if expression.table or is_ambiguous_column(expression.name, candidate):
+        if expr.table or is_ambiguous_column(expr.name, candidate):
             break
     return None
 

@@ -163,7 +163,7 @@ def generate_lineage_for_copy_without_select(
 
         target_node = generator.create_node_from_type(
             object_type=target_type,
-            expression=query.target_info.expression,
+            expr=query.target_info.expression,
             column_name=column_name,
             gen_ctx=gen_ctx.replace(expr=target_column),
             pos_ctx=pos_ctx.replace(select_index=select_idx),
@@ -183,7 +183,7 @@ def generate_lineage_for_copy_without_select(
         )
         source_node = generator.create_node_from_type(
             object_type=query.source_info.type,
-            expression=query.source_info.expression,
+            expr=query.source_info.expression,
             column_name=column_name,
             gen_ctx=gen_ctx.replace(
                 expr=source_expr,

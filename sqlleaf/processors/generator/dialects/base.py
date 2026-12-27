@@ -893,7 +893,7 @@ class BaseGenerator:
     def create_node_from_type(
         self,
         object_type: SqlObjectType,
-        expression: exp.Expr | exp.Expr,
+        expr: exp.Expr | exp.Expr,
         column_name: str,
         gen_ctx: GeneratorContext,
         pos_ctx: PositionContext,
@@ -908,15 +908,15 @@ class BaseGenerator:
                     FileColumnNode(
                         column=column_name,
                         file_format=file_format,
-                        path=expression.name,
+                        path=expr.name,
                     )
                     .with_context(gen_ctx)
                     .with_positions(pos_ctx)
                 )
 
             case SqlObjectType.STAGE:
-                stage_expression = expression.this if isinstance(expression, exp.Table) else expression
-                stage_query = gen_ctx.query.object_mapping.lookup_stage_query(table=expression, raise_on_missing=False)
+                stage_expression = expr.this if isinstance(expr, exp.Table) else expr
+                stage_query = gen_ctx.query.object_mapping.lookup_stage_query(table=expr, raise_on_missing=False)
                 new_node = (
                     StageColumnNode(
                         column=column_name,
@@ -930,9 +930,9 @@ class BaseGenerator:
             case SqlObjectType.TABLE:
                 new_node = (
                     ColumnNode(
-                        catalog=expression.catalog if isinstance(expression, exp.Table) else "",
-                        schema=expression.db if isinstance(expression, exp.Table) else "",
-                        table=expression.name,
+                        catalog=expr.catalog if isinstance(expr, exp.Table) else "",
+                        schema=expr.db if isinstance(expr, exp.Table) else "",
+                        table=expr.name,
                         column=column_name,
                     )
                     .with_context(gen_ctx)
@@ -940,7 +940,7 @@ class BaseGenerator:
                 )
 
             case SqlObjectType.STREAM:
-                new_node = StreamNode(name=expression.name).with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = StreamNode(name=expr.name).with_context(gen_ctx).with_positions(pos_ctx)
 
             case SqlObjectType.PROGRAM:
                 new_node = ProgramNode().with_context(gen_ctx).with_positions(pos_ctx)
@@ -985,7 +985,7 @@ class BaseGenerator:
             # logger.debug(f"Iter nodes - found node: {target_type}")
             child_node = self.create_node_from_type(
                 object_type=target_type,
-                expression=expr,
+                expr=expr,
                 column_name=col_def.name,
                 gen_ctx=gen_ctx,
                 pos_ctx=pos_ctx,

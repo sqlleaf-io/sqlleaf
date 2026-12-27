@@ -147,7 +147,7 @@ class UpdateTransformer(BaseQueryTransformer):
                 ):
                     # Replace 'DEFAULT' with the associated column's default expression
                     self._replace_default_with_value(
-                        expression=expr.right,
+                        expr=expr.right,
                         column_name=expr.left.name,
                         table_columns=table_columns,
                     )

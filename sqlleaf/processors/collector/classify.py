@@ -78,13 +78,13 @@ def classify_command(stmt: exp.Command, dialect: str) -> tuple[str, bool]:
     return "", False
 
 
-def is_ctas_expression(expression: exp.Expr | None) -> bool:
+def is_ctas_expression(expr: exp.Expr | None) -> bool:
     """
     Check if the expression of a 'CREATE TABLE' is a query, either 'AS SELECT ...' or 'AS (SELECT ...)'.
     """
-    if isinstance(expression, exp.Subquery):
-        expression = expression.unnest()
-    return isinstance(expression, (exp.Select, exp.SetOperation, exp.Values))
+    if isinstance(expr, exp.Subquery):
+        expr = expr.unnest()
+    return isinstance(expr, (exp.Select, exp.SetOperation, exp.Values))
 
 
 def _get_leftmost_select(statement: exp.Expr) -> exp.Expr:
