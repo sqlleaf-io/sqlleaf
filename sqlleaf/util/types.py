@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from sqlglot import exp
+
+
+def is_composite_type(data_type: exp.Expr | None) -> bool:
+    """Return whether a type is a user-defined composite, which is how PostgreSQL names record-like types.
+
+    Example: a user-defined `pair` type gives True, while `INT` gives False.
+    """
+    return isinstance(data_type, exp.DataType) and data_type.this == exp.DType.USERDEFINED
+
+
+def same_composite_name(left: exp.DataType, right: exp.DataType) -> bool:
+    """Compare two composite types by name, since a composite's kind may be stored as a str or an Identifier.
+
+    Example: `public.Pair` and `PUBLIC.pair` are the same composite name.
+    """
+    return left.sql().lower() == right.sql().lower()
+
+
+def get_composite_table(data_type: exp.DataType | None) -> exp.Table | None:
+    """Return the table representing a user-defined composite type, or `None` for any other type.
+
+    Example: a user-defined `pair` type gives the table `pair`, while `INT` gives `None`.
+    """
+    if is_composite_type(data_type) and data_type.args.get("kind"):
+        kind = data_type.args["kind"]
+        if isinstance(kind, str):
+            parts = [exp.to_identifier(name) for name in kind.split(".")]
+        elif isinstance(kind, exp.Dot):
+            parts = [part.copy() for part in kind.flatten()]
+        else:
+            parts = [kind.copy()]
+        return exp.table_(
+            parts[-1].name,
+            db=parts[-2].name if len(parts) > 1 else None,
+            catalog=parts[-3].name if len(parts) > 2 else None,
+        )
+    return None
+
+
+def build_composite_type(table: exp.Table) -> exp.DataType:
+    """Build a user-defined composite type from a table's name, keeping any schema qualifier.
+
+    Example: the table `public.items` gives the user-defined type `public.items`.
+    """
+    parts = [part.copy() for part in table.parts]
+    kind = exp.Dot.build(parts) if len(parts) > 1 else parts[0]
+    return exp.DataType.build(kind, udt=True)
+
+
+def is_record_type(data_type: exp.DataType | None) -> bool:
+    """Return whether a cast target can hold a record (a user-defined or unknown type). A scalar or JSON type cannot.
+
+    Example: `val` (user-defined) -> True, `text` -> False, `jsonb` -> False
+    """
+    return isinstance(data_type, exp.DataType) and data_type.this in (exp.DType.USERDEFINED, exp.DType.UNKNOWN)

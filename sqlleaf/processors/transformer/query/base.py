@@ -200,7 +200,7 @@ class BaseQueryTransformer:
             if isinstance(func, constructs):
                 continue
             if isinstance(func, exp.Anonymous):
-                if self.query.object_mapping.lookup_udf_call(func):
+                if self.query.object_mapping.lookup_udf_call(func, raise_on_missing=False):
                     continue
                 name = ex.get_udf_name(func)[1].lower()
             else:
@@ -392,7 +392,7 @@ class BaseQueryTransformer:
         # TODO: support other dialects; this logic is only for Postgres
         query = self.query
         for node in statement.find_all(exp.Anonymous):
-            udf_query = query.object_mapping.lookup_udf_call(node)
+            udf_query = query.object_mapping.lookup_udf_call(node, raise_on_missing=False)
             if not udf_query:
                 continue
 

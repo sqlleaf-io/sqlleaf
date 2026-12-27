@@ -18,6 +18,7 @@ from sqlleaf.processors.transformer.expressions.row import (
     transform_row_function_to_subquery,
 )
 from sqlleaf.util.column import get_expression_for_column
+from sqlleaf.util.types import is_composite_type
 
 logger = logging.getLogger("sqlleaf")
 
@@ -147,9 +148,7 @@ def _build_parameter_maps(
 
             # If the parameter is a table type and the argument is a ROW expression without a cast,
             # we need to add the cast to the expected type.
-            if ex.is_row_function(arg_expr) and (
-                isinstance(param.type, exp.DataType) and param.type.this == exp.DataType.Type.USERDEFINED
-            ):
+            if ex.is_row_function(arg_expr) and is_composite_type(param.type):
                 arg_expr = exp.Cast(
                     this=arg_expr,
                     to=param.type.copy(),
@@ -474,7 +473,7 @@ def _find_next_udf_call(
     for node in expression.find_all(exp.Anonymous):
         if id(node) in visited_calls:
             continue
-        best_match = object_mapping.lookup_udf_call(node)
+        best_match = object_mapping.lookup_udf_call(node, raise_on_missing=False)
         if best_match:
             return node, best_match
 

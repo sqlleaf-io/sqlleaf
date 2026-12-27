@@ -3,25 +3,10 @@ from __future__ import annotations
 import re
 
 from sqlglot import exp
-from sqlglot.optimizer.resolver import Resolver
 
-from sqlleaf import exception
-from sqlleaf.registry.mappings import ObjectMapping
-from sqlleaf.registry.overloading import match_callable_arguments
 from sqlleaf.models.query import UserDefinedFunctionQuery
-
-
-def try_lookup_udf_call(call: exp.Expr, mapping: ObjectMapping) -> UserDefinedFunctionQuery | None:
-    """Look up a user-defined function call, swallowing an unknown-function lookup error.
-
-    Example: `make_pair(1, 2)` resolves to the matching UDF, or `None` if `make_pair` isn't declared.
-    """
-    if not isinstance(call, exp.Anonymous):
-        return None
-    try:
-        return mapping.lookup_udf_call(call)
-    except exception.MappingError:
-        return None
+from sqlleaf.registry.mappings import ObjectMapping
+from sqlleaf.util.types import build_composite_type, get_composite_table
 
 
 def lookup_composite_fields(data_type: exp.DataType | None, mapping: ObjectMapping) -> list[exp.ColumnDef] | None:
@@ -32,27 +17,8 @@ def lookup_composite_fields(data_type: exp.DataType | None, mapping: ObjectMappi
     table = get_composite_table(data_type)
     if table is None:
         return None
-    query = mapping.lookup_type_query(table, raise_on_missing=False) or mapping.lookup_table_query(
-        table, raise_on_missing=False
-    )
+    query = mapping.lookup_composite_query(table)
     return query.get_column_defs() if query is not None else None
-
-
-def get_composite_table(data_type: exp.DataType | None) -> exp.Table | None:
-    """Return the table representing a user-defined composite type, or `None` for any other type.
-
-    Example: a user-defined `pair` type gives the table `pair`, while `INT` gives `None`.
-    """
-    if isinstance(data_type, exp.DataType) and data_type.this == exp.DType.USERDEFINED and data_type.args.get("kind"):
-        kind = data_type.args["kind"]
-        if isinstance(kind, str):
-            parts = [exp.to_identifier(name) for name in kind.split(".")]
-        elif isinstance(kind, exp.Dot):
-            parts = [part.copy() for part in kind.flatten()]
-        else:
-            parts = [kind.copy()]
-        return exp.table_(parts[-1].name, db=parts[-2].name if len(parts) > 1 else None, catalog=parts[-3].name if len(parts) > 2 else None)
-    return None
 
 
 def get_source_column_type(source: exp.Table, node: exp.Expr, name: str, mapping: ObjectMapping) -> exp.DataType | None:
@@ -62,34 +28,9 @@ def get_source_column_type(source: exp.Table, node: exp.Expr, name: str, mapping
 
     Example: `p.items` resolves against the `items` table bound to alias `p`; with `FROM items p(a, b)`, `p.a` resolves to the first column.
     """
-    query = mapping.lookup_table_query(source, raise_on_missing=False)
-    if query is not None:
-        columns = {column.name: column.kind for column in query.get_column_defs()}
-    else:
-        columns = mapping.find_columns_for_table(source, raise_on_missing=False, ensure_data_types=True) or {}
+    columns = mapping.get_column_types(source)
     renamed = dict(zip(node.alias_column_names, columns))
     return columns.get(renamed.get(name, name))
-
-
-def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
-    """Return the composite row type of a table source bound to an alias in the resolver's scope.
-
-    Example: `FROM items p` with alias `p` gives the composite type `items`, while a subquery source gives `None`.
-    """
-    _, source = resolver.scope.selected_sources[alias]
-    if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
-        return build_composite_type(source)
-    return None
-
-
-def build_composite_type(table: exp.Table) -> exp.DataType:
-    """Build a user-defined composite type from a table's name, keeping any schema qualifier.
-
-    Example: the table `public.items` gives the user-defined type `public.items`.
-    """
-    parts = [part.copy() for part in table.parts]
-    kind = exp.Dot.build(parts) if len(parts) > 1 else parts[0]
-    return exp.DataType.build(kind, udt=True)
 
 
 def lookup_type_fields(data_type: exp.DataType | None, mapping: ObjectMapping) -> set[str]:
@@ -98,14 +39,6 @@ def lookup_type_fields(data_type: exp.DataType | None, mapping: ObjectMapping) -
     Example: `pair` gives `{"x", "y"}`.
     """
     return {column.name for column in lookup_composite_fields(data_type, mapping) or []}
-
-
-def is_system_function(name: exp.Identifier, mapping: ObjectMapping) -> bool:
-    """Whether the dialect has a built-in function with this name taking one argument.
-
-    Example: `lower` is a system function, while `pair` is not.
-    """
-    return mapping.dialect_config.has_function(name.name, 1)
 
 
 def _build_udt_candidates(table: exp.Table, mapping: ObjectMapping) -> list[exp.DataType]:
@@ -138,8 +71,7 @@ def lookup_udf(
     for data_type in argument_types:
         probe = call.copy()
         probe.expressions[0].type = data_type
-        udf = try_lookup_udf_call(probe, mapping)
-        if udf and match_callable_arguments(probe.expressions, udf.parameters):
+        if udf := mapping.lookup_udf_call(probe, raise_on_missing=False, strict=True):
             return udf
     return None
 
@@ -149,10 +81,8 @@ def get_declared_column_type(table: exp.Table, column: str, mapping: ObjectMappi
 
     Example: `dest.v` declared as `v val` gives `val`.
     """
-    query = mapping.lookup_table_query(table, raise_on_missing=False)
-    if query is None:
-        return None
-    return next((c.kind for c in query.get_column_defs() if c.name == column and isinstance(c.kind, exp.DataType)), None)
+    data_type = mapping.get_column_types(table).get(column)
+    return data_type if isinstance(data_type, exp.DataType) else None
 
 
 def get_composite_leaves(
@@ -186,9 +116,11 @@ def get_field_indexes(
     """
     indexes: list[int | None] = []
     current = data_type
+
     for name in field_path:
         fields = lookup_composite_fields(current, mapping) or []
         names = [f.name for f in fields]
+
         if name in names:
             position = names.index(name)
             indexes.append(position)
@@ -199,12 +131,5 @@ def get_field_indexes(
         else:
             indexes.append(None)
             current = None
+
     return tuple(indexes)
-
-
-def is_record_type(data_type: exp.DataType | None) -> bool:
-    """Return whether a cast target can hold a record (a user-defined or unknown type). A scalar or JSON type cannot.
-
-    Example: `val` (user-defined) -> True, `text` -> False, `jsonb` -> False
-    """
-    return isinstance(data_type, exp.DataType) and data_type.this in (exp.DType.USERDEFINED, exp.DType.UNKNOWN)

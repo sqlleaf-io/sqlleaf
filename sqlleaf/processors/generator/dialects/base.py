@@ -41,6 +41,7 @@ from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import column
+from sqlleaf.util.types import is_record_type
 from sqlleaf.util import expression as ex
 from sqlleaf.util.scope import get_lateral_source, get_select_scopes, get_subquery_scope
 
@@ -176,7 +177,7 @@ class BaseGenerator:
         if (
             isinstance(expr, exp.Cast)
             and ex.is_row_function(expr.this.unnest())
-            and type_resolver.is_record_type(expr.to)
+            and is_record_type(expr.to)
         ):
             # ROW(...)::composite folds the cast into the RowNode
             yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
@@ -395,7 +396,7 @@ class BaseGenerator:
         # node_args = list(expr.flatten())
 
         # A function has to be registered to be a UDF
-        udf_query = gen_ctx.query.object_mapping.lookup_udf_call(expr)
+        udf_query = gen_ctx.query.object_mapping.lookup_udf_call(expr, raise_on_missing=False)
         if udf_query:
             parent = self.create_node(UserDefinedFunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         else:
@@ -915,7 +916,7 @@ class BaseGenerator:
 
             case SqlObjectType.STAGE:
                 stage_expression = expression.this if isinstance(expression, exp.Table) else expression
-                stage_query = gen_ctx.query.object_mapping.get_table_or_stage(table=expression, raise_on_missing=False)
+                stage_query = gen_ctx.query.object_mapping.lookup_stage_query(table=expression, raise_on_missing=False)
                 new_node = (
                     StageColumnNode(
                         column=column_name,

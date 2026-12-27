@@ -7,14 +7,9 @@ from sqlglot.optimizer.scope import Scope
 
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util.expression import find_enclosing, get_row_alias, get_unnest, is_ambiguous_column, unwrap_relation
-from sqlleaf.util.scope import build_row_scopes
-from sqlleaf.processors.typing.type_resolver import (
-    get_composite_table,
-    get_row_type,
-    get_source_column_type,
-    lookup_composite_fields,
-    try_lookup_udf_call,
-)
+from sqlleaf.util.scope import build_row_scopes, get_row_type
+from sqlleaf.util.types import get_composite_table
+from sqlleaf.processors.typing.type_resolver import get_source_column_type, lookup_composite_fields
 
 ANNOTATED_EXPRESSIONS = (
     exp.Column,
@@ -92,7 +87,7 @@ class CompositeTypeAnnotator:
         Example: `(get_pairs()).*` gives the two columns of its `RETURNS TABLE`.
         """
         call = expression.expression if isinstance(expression, exp.Dot) else expression
-        udf = try_lookup_udf_call(call, self.mapping)
+        udf = self.mapping.lookup_udf_call(call, raise_on_missing=False)
         if udf and udf.return_columns:
             return udf.return_columns
         return lookup_composite_fields(self.type_of(expression, resolver), self.mapping)
@@ -249,7 +244,7 @@ class CompositeTypeAnnotator:
         if call.name.lower() in self.mapping.dialect_config.POPULATE_RECORD_FUNCTIONS and call.expressions:
             return self.type_of(call.expressions[0], resolver) or expression.type
 
-        udf = try_lookup_udf_call(call, self.mapping)
+        udf = self.mapping.lookup_udf_call(call, raise_on_missing=False)
         return udf.return_type if udf and udf.return_type is not None else expression.type
 
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import typing as t
-from dataclasses import dataclass, field
 
 from sqlglot import MappingSchema, exp, parse_one
 from sqlglot.dialects.dialect import DialectType
@@ -14,7 +13,6 @@ from sqlleaf import exception
 from sqlleaf.util import expression
 from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.dialects.loader import get_system_objects
-from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models import query as q
 from sqlleaf.typing import TableFormat
 
@@ -23,7 +21,7 @@ ColumnMapping = dict | str | list
 logger = logging.getLogger("sqlleaf")
 
 
-from sqlleaf.registry.overloading import _get_call_arg_value, _has_same_parameter_types, resolve_overloaded_function, resolve_overloaded_procedure
+from sqlleaf.registry.overloading import get_call_argument_value, _has_same_parameter_types, resolve_overloaded_function, resolve_overloaded_procedure
 from sqlleaf.registry.variables import Variables
 
 
@@ -299,6 +297,18 @@ class ObjectMapping(MappingSchema):
             ensure_data_types=ensure_data_types,
         )
 
+    def get_column_types(self, table: exp.Table) -> dict[str, exp.DataType | None]:
+        """
+        Returns the declared type of each column of a table or view, in column order.
+        The table's column definitions win; the mapping's known columns are used only if no table query exists.
+
+        Example: `items` declared as `id INT, name TEXT` gives `{"id": INT, "name": TEXT}`.
+        """
+        query = self.lookup_table_query(table, raise_on_missing=False)
+        if query is not None:
+            return {column.name: column.kind for column in query.get_column_defs()}
+        return self.find_columns_for_table(table, raise_on_missing=False, ensure_data_types=True) or {}
+
     def lookup_database_query(self, database: exp.Table, raise_on_missing: bool = True) -> q.DatabaseQuery | None:
         return self._lookup_query(kind="database", obj=database, raise_on_missing=raise_on_missing)
 
@@ -331,6 +341,17 @@ class ObjectMapping(MappingSchema):
 
     def lookup_type_query(self, table: exp.Table, raise_on_missing: bool = True) -> q.TypeQuery | None:
         return self._lookup_query(kind="type", obj=table, raise_on_missing=raise_on_missing)
+
+    def lookup_composite_query(self, table: exp.Table) -> q.TypeQuery | q.TableQuery | None:
+        """
+        Looks up the query defining a composite, preferring a type over a table of the same name.
+        Returns None if neither exists.
+
+        Example: `pair` gives the `CREATE TYPE pair` query, or else the `CREATE TABLE pair` query.
+        """
+        return self.lookup_type_query(table, raise_on_missing=False) or self.lookup_table_query(
+            table, raise_on_missing=False
+        )
 
     def lookup_udf_query(
         self, table: exp.Table, raise_on_missing: bool = True
@@ -417,19 +438,29 @@ class ObjectMapping(MappingSchema):
 
     def lookup_udf_call(
         self,
-        node: exp.Anonymous,
+        node: exp.Expr,
+        raise_on_missing: bool = True,
+        strict: bool = False,
     ) -> q.UserDefinedFunctionQuery | None:
         """
         Looks up the UDF definition for a single exp.Anonymous node.
-        Returns the matched UDF definition, or None if not found.
+        Returns the matched UDF definition, or None if the node is not a call or no UDF with that name exists.
+        If UDFs with that name exist but none matches the arguments, raises unless `raise_on_missing` is False.
+
+        Example: `make_pair(1, 2)` gives the UDF `make_pair(INT, INT)`, while `make_pair('a')` raises or gives None.
         """
+        if not isinstance(node, exp.Anonymous):
+            return None
         function_schema, function_name = expression.get_udf_name(node)
         udf_object = exp.table_(table=function_name, db=function_schema)
         candidates = self.lookup_udf_query(table=udf_object, raise_on_missing=False)
         if not candidates:
             return None
 
-        return resolve_overloaded_function(node, candidates)
+        udf = resolve_overloaded_function(node, candidates, strict)
+        if udf is None and raise_on_missing:
+            raise exception.MappingError(f"No matching function signatures found for args: {node.expressions}")
+        return udf
 
     def lookup_procedure_call(self, node: q.CallQuery, args: list[exp.Expr] | None = None) -> q.ProcedureQuery | None:
         """
@@ -441,10 +472,11 @@ class ObjectMapping(MappingSchema):
         if not candidates:
             return None
 
+        # TODO: remove this
         # Annotate copies so the call's own expressions are left untouched
         call_args = [arg.copy() for arg in (args if args is not None else node.args)]
         for arg in call_args:
-            annotate_types(_get_call_arg_value(arg), dialect=self.dialect, schema=self)
+            annotate_types(get_call_argument_value(arg), dialect=self.dialect, schema=self)
 
         return resolve_overloaded_procedure(call_args, candidates)
 

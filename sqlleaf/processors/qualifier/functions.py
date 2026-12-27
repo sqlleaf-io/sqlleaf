@@ -5,10 +5,10 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception
 from sqlleaf.registry import mappings
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.processors.typing.type_resolver import lookup_composite_fields
+from sqlleaf.util.types import is_composite_type
 
 
 @transformation
@@ -193,10 +193,7 @@ def _get_function_columns_by_type(
     call = function
     if isinstance(source, exp.Table) and source.db:
         call = exp.Dot(this=source.args["db"].copy(), expression=function.copy()).expression
-    try:
-        udf = mapping.lookup_udf_call(call)
-    except exception.MappingError:
-        return []
+    udf = mapping.lookup_udf_call(call, raise_on_missing=False)
     if udf:
         if udf.return_columns:
             return _get_column_identifiers(udf.return_columns)
@@ -205,7 +202,7 @@ def _get_function_columns_by_type(
     if function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS and function.expressions:
         argument = function.expressions[0].unnest()
         data_type = annotator.type_of(argument) if annotator else get_declared_type(argument)
-        if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.USERDEFINED:
+        if not is_composite_type(data_type):
             return []
         return _get_type_columns(data_type, alias, mapping)
     return []
@@ -230,7 +227,7 @@ def _get_type_columns(
     """
     if not isinstance(data_type, exp.DataType) or data_type.this in (exp.DType.UNKNOWN, exp.DType.STRUCT):
         return []
-    if data_type.this == exp.DType.USERDEFINED:
+    if is_composite_type(data_type):
         return _get_column_identifiers(lookup_composite_fields(data_type, mapping) or [])
     return [scalar_name.copy()]
 
@@ -257,7 +254,7 @@ def _get_unnest_columns(
         if isinstance(row_source, exp.Table) and isinstance(row_source.this, exp.Identifier):
             return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
         first_type = annotator.type_of(first) if annotator else first.type
-        if first_type and first_type.this == exp.DType.USERDEFINED:
+        if is_composite_type(first_type):
             return _get_type_columns(first_type, alias, mapping)
     data_type = annotator.type_of(argument) if annotator else argument.type
     if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.ARRAY or not data_type.expressions:

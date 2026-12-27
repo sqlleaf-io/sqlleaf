@@ -397,6 +397,7 @@ def expand_composite_column(
     declared = type_resolver.get_declared_column_type(node.as_table(), node.name, mapping)
     leaves = type_resolver.get_composite_leaves(declared, mapping)
     result = [(node.with_field(names, str(leaf_type)), (FieldOp(kind, positions),)) for names, positions, leaf_type in leaves]
+
     if result:
         return result
     else:
