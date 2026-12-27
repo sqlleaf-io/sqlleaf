@@ -1474,3 +1474,25 @@ def test_procedure_for_range_expression_bounds(holder):
 # EXECUTE 'CREATE TABLE test1 (id int);
 #              INSERT INTO test1 VALUES (1);
 #              CREATE TABLE test2 (id int);';
+
+
+def test_procedure_recursively_defining_itself_raises(holder):
+    sql = """
+    CREATE PROCEDURE x() LANGUAGE plpgsql AS $$
+    BEGIN
+        CREATE PROCEDURE x() LANGUAGE plpgsql AS $inner$ BEGIN SELECT 1; END $inner$;
+    END $$;
+    """
+    with pytest.raises(exception.InvalidQueryError, match="must not recursively define itself."):
+        holder(sql=sql, dialect=DIALECT)
+
+
+def test_function_recursively_defining_itself_raises(holder):
+    sql = """
+    CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$
+        CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'select 1';
+        SELECT 1
+    $$;
+    """
+    with pytest.raises(exception.InvalidQueryError, match="must not recursively define itself."):
+        holder(sql=sql, dialect=DIALECT)
