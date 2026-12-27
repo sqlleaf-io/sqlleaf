@@ -660,6 +660,7 @@ _UNNAMED_TYPE_MAP: dict[type, type] = {
     pgexp.PGIf: IfQuery,
     pgexp.PGOpen: OpenQuery,
     pgexp.PGPerform: PerformQuery,
+    pgexp.PGUpdate: UpdateQuery,
     pgexp.PGExecute: ExecuteDynamicQuery,
     pgexp.PGLoop: LoopQuery,
     exp.PropertyEQ: AssignmentQuery,

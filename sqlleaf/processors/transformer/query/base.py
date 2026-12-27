@@ -8,7 +8,7 @@ from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.mappings import ObjectMapping
-from sqlleaf.models.query import Query, ViewQuery
+from sqlleaf.models.query import BlockQuery, Query, ViewQuery
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.qualifier import expander, qualifier
 from sqlleaf.processors.transformer.expressions import (
@@ -556,6 +556,9 @@ class BaseQueryTransformer:
         """
         Call sqlglot's optimization functions, which simplify a range of expressions.
         """
+        if isinstance(self.query, BlockQuery):
+            return statement
+
         if statement.parent:
             # Allows changes to be isolated and ensures tree isn't modified before subsequent use
             statement = statement.copy()

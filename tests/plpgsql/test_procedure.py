@@ -80,6 +80,25 @@ def test_procedure_variable_assignment_more(holder):
     ]
 
 
+def test_procedure_update_from(holder):
+    sql = """
+    CREATE TABLE src (id INTEGER, val INTEGER);
+    CREATE TABLE tgt (id INTEGER, val INTEGER);
+
+    CREATE PROCEDURE hello()
+    LANGUAGE PLPGSQL
+    AS $$
+        BEGIN
+            UPDATE tgt SET val = src.val FROM src WHERE tgt.id = src.id;
+        END;
+    $$;
+
+    CALL hello();
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[src.val]", "column[tgt.val]"]]
+
 
 def test_procedure_for_in_select(holder):
     sql = """
