@@ -4,7 +4,7 @@ import sys
 import pytest
 from sqlglot import exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 

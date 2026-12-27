@@ -6,7 +6,7 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf.util import expression
-from sqlleaf.mappings import ObjectMapping
+from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.processors.typing import type_resolver as ts
 
 

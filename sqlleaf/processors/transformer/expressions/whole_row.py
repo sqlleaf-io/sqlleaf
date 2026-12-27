@@ -4,7 +4,7 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope
 
 from sqlleaf.util.log import transformation
-from sqlleaf.mappings import ObjectMapping
+from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from sqlleaf.util.expression import find_enclosing, is_row_function
 from sqlleaf.util.scope import find_source_scope

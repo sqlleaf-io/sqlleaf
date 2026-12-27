@@ -8,7 +8,8 @@ from functools import cached_property
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings
 from sqlleaf.util import helpers
 from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo

@@ -5,7 +5,8 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf.util.log import transformation
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.processors.typing.type_resolver import lookup_composite_fields
 

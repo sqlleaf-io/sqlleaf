@@ -12,7 +12,8 @@ from sqlglot.optimizer import Scope, build_scope
 if t.TYPE_CHECKING:
     pass
 
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import (

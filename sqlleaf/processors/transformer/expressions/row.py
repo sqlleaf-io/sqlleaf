@@ -8,7 +8,7 @@ from sqlglot.optimizer.scope import Scope
 from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.util import expression as ex
-from sqlleaf.mappings import ObjectMapping
+from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.util.expression import (

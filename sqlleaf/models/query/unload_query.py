@@ -6,7 +6,8 @@ from dataclasses import dataclass
 import sqlglot
 from sqlglot import TokenType, exp
 
-from sqlleaf import exception, mappings
+from sqlleaf import exception
+from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TargetInfo

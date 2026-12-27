@@ -6,7 +6,8 @@ from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
-from sqlleaf.mappings import ObjectMapping, match_callable_arguments
+from sqlleaf.registry.mappings import ObjectMapping
+from sqlleaf.registry.overloading import match_callable_arguments
 from sqlleaf.models.query import UserDefinedFunctionQuery
 
 

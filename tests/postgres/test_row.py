@@ -5,7 +5,7 @@ import pytest
 from sqlglot import exp, parse_one
 from sqlglot.optimizer.scope import build_scope
 
-from sqlleaf.mappings import ObjectMapping
+from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from tests.new_fixtures import holder as holder
 

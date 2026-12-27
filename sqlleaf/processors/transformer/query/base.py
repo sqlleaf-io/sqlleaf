@@ -7,7 +7,7 @@ from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
 from sqlleaf.util.log import transformation
 from sqlleaf import exception
-from sqlleaf.mappings import ObjectMapping
+from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.models.query import BlockQuery, Query, ViewQuery
 from sqlleaf.processors.substitutor import substitute
 from sqlleaf.processors.qualifier import expander, qualifier

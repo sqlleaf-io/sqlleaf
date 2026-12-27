@@ -3,7 +3,7 @@ import sys
 
 from sqlglot import exp
 
-from sqlleaf import mappings
+from sqlleaf.registry import mappings
 from sqlleaf.processors.collector.collector import collect_queries
 from tests.new_fixtures import holder as holder
 
