@@ -278,18 +278,18 @@ def _rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver 
             expr.replace(exp.Column(this=exp.Star(), table=expr.this.copy()))
 
 
-def _find_whole_row_source(expression: exp.Expr, resolver: Resolver | None) -> exp.Table | None:
+def _find_whole_row_source(expr: exp.Expr, resolver: Resolver | None) -> exp.Table | None:
     """Find p's table in a function argument like `to_jsonb(p)` if no column shadows p.
 
     Example:
         The unqualified argument `p` in `to_jsonb(p)` identifies table alias `p` when unshadowed.
     """
-    if resolver is None or not isinstance(expression, exp.Column) or expression.table:
+    if resolver is None or not isinstance(expr, exp.Column) or expr.table:
         return None
-    source = resolver.scope.lateral_sources.get(expression.name)
+    source = resolver.scope.lateral_sources.get(expr.name)
     if not isinstance(source, exp.Table) or not isinstance(source.this, exp.Identifier):
         return None
-    if expression.name not in resolver.all_columns and not resolver.has_unknown_sources:
+    if expr.name not in resolver.all_columns and not resolver.has_unknown_sources:
         return source
     return None
 

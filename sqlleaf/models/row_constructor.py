@@ -150,11 +150,15 @@ def _cast_to_field_type(item: exp.Expr, field_def: exp.ColumnDef) -> exp.Expr:
     kind = field_def.args.get("kind")
     if not isinstance(kind, exp.DataType) or isinstance(item.unnest(), exp.Null):
         return item
+
     if isinstance(item, exp.Cast) and item.to == kind:
         return item
+
     item_type = annotate_types(item.copy(), dialect="postgres").type
+
     if item_type is not None and not item_type.is_type(exp.DType.UNKNOWN):
         both_text = item_type.this in exp.DataType.TEXT_TYPES and kind.this in exp.DataType.TEXT_TYPES
         if both_text or item_type.is_type(kind):
             return item
+
     return exp.Cast(this=item, to=kind.copy())

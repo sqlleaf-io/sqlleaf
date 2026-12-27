@@ -9,15 +9,17 @@ from networkx import MultiDiGraph
 from sqlglot import exp
 from sqlglot.optimizer import Scope, traverse_scope
 
-from sqlleaf.util import expression
+from sqlleaf.models.query import Query
 from sqlleaf.typing import TableOrScopeType
+from sqlleaf.util import expression
 
 if t.TYPE_CHECKING:
-    pass
+    from sqlleaf.models.node import NodeAttributes
 
 logger = logging.getLogger("sqlleaf")
 
 Positions = dict[int, tuple[int, int]]
+
 
 class ScopePositions:
     def __init__(self) -> None:
@@ -67,16 +69,18 @@ class ScopePositions:
 """
 Holds all the information required to generate lineage for an expression.
 """
+
+
 @dataclass(frozen=True)
-class GeneratorContext[Q, NodeAttributes]:
+class GeneratorContext:
     graph: MultiDiGraph
-    query: Q
+    query: Query
     expr: exp.Expr
     scope: TableOrScopeType
     child_node: NodeAttributes
     scope_positions: ScopePositions = ScopePositions()
     data_type: exp.DataType | None = None
-    # Write edges child -> parent, e.g. when walking a CTE body from the CTE's columns down to its sources
+    # Write edges child -> parent (default is parent -> child)
     reverse_edges: bool = False
     # Override the data_type if needed
     new_data_type: InitVar[exp.DataType | None] = None
@@ -96,28 +100,22 @@ class GeneratorContext[Q, NodeAttributes]:
         return self.child_node
 
     @staticmethod
-    def get_data_type_of_expr(expr: exp.Expr) -> exp.DataType:
+    def get_data_type_of_expr(expr: exp.Expr) -> exp.DataType | None:
         """
-        Determine the expression's data type. If it's missing, use an ancestor's data type.
+        Determine the expression's data type. If it's missing, use the nearest ancestor's data type.
         """
-
-        def is_missing_type(x: exp.Expr) -> bool:
-            return not (x.type or x.is_type(exp.DType.UNKNOWN.into_expr()))
-
         if isinstance(expr, exp.ColumnDef):
             return expr.kind or exp.DType.UNKNOWN.into_expr()
-        elif is_missing_type(expr) and expr.parent:
-            # Use an ancestor's type
-            parent = expr.parent
-            while parent:
-                if not is_missing_type(parent):
-                    return t.cast(exp.DataType, parent.type)
-                parent = parent.parent
 
-            return t.cast(exp.DataType, expr.parent.type)
+        if expr.type is None and expr.parent:
+            ancestor = expr.parent
+            while ancestor.type is None and ancestor.parent:
+                ancestor = ancestor.parent
+            return ancestor.type
+
         return expr.type or exp.DType.UNKNOWN.into_expr()
 
-    def replace(self, **args) -> GeneratorContext[Q, NodeAttributes]:
+    def replace(self, **args) -> GeneratorContext:
         """
         Convenience method to take us to this class definition.
         """
@@ -127,6 +125,8 @@ class GeneratorContext[Q, NodeAttributes]:
 """
 Holds all the positions that locate an expression.
 """
+
+
 @dataclass(frozen=True)
 class PositionContext:
     # The position of this query inside a list of queries, e.g. SELECT 'a'; SELECT 'b' -> a=0, b=1

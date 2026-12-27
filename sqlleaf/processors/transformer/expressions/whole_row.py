@@ -103,23 +103,23 @@ def is_null_extended(alias: str, scope: Scope) -> bool:
     return alias in nullable
 
 
-def _get_join_sources(expression: exp.Expr) -> tuple[set[str], set[str]]:
+def _get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
     """Collect visible aliases and nullable aliases from a FROM join tree.
 
     Example:
         `a LEFT JOIN (b FULL JOIN c ON TRUE) ON FALSE` null-extends `b` and `c`.
     """
     aliases, nullable = set(), set()
-    if isinstance(expression, exp.Select):
-        if from_ := expression.args.get("from_"):
+    if isinstance(expr, exp.Select):
+        if from_ := expr.args.get("from_"):
             aliases, nullable = _get_join_sources(from_.this)
-    elif isinstance(expression, exp.Subquery) and not expression.alias:
-        aliases, nullable = _get_join_sources(expression.this)
-    elif alias := expression.alias_or_name:
+    elif isinstance(expr, exp.Subquery) and not expr.alias:
+        aliases, nullable = _get_join_sources(expr.this)
+    elif alias := expr.alias_or_name:
         aliases.add(alias)
 
     left = aliases.copy()
-    for join in expression.args.get("joins") or []:
+    for join in expr.args.get("joins") or []:
         right, right_nullable = _get_join_sources(join.this)
         nullable.update(right_nullable)
         if join.side in ("RIGHT", "FULL"):

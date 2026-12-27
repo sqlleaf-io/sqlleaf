@@ -47,14 +47,14 @@ EXCLUDE_OPTIMIZER_RULES = [
 ]
 
 
-def annotate_rule(expression: exp.Expr, schema: ObjectMapping) -> exp.Expr:
+def annotate_rule(expr: exp.Expr, schema: ObjectMapping) -> exp.Expr:
     """
     Optimizer rule that annotates through sqlleaf's annotation pass, so known types are never reset to UNKNOWN.
 
     Example: `optimize(stmt, rules=[..., annotate_rule, canonicalize, simplify])`
     """
-    annotate_statement(expression, schema, overwrite_types=True)
-    return expression
+    annotate_statement(expr, schema, overwrite_types=True)
+    return expr
 
 
 def _optimizer_rules(exclude_rules: list[str]) -> list[Callable[..., exp.Expr]]:
@@ -516,14 +516,14 @@ class BaseQueryTransformer:
                 for i, tuple_expr in enumerate(value_expr.expressions):
                     if isinstance(tuple_expr, exp.Var) and tuple_expr.name.upper() == "DEFAULT":
                         self._replace_default_with_value(
-                            expression=tuple_expr,
+                            expr=tuple_expr,
                             column_name=named_columns[i],
                             table_columns=table_columns,
                         )
 
     def _replace_default_with_value(
         self,
-        expression: exp.Expr,
+        expr: exp.Expr,
         column_name: str,
         table_columns: list[exp.ColumnDef],
     ) -> None:
@@ -532,7 +532,7 @@ class BaseQueryTransformer:
         """
         col_def = [col for col in table_columns if col.name == column_name]
         if col_def:
-            expression.replace(column.get_column_default_expression(col_def[0]))
+            expr.replace(column.get_column_default_expression(col_def[0]))
 
     def _get_validation_and_exclusion_rules(self, statement: exp.Expr) -> tuple[bool, list[str]]:
         """
@@ -983,12 +983,12 @@ class BaseQueryTransformer:
 
     @staticmethod
     def _rename_view_columns(
-        expression: exp.Expr, column_names: dict[str, str | None], view_table: exp.Table, base_table: exp.Table
+        expr: exp.Expr, column_names: dict[str, str | None], view_table: exp.Table, base_table: exp.Table
     ) -> None:
         """
         Rename the view's column references inside an expression to the matching base table columns.
         """
-        for column in expression.find_all(exp.Column):
+        for column in expr.find_all(exp.Column):
             base_name = column_names.get(column.name)
             if base_name is None:
                 continue

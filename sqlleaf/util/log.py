@@ -11,7 +11,7 @@ logger = logging.getLogger("sqlleaf")
 # Use via: LOG_TRANSFORMATIONS=1 uv run pytest tests/postgres/test_x.py -vvv -o log_cli=true --log-cli-level=DEBUG
 LOG_TRANSFORMATIONS = os.environ.get("LOG_TRANSFORMATIONS", "").strip().lower() in ("1", "true", "yes", "on")
 
-_STATEMENT_PARAMETERS = ("statement", "expr", "expression")
+_STATEMENT_PARAMETERS = ("statement", "expr")
 _DIALECT_HOLDERS = ("self", "query", "mapping", "object_mapping")
 
 

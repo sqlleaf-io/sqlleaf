@@ -193,7 +193,7 @@ class PostgresGenerator(BaseGenerator):
 
             node = self.create_node_from_type(
                 object_type=source_info.type,
-                expression=source_info.expression,
+                expr=source_info.expression,
                 column_name=gen_ctx.get_child_node().name,
                 gen_ctx=gen_ctx,
                 pos_ctx=pos_ctx,

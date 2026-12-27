@@ -464,13 +464,13 @@ def substitute_udf(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
 
 
 def _find_next_udf_call(
-    expression: exp.Expr, object_mapping: mappings.ObjectMapping, visited_calls: dict[int, exp.Anonymous]
+    expr: exp.Expr, object_mapping: mappings.ObjectMapping, visited_calls: dict[int, exp.Anonymous]
 ) -> tuple[exp.Anonymous, UserDefinedFunctionQuery] | tuple[None, None]:
     """
     Searches the AST for the next UDF call that matches any of the provided UDF definitions.
     Returns the call node and the matched UDF definition.
     """
-    for node in expression.find_all(exp.Anonymous):
+    for node in expr.find_all(exp.Anonymous):
         if id(node) in visited_calls:
             continue
         best_match = object_mapping.lookup_udf_call(node, raise_on_missing=False)
