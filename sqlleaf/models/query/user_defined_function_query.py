@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
-from sqlleaf.util import expression as ex, iterators
+from sqlleaf.util import expression as ex, iterators, routines
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import TargetInfo
 
@@ -41,6 +41,7 @@ class UserDefinedFunctionParameters:
             inner_statements = _convert_return_statements(
                 iterators.iter_inner_statements(body_expr, object_mapping.dialect, wrap=True)
             )
+            routines.validate_query_is_not_recursive(expr, inner_statements)
 
         return cls(
             schema_name=schema_name,

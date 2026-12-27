@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
-from sqlleaf.util import expression, iterators
+from sqlleaf.util import expression, iterators, routines
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.user_defined_function_query import FunctionParam, _extract_function_info
 from sqlleaf.typing import TargetInfo
@@ -48,6 +48,7 @@ class ProcedureQueryProperties:
                 for stmt in inner_statements
                 if not isinstance(stmt, (exp.EndStatement, exp.Column, exp.Identifier))
             ]
+            routines.validate_query_is_not_recursive(expr, inner_statements)
 
         return cls(
             schema_name=schema_name,
