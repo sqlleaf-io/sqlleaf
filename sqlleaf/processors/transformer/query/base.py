@@ -10,7 +10,7 @@ from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.models.query import BlockQuery, Query, ViewQuery
-from sqlleaf.processors.substitutor import substitute
+from sqlleaf.processors.substitutor.variables import replace_variables_in_expression
 from sqlleaf.processors.qualifier import expander, qualifier
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
@@ -100,7 +100,7 @@ class BaseQueryTransformer:
         Run a set of transformations over every statement
         BEFORE the type-specific transformations.
         """
-        substitute.replace_variables_in_expression(statement, self.query)
+        replace_variables_in_expression(statement, self.query)
         convert_tuples_to_rows(statement, self.query.dialect)
         simplify_row_in_values(statement, dialect=self.query.dialect)
         unnest_values_inside_select(statement)

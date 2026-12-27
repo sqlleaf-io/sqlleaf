@@ -5,7 +5,7 @@ from sqlglot import exp
 from sqlleaf.util.log import transformation
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query import OpenQuery
-from sqlleaf.processors.substitutor import substitute
+from sqlleaf.processors.substitutor import dynamic_sql, parameters
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
@@ -36,7 +36,7 @@ class OpenTransformer(BaseQueryTransformer):
 
         # Transform the EXECUTE command, e.g. `OPEN curs FOR EXECUTE 'SELECT * FROM source';`
         if isinstance(cursor_expr, pgexp.PGExecute):
-            resolved_expr = substitute.resolve_dynamic_sql_command(
+            resolved_expr = dynamic_sql.resolve_dynamic_sql_command(
                 command=cursor_expr.this,
                 using=cursor_expr.args.get("using", []),
                 object_mapping=self.query.object_mapping,
@@ -59,7 +59,7 @@ class OpenTransformer(BaseQueryTransformer):
         call_args = self.query.statement.args.get("expressions") or []
 
         if cursor_args:
-            return substitute.substitute_cursor_parameters(
+            return parameters.substitute_cursor_parameters(
                 statement, call_args, cursor_args, object_mapping=self.query.object_mapping
             )
 

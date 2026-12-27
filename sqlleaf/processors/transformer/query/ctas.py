@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlleaf.util.log import transformation
 from sqlleaf.models.query import CTASQuery
 from sqlleaf.processors.qualifier import expander
-from sqlleaf.processors.substitutor import substitute
+from sqlleaf.processors.substitutor import dynamic_sql
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
@@ -54,7 +54,7 @@ class CTASTransformer(BaseQueryTransformer):
             execute_name = exec_prop.this.name
             execute_args = []
 
-        result_expr = substitute.resolve_execute_statement(execute_name, execute_args, self.query.object_mapping)
+        result_expr = dynamic_sql.resolve_execute_statement(execute_name, execute_args, self.query.object_mapping)
 
         statement.set("expression", result_expr)
         exec_prop.pop()

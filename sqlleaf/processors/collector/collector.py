@@ -13,7 +13,8 @@ from sqlleaf.util import expression
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models import query as q
 from sqlleaf.processors.collector import classify
-from sqlleaf.processors.substitutor import substitute
+from sqlleaf.processors.substitutor import dynamic_sql, parameters, udf
+from sqlleaf.processors.substitutor.variables import substitute_session_variables
 from sqlleaf.processors.transformer import transformer
 from sqlleaf.processors.transformer.expressions.functional_notation import rewrite_functional_notation_columns
 from sqlleaf.processors.qualifier import expander
@@ -120,7 +121,7 @@ def process_statement(
     stmt = normalize_identifiers(statement, dialect=dialect, store_original_column_identifiers=True)
 
     if kind != "set" and object_mapping.variables.get_variables():
-        stmt = substitute.substitute_session_variables(stmt, object_mapping.variables.get_variables())
+        stmt = substitute_session_variables(stmt, object_mapping.variables.get_variables())
 
     if kind in _QUERY_PROCESSORS:
         query = _QUERY_PROCESSORS[kind](
@@ -231,13 +232,13 @@ def _resolve_execute(query: q.ExecuteQuery | q.ExecuteDynamicQuery) -> q.Query |
     Returns None if the statement could not be resolved (a dynamic EXECUTE of an unresolvable command).
     """
     if isinstance(query, q.ExecuteQuery):
-        statement = substitute.resolve_execute_statement(
+        statement = dynamic_sql.resolve_execute_statement(
             execute_name=query.parameters.name,
             execute_arguments=query.parameters.arguments,
             object_mapping=query.object_mapping,
         )
     else:
-        statement = substitute.resolve_dynamic_sql_command(
+        statement = dynamic_sql.resolve_dynamic_sql_command(
             command=query.command,
             using=query.using,
             object_mapping=query.object_mapping,
@@ -322,7 +323,7 @@ def _resolve_call_sites(
     subst_statements: list[exp.Expr] = []
     call_scope_pushed = False
     if isinstance(query, q.CallQuery):
-        subst_statements, bindings = substitute.resolve_call_statements(query=query)
+        subst_statements, bindings = parameters.resolve_call_statements(query=query)
         object_mapping.variables.push_scope(bindings)
         call_scope_pushed = True
     elif isinstance(query, q.DoQuery):
@@ -333,7 +334,7 @@ def _resolve_call_sites(
         annotate_types(query.statement, dialect=dialect, schema=object_mapping)
         rewrite_functional_notation_columns(query.statement, object_mapping)
 
-        for subst_stmt, stmt_index in substitute.substitute_udf(query):
+        for subst_stmt, stmt_index in udf.inline_udf_calls(query):
             process_statement(subst_stmt, dialect, object_mapping, stmt_index, parent_holder=holder)
 
     for i, stmt in enumerate(subst_statements):
