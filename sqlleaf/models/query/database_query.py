@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Self
 
 from sqlglot import exp
 
@@ -15,7 +16,7 @@ class DatabaseQueryProperties:
     location: str | None
 
     @classmethod
-    def from_expression(cls, expr: exp.Create, dialect: str):
+    def from_expression(cls, expr: exp.Create, dialect: str) -> Self:
         location = expression.get_location_property(expr, dialect)
         return cls(location=location)
 

@@ -14,7 +14,7 @@ class ErrorLevel(StrEnum):
 ERROR_LEVEL = ErrorLevel.ERROR
 
 
-def raise_error(cls: type, message: str):
+def raise_error(cls: type, message: str) -> None:
     """
     Raise a custom exception based on the error level.
     """

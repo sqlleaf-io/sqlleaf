@@ -1,4 +1,5 @@
 import logging
+from typing import Callable
 
 import sqlglot
 from sqlglot import exp
@@ -30,7 +31,7 @@ from sqlleaf.processors.transformer.expressions.row import (
     expand_whole_item_stars,
 )
 from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
-from sqlleaf.typing import E, SqlObjectType
+from sqlleaf.typing import SqlObjectType
 from sqlleaf.processors.typing.type_annotator import annotate_statement
 from sqlleaf.util import column, expression as ex
 
@@ -54,6 +55,14 @@ def annotate_rule(expression: exp.Expr, schema: ObjectMapping) -> exp.Expr:
     """
     annotate_statement(expression, schema, overwrite_types=True)
     return expression
+
+
+def _optimizer_rules(exclude_rules: list[str]) -> list[Callable[..., exp.Expr]]:
+    """
+    Return a list of sqlglot.optimizer rules to use.
+    """
+    rules = [r for r in RULES if getattr(r, "__name__", None) not in exclude_rules]
+    return [annotate_rule if getattr(r, "__name__", None) == "annotate_types" else r for r in rules]
 
 
 class BaseQueryTransformer:
@@ -86,7 +95,7 @@ class BaseQueryTransformer:
         """
         return statement
 
-    def preprocess(self, statement: E) -> E:
+    def preprocess(self, statement: exp.Expr) -> exp.Expr:
         """
         Run a set of transformations over every statement
         BEFORE the type-specific transformations.
@@ -131,7 +140,7 @@ class BaseQueryTransformer:
         statement = normalize_values(self.query, statement)
         return statement
 
-    def postprocess(self, statement: E) -> E:
+    def postprocess(self, statement: exp.Expr) -> exp.Expr:
         """
         Run a set of transformations over every statement
         AFTER the type-specific transformations.
@@ -525,14 +534,7 @@ class BaseQueryTransformer:
         if col_def:
             expression.replace(column.get_column_default_expression(col_def[0]))
 
-    def _optimizer_rules(self, exclude_rules: list[str]):
-        """
-        Return a list of sqlglot.optimizer rules to use.
-        """
-        rules = [r for r in RULES if getattr(r, "__name__", None) not in exclude_rules]
-        return [annotate_rule if getattr(r, "__name__", None) == "annotate_types" else r for r in rules]
-
-    def _get_validation_and_exclusion_rules(self, statement: E) -> tuple[bool, list[str]]:
+    def _get_validation_and_exclusion_rules(self, statement: exp.Expr) -> tuple[bool, list[str]]:
         """
         Determine some settings used in the main transformer functions.
         """
@@ -552,7 +554,7 @@ class BaseQueryTransformer:
         return validate_columns, exclude_rules
 
     @transformation
-    def _apply_optimizations(self, statement: E, exclusion_rules: list[str]) -> E:
+    def _apply_optimizations(self, statement: exp.Expr, exclusion_rules: list[str]) -> exp.Expr:
         """
         Call sqlglot's optimization functions, which simplify a range of expressions.
         """
@@ -567,7 +569,7 @@ class BaseQueryTransformer:
             expression=statement,
             dialect=self.query.dialect,
             schema=self.query.object_mapping,
-            rules=self._optimizer_rules(exclusion_rules),
+            rules=_optimizer_rules(exclusion_rules),
             copy=False,
         )
 

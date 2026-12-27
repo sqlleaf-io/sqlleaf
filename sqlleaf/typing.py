@@ -5,8 +5,6 @@ from enum import StrEnum, auto
 from sqlglot import exp
 from sqlglot.optimizer import Scope
 
-E = t.TypeVar("E", bound=exp.Expr)
-
 TableOrScopeType = exp.Table | Scope
 
 

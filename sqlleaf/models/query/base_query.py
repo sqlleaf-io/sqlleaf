@@ -297,7 +297,7 @@ class Query:
             self.statement.sql(dialect=self.dialect) + ":" + str(self.statement_index)
         )
 
-    def get_all_queries(self, types: tuple | None = None):
+    def get_all_queries(self, types: tuple | None = None) -> list[Query]:
         """
         Collect all queries (self + children recursively), optionally filtered by type.
         """

@@ -4,12 +4,12 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception
-from sqlleaf.models.query import *
+from sqlleaf.models import query as q
 
 
 def resolve_overloaded_function(
-    node: exp.Anonymous, candidates: list[UserDefinedFunctionQuery]
-) -> UserDefinedFunctionQuery | None:
+    node: exp.Anonymous, candidates: list[q.UserDefinedFunctionQuery]
+) -> q.UserDefinedFunctionQuery | None:
     """
     Resolves the best function candidate for an overloaded function call.
     Applies some precedence rules (e.g., type matching, or non-variadic > variadic) but many are currently
@@ -50,14 +50,14 @@ def resolve_overloaded_function(
     return matches[0]
 
 
-def _has_same_parameter_types(left: ProcedureQuery, right: ProcedureQuery) -> bool:
+def _has_same_parameter_types(left: q.ProcedureQuery, right: q.ProcedureQuery) -> bool:
     """
     Compare the parameter types of two procedures.
     """
     return [str(p.type) for p in left.parameters] == [str(p.type) for p in right.parameters]
 
 
-def match_overloads[Q: ProcedureQuery | UserDefinedFunctionQuery](
+def match_overloads[Q: q.ProcedureQuery | q.UserDefinedFunctionQuery](
     args: list[exp.Expr],
     candidates: list[Q],
     matcher: t.Callable[[list[exp.Expr], Q], bool],
@@ -74,7 +74,7 @@ def match_overloads[Q: ProcedureQuery | UserDefinedFunctionQuery](
     return matches
 
 
-def resolve_overloaded_procedure(args: list[exp.Expr], candidates: list[ProcedureQuery]) -> ProcedureQuery:
+def resolve_overloaded_procedure(args: list[exp.Expr], candidates: list[q.ProcedureQuery]) -> q.ProcedureQuery:
     """
     Resolves the procedure overload that the CALL arguments bind to.
     Raises if no overload matches.
@@ -82,8 +82,8 @@ def resolve_overloaded_procedure(args: list[exp.Expr], candidates: list[Procedur
     Example:
         args = [annotate_types(exp.Literal.number(42))]  # type INT
         candidates = [p_text_proc, p_int_proc]
-        # p_text_proc: ProcedureQuery for process_order(a TEXT)
-        # p_int_proc:  ProcedureQuery for process_order(a INT)
+        # p_text_proc: q.ProcedureQuery for process_order(a TEXT)
+        # p_int_proc:  q.ProcedureQuery for process_order(a INT)
         resolve_overloaded_procedure(args, candidates)
         -> p_int_proc  # process_order(a INT), even though the TEXT candidate is listed first
     """
@@ -115,7 +115,7 @@ def _get_call_arg_value(arg: exp.Expr) -> exp.Expr:
     return arg
 
 
-def match_callable_arguments(args: list[exp.Expr], params: list[FunctionParam]) -> bool:
+def match_callable_arguments(args: list[exp.Expr], params: list[q.FunctionParam]) -> bool:
     """
     Checks if the call arguments bind to the parameters of a UDF or procedure.
     Positional arguments bind in order, named arguments bind by name, and any unbound parameter must have a default.

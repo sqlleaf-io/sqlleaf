@@ -6,14 +6,13 @@ from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.util import column, expression as ex, iterators
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.typing import E
 
 # The alias sqlglot's qualify() gives to an unaliased VALUES
 VALUES_ALIAS = "_values"
 
 
 @transformation
-def unnest_values_inside_select(statement: E) -> None:
+def unnest_values_inside_select(statement: exp.Expr) -> None:
     """
     Remove direct `SELECT * FROM (VALUES (...))` wrappers, including nested ones.
 
@@ -186,7 +185,7 @@ def _apply_mysql_insert_defaults(query: Query, values: exp.Values, insert: exp.I
     return columns
 
 
-def rewrite_values_statement(query: Query, expression: exp.Values, statement: E) -> E:
+def rewrite_values_statement(query: Query, expression: exp.Values, statement: exp.Expr) -> exp.Expr:
     """
     Convert a `VALUES(...)` statement into a `SELECT ... UNION ALL SELECT ...` statement
     and rewrite the parent statement in-place.
@@ -226,7 +225,7 @@ def _values_to_select_expr(values: exp.Values, column_names: list[str]) -> exp.S
 
 
 @transformation
-def simplify_row_in_values(statement: E, dialect: str) -> None:
+def simplify_row_in_values(statement: exp.Expr, dialect: str) -> None:
     """
     Simplify MySQL's `VALUES ROW(...)` table value constructor, where each ROW(...) is a row of
     the table rather than the ROW() function. sqlglot parses each such row as a one-element tuple

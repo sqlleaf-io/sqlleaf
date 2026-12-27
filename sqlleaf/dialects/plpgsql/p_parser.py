@@ -1003,7 +1003,7 @@ class PlPgSQLParser(PostgresParser):
 
         return self.expression(PGLoop(body=body, end_label=label))
 
-    def _parse_pgexit_or_continue(self, *, token_type: TokenType, expr_cls: type[exp.Expression]):
+    def _parse_pgexit_or_continue(self, *, token_type: TokenType, expr_cls: type[exp.Expression]) -> exp.Expression:
         """Parse EXIT/CONTINUE constructs which share the same grammar.
 
         Syntax: <KEYWORD> [label] [WHEN <expr>]

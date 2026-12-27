@@ -81,7 +81,7 @@ class GeneratorContext[Q, NodeAttributes]:
     # Override the data_type if needed
     new_data_type: InitVar[exp.DataType | None] = None
 
-    def __post_init__(self, new_data_type: exp.DataType | None = None):
+    def __post_init__(self, new_data_type: exp.DataType | None = None) -> None:
         """
         Called via replace() or if a new object is instantiated
         """

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import typing as t
 from dataclasses import dataclass
+from typing import Self
 
 from sqlglot import exp
 
@@ -19,7 +20,7 @@ class TableQueryProperties:
     table_format: TableFormat
 
     @classmethod
-    def from_expression(cls, expr: exp.Create, dialect: str):
+    def from_expression(cls, expr: exp.Create, dialect: str) -> Self:
         location = None
         table_format = TableFormat.REGULAR
         if properties := expr.args.get("properties"):
