@@ -6,6 +6,7 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf.util import expression
+from sqlleaf.util.types import is_composite_type
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.processors.typing import type_resolver as ts
 
@@ -80,7 +81,7 @@ class RowConstructor:
     @property
     def is_typed(self) -> bool:
         """Whether this is `ROW(..)::user_type`."""
-        return self.cast is not None and self.is_function and self.cast.to.this == exp.DataType.Type.USERDEFINED
+        return self.cast is not None and self.is_function and is_composite_type(self.cast.to)
 
     @property
     def is_expandable(self) -> bool:

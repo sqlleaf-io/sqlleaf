@@ -1,26 +1,35 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception
 from sqlleaf.models import query as q
+from sqlleaf.util.types import is_composite_type, same_composite_name
 
 
 def resolve_overloaded_function(
-    node: exp.Anonymous, candidates: list[q.UserDefinedFunctionQuery]
+    node: exp.Anonymous, candidates: list[q.UserDefinedFunctionQuery], strict: bool = False
 ) -> q.UserDefinedFunctionQuery | None:
     """
-    Resolves the best function candidate for an overloaded function call.
+    Resolves the best function candidate for an overloaded function call, or None if no candidate matches the arguments.
     Applies some precedence rules (e.g., type matching, or non-variadic > variadic) but many are currently
     excluded due to the complexity of the rules.
+    With `strict`, a single candidate is also checked against the arguments.
+
+    Example:
+        # process(a INT) is the only candidate, but the call passes TEXT
+        resolve_overloaded_function(node, [process_int]) -> None
     """
-    if len(candidates) == 1:
+    args = node.expressions
+    if len(candidates) == 1 and not strict:
         return candidates[0]
 
-    # Function overloading: find the best match based on arguments
-    args = node.expressions
-    matches = match_overloads(args, candidates, lambda a, c: match_callable_arguments(a, c.parameters), "function")
+    matches = [c for c in candidates if match_callable_arguments(args, c.parameters)]
+    if not matches:
+        return None
 
     if len(matches) == 1:
         return matches[0]
@@ -88,7 +97,7 @@ def resolve_overloaded_procedure(args: list[exp.Expr], candidates: list[q.Proced
         -> p_int_proc  # process_order(a INT), even though the TEXT candidate is listed first
     """
     matches = match_overloads(args, candidates, lambda a, c: match_callable_arguments(a, c.parameters), "procedure")
-    if len(matches) > 1 and any(_has_unknown_type(_get_call_arg_value(arg)) for arg in args):
+    if len(matches) > 1 and any(_has_unknown_type(get_call_argument_value(arg)) for arg in args):
         raise exception.MappingError(f"Ambiguous procedure signatures for args with unknown types: {args}")
     return matches[0]
 
@@ -106,7 +115,7 @@ def _has_unknown_type(value: exp.Expr) -> bool:
     return not value.type or value.type.is_type(exp.DataType.Type.UNKNOWN)
 
 
-def _get_call_arg_value(arg: exp.Expr) -> exp.Expr:
+def get_call_argument_value(arg: exp.Expr) -> exp.Expr:
     """Returns the value of a CALL argument, unwrapping named notation (`name => value`)."""
     if isinstance(arg, exp.Kwarg):
         return arg.expression
@@ -127,11 +136,11 @@ def match_callable_arguments(args: list[exp.Expr], params: list[q.FunctionParam]
 
     has_variadic = bool(params) and params[-1].is_variadic
     fixed_count = len(params) - 1 if has_variadic else len(params)
-    absorbed = [_get_call_arg_value(arg) for arg in positional[fixed_count:]]
+    absorbed = [get_call_argument_value(arg) for arg in positional[fixed_count:]]
     if absorbed and not has_variadic:
         return False
 
-    bound = {i: _get_call_arg_value(arg) for i, arg in enumerate(positional[:fixed_count])}
+    bound = {i: get_call_argument_value(arg) for i, arg in enumerate(positional[:fixed_count])}
     taken = set(bound)
     if absorbed:
         taken.add(fixed_count)
@@ -141,19 +150,23 @@ def match_callable_arguments(args: list[exp.Expr], params: list[q.FunctionParam]
         index = next((i for i, p in enumerate(params) if p.name.lower() == arg_key.name.lower()), None)
         if index is None or index in taken:
             return False
+
         taken.add(index)
-        bound[index] = _get_call_arg_value(arg)
+        bound[index] = get_call_argument_value(arg)
 
     for i, param in enumerate(params):
         if absorbed and i == fixed_count:
             if not _match_variadic_arguments(absorbed, param.type):
                 return False
+
         elif i not in bound:
             if param.default is None and not param.is_variadic:
                 return False
+
         elif param.is_input and not isinstance(bound[i], exp.Null):
             if param.is_output and isinstance(bound[i], exp.Column) and not bound[i].table:
                 continue
+
             if not _match_argument(bound[i], param.type):
                 return False
 
@@ -215,11 +228,10 @@ def match_type(arg: exp.Expr, target_type: exp.DataType) -> bool:
         if arg_type.is_type(exp.DataType.Type.DOUBLE, exp.DataType.Type.FLOAT, exp.DataType.Type.DECIMAL):
             return True
         # Literals often come as DOUBLE but should match NUMERIC
-        if isinstance(arg, (exp.Literal, exp.Cast)):
+        if isinstance(arg, (exp.Literal, exp.Cast)) or (isinstance(arg, exp.Neg) and isinstance(arg.this, exp.Literal)):
             return True
 
-    # A composite's kind may be stored as a str or an Identifier, so compare the names rather than the nodes
-    if arg_type.this == exp.DType.USERDEFINED and target_type.this == exp.DType.USERDEFINED:
-        return arg_type.sql().lower() == target_type.sql().lower()
+    if is_composite_type(arg_type) and is_composite_type(target_type):
+        return same_composite_name(arg_type, target_type)
     return exp.DataType.is_type(arg_type, target_type)
 

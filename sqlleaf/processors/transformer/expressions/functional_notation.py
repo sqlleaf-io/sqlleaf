@@ -6,8 +6,9 @@ from sqlleaf.util.log import transformation
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias
+from sqlleaf.util.scope import get_row_type
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
-from sqlleaf.processors.typing.type_resolver import get_row_type, is_system_function, lookup_type_fields, lookup_udf
+from sqlleaf.processors.typing.type_resolver import lookup_type_fields, lookup_udf
 
 
 @transformation
@@ -60,7 +61,7 @@ def _rewrite_call_as_field_access(node: exp.Anonymous, annotator: CompositeTypeA
         if field.name not in lookup_type_fields(argument_type, mapping):
             return
 
-    if is_system_function(field, mapping) or lookup_udf(node, argument_type, mapping):
+    if mapping.dialect_config.has_function(field.name, 1) or lookup_udf(node, argument_type, mapping):
         return
 
     if row_alias is not None and not argument.is_star:
@@ -84,7 +85,7 @@ def _rewrite_column_as_function_call(node: exp.Column, annotator: CompositeTypeA
     call = exp.Anonymous(this=node.this.copy(), expressions=[argument])
 
     # Cheap function check first: probing the source's columns is expensive
-    if not (is_system_function(node.this, mapping) or lookup_udf(call, get_row_type(node.table, resolver), mapping)):
+    if not (mapping.dialect_config.has_function(node.this.name, 1) or lookup_udf(call, get_row_type(node.table, resolver), mapping)):
         return
 
     columns = resolve_source_columns(node.table, resolver.scope, mapping, cache)

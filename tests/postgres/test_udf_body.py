@@ -369,7 +369,7 @@ def test__udf_merge_returning(holder):
     $$ LANGUAGE sql;
 
     CREATE TABLE target(age INT);
-    INSERT INTO public.target SELECT hello(6);
+    INSERT INTO public.target SELECT hello('6');
     """
     h = holder(sql=sql, dialect=DIALECT)
 

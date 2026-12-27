@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from sqlglot import exp
 from sqlglot.optimizer import Scope
+from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import build_scope, traverse_scope
+
+from sqlleaf.util.types import build_composite_type
 
 
 def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
@@ -90,3 +93,14 @@ def find_source_scope(alias: str, scope: Scope) -> Scope | None:
             return None
         scope = scope.parent
     return scope
+
+
+def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
+    """Return the composite row type of a table source bound to an alias in the resolver's scope.
+
+    Example: `FROM items p` with alias `p` gives the composite type `items`, while a subquery source gives `None`.
+    """
+    _, source = resolver.scope.selected_sources[alias]
+    if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
+        return build_composite_type(source)
+    return None
