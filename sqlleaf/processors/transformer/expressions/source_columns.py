@@ -10,9 +10,11 @@ from sqlleaf.processors.qualifier.functions import qualify_function_columns
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util.scope import find_source_scope
 
+SourceColumnsCache = dict[tuple[int, str], list[str] | None]
+
 
 def resolve_source_columns(
-    alias: str, scope: Scope, object_mapping: ObjectMapping, cache: dict | None = None
+    alias: str, scope: Scope, object_mapping: ObjectMapping, cache: SourceColumnsCache | None = None
 ) -> list[str] | None:
     """
     Probe a FROM item's ordered columns without changing the original query.
@@ -84,13 +86,35 @@ def _build_probe(alias: str, node: exp.Expr, scope: Scope) -> exp.Select:
             probe.set(key, value.copy())
 
     ctes = [source.expression.parent for source in scope.cte_sources.values()]
-    ctes = [cte for cte in ctes if isinstance(cte, exp.CTE)]
+    ctes = _find_referenced_ctes(probe, [cte for cte in ctes if isinstance(cte, exp.CTE)])
 
     if ctes:
         recursive = any(cte.parent.args.get("recursive") for cte in ctes)
         probe.set("with_", exp.With(expressions=[cte.copy() for cte in ctes], recursive=recursive))
 
     return probe
+
+
+def _find_referenced_ctes(probe: exp.Select, ctes: list[exp.CTE]) -> list[exp.CTE]:
+    """Keep only the CTEs the probe reaches by name, including those reached through other kept CTEs.
+
+    Names are compared case-insensitively so unquoted references are never missed; an extra match is harmless.
+
+    Example:
+        For `WITH a AS (...), b AS (SELECT * FROM a), c AS (...)` with a probe over `b`, keeps `a` and `b` only.
+    """
+    by_name = {cte.alias_or_name.lower(): cte for cte in ctes}
+    referenced = set()
+    pending = [probe]
+
+    while pending:
+        for table in pending.pop().find_all(exp.Table):
+            name = table.name.lower()
+            if name in by_name and name not in referenced:
+                referenced.add(name)
+                pending.append(by_name[name])
+
+    return [cte for cte in ctes if cte.alias_or_name.lower() in referenced]
 
 
 def _qualify_probe(probe: exp.Select, object_mapping: ObjectMapping) -> None:

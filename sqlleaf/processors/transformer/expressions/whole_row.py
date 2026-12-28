@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope
 
-from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
+from sqlleaf.processors.transformer.expressions.source_columns import SourceColumnsCache, resolve_source_columns
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util.expression import find_enclosing, is_whole_row_argument
 from sqlleaf.util.log import transformation
@@ -26,7 +26,7 @@ def rewrite_whole_row_arguments(statement: exp.Expr, mapping: ObjectMapping) -> 
 
     system_columns = {column.name for column in mapping.dialect_config.SYSTEM_COLUMNS}
     scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
-    cache: dict = {}
+    cache: SourceColumnsCache = {}
     rewritable = [star for star in stars if _is_rewritable_whole_row(star, scopes, system_columns, mapping, cache)]
 
     for star in rewritable:
@@ -38,7 +38,7 @@ def _is_rewritable_whole_row(
     scopes: dict[int, Scope],
     system_columns: set[str],
     mapping: ObjectMapping,
-    cache: dict,
+    cache: SourceColumnsCache,
 ) -> bool:
     """Check whether a qualified star can become a bare row alias without changing its binding.
 
