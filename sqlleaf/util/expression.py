@@ -69,24 +69,6 @@ def is_table_position(node: exp.Expr) -> bool:
     return False
 
 
-def get_owning_relation(node: exp.Expr) -> exp.CTE | exp.Subquery | exp.Lateral | None:
-    """
-    Get the closest CTE, or derived table / lateral in table position, that a node is part of.
-
-    Scalar subqueries are skipped.
-
-    Example: for `x` in `FROM (SELECT (SELECT 1) AS x) AS q`, the owner is the derived table `q`, not the scalar subquery.
-    """
-    ancestor = node.parent
-    while ancestor is not None:
-        if isinstance(ancestor, exp.CTE):
-            return ancestor
-        if isinstance(ancestor, (exp.Subquery, exp.Lateral)) and is_table_position(ancestor):
-            return ancestor
-        ancestor = ancestor.parent
-    return None
-
-
 def copy_expression[E: exp.Expr](expr: E) -> E:
     """
     Copy an expression.
@@ -325,9 +307,16 @@ def find_enclosing[T](node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
 
 
 def build_row_field_access(operand: exp.Expr, field: exp.Identifier, row_alias: exp.Identifier | None) -> exp.Expr:
-    """Build a field access, preferring a relation alias over a dot on the given operand.
+    """Build the expression for reading `field` from a composite value, preferring a resolved relation alias.
 
-    Example: a resolved alias `p` yields `p.x`; otherwise `(make_pair()).x` given a parenthesized operand.
+    When `row_alias` is given, the result is the qualified column `row_alias.field` and `operand` is not used.
+    Otherwise the result is `operand.field` as a `Dot`, so the caller must pass an operand that is already
+    parenthesized (e.g. `exp.Paren`) or a subquery/bracket, so that the composite access stays valid SQL.
+    The `field` identifier is copied; `operand` is attached to the new node as-is, without copying.
+
+    Examples:
+        `build_row_field_access(Paren(make_pair()), x, p)` -> `p.x`
+        `build_row_field_access(Paren(make_pair()), x, None)` -> `(make_pair()).x`
     """
     if row_alias is not None:
         return exp.Column(this=field.copy(), table=row_alias.copy())
@@ -346,14 +335,27 @@ def attach_derived_table(select: exp.Select, derived: exp.Select, name: str) -> 
     sources += [join.this for join in select.args.get("joins") or []]
     existing = {source.alias: source for source in sources if isinstance(source, exp.Subquery)}
     alias, count = name, 1
+
     while alias in existing:
         if existing[alias].this == derived:
             return alias
+
         count += 1
         alias = f"{name}_{count}"
+
     subquery = derived.subquery(alias, copy=False)
     if select.args.get("from_"):
         select.join(subquery, join_type="cross", copy=False)
     else:
         select.from_(subquery, copy=False)
     return alias
+
+
+def is_inside_unnest_or_array(node: exp.Expr) -> bool:
+    """
+    Check if a node is nested inside an UNNEST or ARRAY expression.
+
+    Examples:
+        `UNNEST(ARRAY(SELECT ROW(a)::t FROM t1))` -> True
+    """
+    return node.find_ancestor(exp.Unnest, exp.Array) is not None

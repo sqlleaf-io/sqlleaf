@@ -174,11 +174,7 @@ class BaseGenerator:
     def process_function(
         self, expr: exp.Func, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        if (
-            isinstance(expr, exp.Cast)
-            and ex.is_row_function(expr.this.unnest())
-            and is_record_type(expr.to)
-        ):
+        if isinstance(expr, exp.Cast) and ex.is_row_function(expr.this.unnest()) and is_record_type(expr.to):
             # ROW(...)::composite folds the cast into the RowNode
             yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
             return
@@ -613,7 +609,7 @@ class BaseGenerator:
         row = RowConstructor.from_expression(expr, gen_ctx.query.object_mapping)
         if row is not None and row.is_function and row.cast is not None:
             index = row.get_field_index(field.name)
-            if index is not None and len(row.field_names) == len(row.items):
+            if len(row.field_names) == len(row.items):
                 return row.items[index]
 
         if isinstance(expr, exp.Window) and isinstance(expr.this, (exp.FirstValue, exp.LastValue, exp.NthValue)):
