@@ -74,7 +74,9 @@ class RowConstructor:
     def is_function(self) -> bool:
         """Whether the node is a `ROW(...)` function rather than a tuple.
 
-        Example: `ROW(1, 2)` -> True, `(1, 2)` -> False
+        Examples:
+            `ROW(1, 2)` -> True,
+            `(1, 2)` -> False
         """
         return isinstance(self.node, exp.Anonymous)
 
@@ -84,7 +86,7 @@ class RowConstructor:
         return self.cast is not None and self.is_function and is_composite_type(self.cast.to)
 
     @property
-    def is_expandable(self) -> bool:
+    def is_complete(self) -> bool:
         """Whether this is `ROW(..)::user_type` with no star items, so its fields can be read directly.
 
         Example: `ROW(a, b)::t` -> True, `ROW(p.*)::t` -> False, `ROW(a, b)` -> False
@@ -96,7 +98,10 @@ class RowConstructor:
         """The cast type's declared fields, looked up once; empty when uncast or unknown."""
         if self._field_defs is None:
             to = self.cast.to if self.cast is not None else None
-            self._field_defs = (ts.lookup_composite_fields(to, self.mapping) or []) if to is not None else []
+            if to is None:
+                self._field_defs = []
+            else:
+                self._field_defs = ts.lookup_composite_fields(to, self.mapping) or []
         return self._field_defs
 
     @property
@@ -109,13 +114,13 @@ class RowConstructor:
             return [f"f{i + 1}" for i in range(len(self.items))]
         return [field_def.name for field_def in self.field_defs]
 
-    def get_field_index(self, name: str) -> int | None:
+    def get_field_index(self, name: str) -> int:
         """Find the position of a field.
 
         Example: given `ROW(a, b)::t` with `t(x, y)`: `"y"` -> 1, `"z"` -> None
         """
         names = self.field_names
-        return names.index(name) if name in names else None
+        return names.index(name)
 
     def extract_field(self, index: int) -> exp.Expr:
         """Copy the item at `index`, cast to its field's declared type when the row is cast.

@@ -23,9 +23,7 @@ COMPOSITE_STAR_SQL = """
 
 
 def test__star_expression_on_correlated_subquery(holder):
-    sql = COMPOSITE_STAR_SQL.format(
-        query="SELECT (SELECT q FROM items q WHERE q.a = p.a LIMIT 1).* FROM items p"
-    )
+    sql = COMPOSITE_STAR_SQL.format(query="SELECT (SELECT q FROM items q WHERE q.a = p.a LIMIT 1).* FROM items p")
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
@@ -40,7 +38,9 @@ def test__star_expression_on_correlated_subquery(holder):
 
 
 def test__star_expression_on_nested_scalar_subquery(holder):
-    h = holder(sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT (SELECT p FROM items p LIMIT 1))).*"), dialect=DIALECT)
+    h = holder(
+        sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT (SELECT p FROM items p LIMIT 1))).*"), dialect=DIALECT
+    )
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (a, b) SELECT (SELECT p AS p FROM public.items AS p LIMIT 1).a AS a, "
@@ -53,7 +53,9 @@ def test__star_expression_on_nested_scalar_subquery(holder):
 
 
 def test__star_expression_on_cte_whole_row_column(holder):
-    h = holder(sql=COMPOSITE_STAR_SQL.format(query="WITH c AS (SELECT p FROM items p) SELECT (c.p).* FROM c"), dialect=DIALECT)
+    h = holder(
+        sql=COMPOSITE_STAR_SQL.format(query="WITH c AS (SELECT p FROM items p) SELECT (c.p).* FROM c"), dialect=DIALECT
+    )
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (a, b) WITH c AS (SELECT p AS p FROM public.items AS p) "
@@ -106,12 +108,12 @@ def test__star_expression_on_nested_composite_field(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b) SELECT (s.r).a AS a, (s.r).b AS b "
-        "FROM (SELECT CAST(ROW(p.a, p.b) AS items) AS r FROM public.items AS p) AS s"
+        "INSERT INTO public.dest (a, b) SELECT ((s.w).r).a AS a, ((s.w).r).b AS b "
+        "FROM (SELECT CAST(ROW(CAST(ROW(p.a, p.b) AS items), 'x') AS wrapper) AS w FROM public.items AS p) AS s"
     )
     assert h.paths == [
-        ["column[public.items.a]", "row[]", "column[s.r]", "column[public.dest.a]"],
-        ["column[public.items.b]", "row[]", "column[s.r]", "column[public.dest.b]"],
+        ["column[public.items.a]", "row[]", "row[]", "column[s.w]", "column[public.dest.a]"],
+        ["column[public.items.b]", "row[]", "row[]", "column[s.w]", "column[public.dest.b]"],
     ]
 
 
@@ -131,7 +133,9 @@ def test__star_expression_on_nested_field_of_a_scalar_subquery(holder):
     )
     # Known limitation: the outer `.a`/`.b` of a field access on a subquery isn't popped, so the leaves cross.
     assert h.paths == [
-        [f"column[public.batches.r:{source}]", f"column[public.dest.{dest}]"] for source in ("a", "b") for dest in ("a", "b")
+        [f"column[public.batches.r:{source}]", f"column[public.dest.{dest}]"]
+        for source in ("a", "b")
+        for dest in ("a", "b")
     ]
 
 
@@ -167,9 +171,7 @@ def test__star_expression_on_composite_array_element(holder):
 
 
 def test__star_expression_on_array_aggregate_element(holder):
-    h = holder(
-        sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT ARRAY_AGG(p) FROM items p))[1].*"), dialect=DIALECT
-    )
+    h = holder(sql=COMPOSITE_STAR_SQL.format(query="SELECT ((SELECT ARRAY_AGG(p) FROM items p))[1].*"), dialect=DIALECT)
 
     value = "(SELECT ARRAY_AGG(p) AS _col_0 FROM public.items AS p)[1]"
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
@@ -203,14 +205,22 @@ def test__star_expression_on_set_returning_unnest(holder):
 @pytest.mark.parametrize(
     "query, transformed",
     [
-        ("SELECT (SELECT p.* FROM items p LIMIT 1).*",
-         "SELECT (SELECT p.a AS a, p.b AS b FROM public.items AS p LIMIT 1).* AS a"),
-        ("SELECT (SELECT ROW(p.*) FROM items p LIMIT 1).*",
-         "SELECT (SELECT ROW(p.a, p.b) AS _col_0 FROM public.items AS p LIMIT 1).* AS a"),
-        ("WITH c AS (SELECT p.* FROM items p) SELECT (SELECT c FROM c LIMIT 1).*",
-         "WITH c AS (SELECT p.a AS a, p.b AS b FROM public.items AS p) SELECT (SELECT c AS c FROM c AS c LIMIT 1).* AS a"),
-        ("SELECT (SELECT p.a FROM items p LIMIT 1).*",
-         "SELECT (SELECT p.a AS a FROM public.items AS p LIMIT 1).* AS a"),
+        (
+            "SELECT (SELECT p.* FROM items p LIMIT 1).*",
+            "SELECT (SELECT p.a AS a, p.b AS b FROM public.items AS p LIMIT 1).* AS a",
+        ),
+        (
+            "SELECT (SELECT ROW(p.*) FROM items p LIMIT 1).*",
+            "SELECT (SELECT ROW(p.a, p.b) AS _col_0 FROM public.items AS p LIMIT 1).* AS a",
+        ),
+        (
+            "WITH c AS (SELECT p.* FROM items p) SELECT (SELECT c FROM c LIMIT 1).*",
+            "WITH c AS (SELECT p.a AS a, p.b AS b FROM public.items AS p) SELECT (SELECT c AS c FROM c AS c LIMIT 1).* AS a",
+        ),
+        (
+            "SELECT (SELECT p.a FROM items p LIMIT 1).*",
+            "SELECT (SELECT p.a AS a FROM public.items AS p LIMIT 1).* AS a",
+        ),
     ],
     ids=["multi-column", "anonymous-record", "cte-record", "scalar"],
 )
@@ -263,7 +273,7 @@ def test__star_expression_prefers_composite_column_to_row_alias(holder):
     )
     assert h.paths == [
         ["column[public.items.p:x]", "column[public.dest.x]"],
-        ["column[public.items.p:y]", "column[public.dest.y]"]
+        ["column[public.items.p:y]", "column[public.dest.y]"],
     ]
 
 
@@ -279,10 +289,38 @@ def test__star_expression_over_non_lateral_unnest_alias(holder):
         "INSERT INTO public.dest (first_name, last_name) SELECT p.first_name AS first_name, p.last_name AS last_name FROM UNNEST(ARRAY[CAST(ROW('Ann', 'Lee') AS person)]) AS p(first_name, last_name)"
     )
     assert sorted(h.paths) == sorted([
-        ['literal["Ann"]', "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ['literal["Lee"]', "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ['literal["Ann"]', "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
-        ['literal["Lee"]', "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        [
+            'literal["Ann"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            'literal["Lee"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            'literal["Ann"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
+        [
+            'literal["Lee"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
     ])
 
 
@@ -300,10 +338,38 @@ def test__star_expression_over_unnest_of_scalar_subquery_array_agg(holder):
         "FROM UNNEST((SELECT ARRAY_AGG(CAST(ROW(u.first_name, u.last_name) AS person)) AS _col_0 FROM public.users AS u)) AS p(first_name, last_name)"
     )
     assert sorted(h.paths) == sorted([
-        ["column[public.users.first_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ["column[public.users.last_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ["column[public.users.first_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
-        ["column[public.users.last_name]", "row[]", "function[ARRAY_AGG]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        [
+            "column[public.users.first_name]",
+            "row[]",
+            "function[ARRAY_AGG]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "row[]",
+            "function[ARRAY_AGG]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "row[]",
+            "function[ARRAY_AGG]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "row[]",
+            "function[ARRAY_AGG]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
     ])
 
 
@@ -321,10 +387,38 @@ def test__star_expression_over_unnest_of_array_select_row_constructor(holder):
         "FROM UNNEST(ARRAY(SELECT CAST(ROW(u.first_name, u.last_name) AS person) AS row FROM public.users AS u)) AS p(first_name, last_name)"
     )
     assert sorted(h.paths) == sorted([
-        ["column[public.users.first_name]", "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ["column[public.users.last_name]", "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ["column[public.users.first_name]", "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
-        ["column[public.users.last_name]", "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        [
+            "column[public.users.first_name]",
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            "column[public.users.first_name]",
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
     ])
 
 
@@ -341,10 +435,38 @@ def test__star_expression_over_rows_from_unnest_of_row_literal(holder):
         "FROM ROWS FROM (UNNEST(ARRAY[CAST(ROW('Ann', 'Lee') AS person)])) AS p(first_name, last_name)"
     )
     assert sorted(h.paths) == sorted([
-        ['literal["Ann"]', "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ['literal["Lee"]', "row[]", "array[]", "function[UNNEST]", "column[p.first_name]", "column[public.dest.first_name]"],
-        ['literal["Ann"]', "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
-        ['literal["Lee"]', "row[]", "array[]", "function[UNNEST]", "column[p.last_name]", "column[public.dest.last_name]"],
+        [
+            'literal["Ann"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            'literal["Lee"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.first_name]",
+            "column[public.dest.first_name]",
+        ],
+        [
+            'literal["Ann"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
+        [
+            'literal["Lee"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            "column[p.last_name]",
+            "column[public.dest.last_name]",
+        ],
     ])
 
 
@@ -389,8 +511,18 @@ def test__star_expression_over_lateral_values_derived_table_selecting_outer_alia
         "v.last_name AS last_name FROM (SELECT u.first_name AS first_name, u.last_name AS last_name) AS v) AS s"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[v.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[v.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+        [
+            "column[public.users.first_name]",
+            "column[v.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[v.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
+        ],
     ]
 
 
@@ -409,8 +541,18 @@ def test__star_expression_over_lateral_derived_table_selecting_outer_whole_row_s
         "FROM (SELECT u.first_name AS first_name, u.last_name AS last_name) AS v) AS s"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[v.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[v.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+        [
+            "column[public.users.first_name]",
+            "column[v.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[v.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
+        ],
     ]
 
 
@@ -429,8 +571,18 @@ def test__star_expression_over_lateral_nested_cte_selecting_outer_whole_row_star
         "SELECT x.first_name AS first_name, x.last_name AS last_name FROM x AS x) AS s"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[x.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[x.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+        [
+            "column[public.users.first_name]",
+            "column[x.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[x.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
+        ],
     ]
 
 
@@ -451,12 +603,18 @@ def test__star_expression_over_lateral_derived_table_nested_cte_selecting_outer_
     )
     assert h.paths == [
         [
-            "column[public.users.first_name]", "column[y.first_name]", "column[x.first_name]",
-            "column[s.first_name]", "column[public.target.first_name]",
+            "column[public.users.first_name]",
+            "column[y.first_name]",
+            "column[x.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
         ],
         [
-            "column[public.users.last_name]", "column[y.last_name]", "column[x.last_name]",
-            "column[s.last_name]", "column[public.target.last_name]",
+            "column[public.users.last_name]",
+            "column[y.last_name]",
+            "column[x.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
         ],
     ]
 
@@ -682,7 +840,14 @@ def test__star_expression_on_derived_table_selecting_unnest_alias(holder, source
         f"(p).last_name AS last_name FROM {transformed_source}"
     )
     assert h.paths == [
-        [f'literal["{value}"]', "row[]", "array[]", "function[UNNEST]", f"column[p.{field}]", f"column[public.target.{field}]"]
+        [
+            f'literal["{value}"]',
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            f"column[p.{field}]",
+            f"column[public.target.{field}]",
+        ]
         for field in ("first_name", "last_name")
         for value in ("Ann", "Lee")
     ]
@@ -701,7 +866,14 @@ def test__star_expression_on_derived_table_selecting_lateral_unnest_alias(holder
     )
     # Known limitation: the elements of an array aren't tracked, so every row field reaches every output
     assert h.paths == [
-        [f"column[public.users.{source}]", "row[]", "array[]", "function[UNNEST]", f"column[p.{field}]", f"column[public.target.{field}]"]
+        [
+            f"column[public.users.{source}]",
+            "row[]",
+            "array[]",
+            "function[UNNEST]",
+            f"column[p.{field}]",
+            f"column[public.target.{field}]",
+        ]
         for source in ("first_name", "last_name")
         for _ in range(4)
         for field in ("first_name", "last_name")
@@ -726,11 +898,12 @@ def test__star_expression_on_derived_table_column_renamed_by_alias_column_list(h
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u"
+        "SELECT (q.r).first_name AS first_name, (q.r).last_name AS last_name FROM ("
+        "SELECT CAST(ROW(u.first_name, u.last_name) AS person) AS r FROM public.users AS u) AS q"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[public.target.last_name]"],
+        ["column[public.users.first_name]", "row[]", "column[q.r]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "row[]", "column[q.r]", "column[public.target.last_name]"],
     ]
 
 
@@ -742,12 +915,12 @@ def test__star_expression_on_row_literal_column_renamed_by_alias_column_list(hol
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "SELECT q.first_name AS first_name, q.last_name AS last_name "
-        "FROM (SELECT 'Ann' AS first_name, 'Lee' AS last_name) AS q"
+        "SELECT (q.r).first_name AS first_name, (q.r).last_name AS last_name "
+        "FROM (SELECT CAST(ROW('Ann', 'Lee') AS person) AS r) AS q"
     )
     assert h.paths == [
-        ['literal["Ann"]', "column[q.first_name]", "column[public.target.first_name]"],
-        ['literal["Lee"]', "column[q.last_name]", "column[public.target.last_name]"],
+        ['literal["Ann"]', "row[]", "column[q.r]", "column[public.target.first_name]"],
+        ['literal["Lee"]', "row[]", "column[q.r]", "column[public.target.last_name]"],
     ]
 
 
@@ -761,10 +934,10 @@ def test__star_expression_on_cte_column_renamed_by_alias_column_list(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "WITH c AS (SELECT u.first_name AS first_name, u.last_name AS last_name FROM public.users AS u) "
-        "SELECT c.first_name AS first_name, c.last_name AS last_name FROM c AS c"
+        "WITH c AS (SELECT CAST(ROW(u.first_name, u.last_name) AS person) AS r FROM public.users AS u) "
+        "SELECT (c.r).first_name AS first_name, (c.r).last_name AS last_name FROM c AS c"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[c.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[c.last_name]", "column[public.target.last_name]"],
+        ["column[public.users.first_name]", "row[]", "column[c.r]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "row[]", "column[c.r]", "column[public.target.last_name]"],
     ]

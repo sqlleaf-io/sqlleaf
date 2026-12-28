@@ -644,13 +644,13 @@ def test__row_access_cte(holder):
 
     assert h.holders[3].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (a, b, c) "
-        "WITH cte AS (SELECT t1.a AS a, t1.b AS b, t1.c AS c FROM public.t1 AS t1) "
-        "SELECT cte.a AS a, cte.b AS b, cte.c AS c FROM cte AS cte"
+        "WITH cte AS (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r FROM public.t1 AS t1) "
+        "SELECT (cte.r).a AS a, (cte.r).b AS b, (cte.r).c AS c FROM cte AS cte"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "column[cte.a]", "column[public.dest.a]"],
-        ["column[public.t1.b]", "column[cte.b]", "column[public.dest.b]"],
-        ["column[public.t1.c]", "column[cte.c]", "column[public.dest.c]"],
+        ["column[public.t1.a]", "row[]", "column[cte.r]", "column[public.dest.a]"],
+        ["column[public.t1.b]", "row[]", "column[cte.r]", "column[public.dest.b]"],
+        ["column[public.t1.c]", "row[]", "column[cte.r]", "column[public.dest.c]"],
     ]
 
 
@@ -665,13 +665,13 @@ def test__row_access_lateral(holder):
 
     assert h.holders[3].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (a, b, c) "
-        "SELECT sub.a AS a, sub.b AS b, sub.c AS c "
-        "FROM public.t1 AS t1, LATERAL (SELECT t1.a AS a, t1.b AS b, t1.c AS c) AS sub"
+        "SELECT (sub.r).a AS a, (sub.r).b AS b, (sub.r).c AS c "
+        "FROM public.t1 AS t1, LATERAL (SELECT CAST(ROW(t1.a, t1.b, t1.c) AS my_type) AS r) AS sub"
     )
     assert h.paths == [
-        ["column[public.t1.a]", "column[sub.a]", "column[public.dest.a]"],
-        ["column[public.t1.b]", "column[sub.b]", "column[public.dest.b]"],
-        ["column[public.t1.c]", "column[sub.c]", "column[public.dest.c]"],
+        ["column[public.t1.a]", "row[]", "column[sub.r]", "column[public.dest.a]"],
+        ["column[public.t1.b]", "row[]", "column[sub.r]", "column[public.dest.b]"],
+        ["column[public.t1.c]", "row[]", "column[sub.r]", "column[public.dest.c]"],
     ]
 
 
@@ -689,24 +689,27 @@ def test__row_access_lateral_over_derived_row_cast_from_udf(holder):
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
         "SELECT s.first_name AS first_name, s.last_name AS last_name "
-        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g "
-        "CROSS JOIN LATERAL (SELECT g.first_name AS first_name, g.last_name AS last_name) AS s"
+        "FROM (SELECT CAST(ROW(g.first_name, g.last_name) AS person) AS r "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g) AS x "
+        "CROSS JOIN LATERAL (SELECT (x.r).first_name AS first_name, (x.r).last_name AS last_name) AS s"
     )
     assert h.paths == [
         [
             "column[public.users.first_name]",
             "column[g.first_name]",
+            "row[]",
+            "column[x.r]",
             "column[s.first_name]",
             "column[public.target.first_name]",
         ],
-        ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
         [
             "column[public.users.last_name]",
             "column[g.last_name]",
+            "row[]",
+            "column[x.r]",
             "column[s.last_name]",
             "column[public.target.last_name]",
         ],
-        ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
     ]
 
 
@@ -755,12 +758,12 @@ def test__row_access_lateral_star_over_row_cast_from_column_pair(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "SELECT s.first_name AS first_name, s.last_name AS last_name "
-        "FROM public.users AS u CROSS JOIN LATERAL (SELECT u.first_name AS first_name, u.last_name AS last_name) AS s"
+        "SELECT (s.r).first_name AS first_name, (s.r).last_name AS last_name "
+        "FROM public.users AS u CROSS JOIN LATERAL (SELECT CAST(ROW(u.first_name, u.last_name) AS person) AS r) AS s"
     )
     assert h.paths == [
-        ["column[public.users.first_name]", "column[s.first_name]", "column[public.target.first_name]"],
-        ["column[public.users.last_name]", "column[s.last_name]", "column[public.target.last_name]"],
+        ["column[public.users.first_name]", "row[]", "column[s.r]", "column[public.target.first_name]"],
+        ["column[public.users.last_name]", "row[]", "column[s.r]", "column[public.target.last_name]"],
     ]
 
 
@@ -777,21 +780,23 @@ def test__row_access_star_over_row_cast_in_cte_from_udf(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "WITH c AS (SELECT g.first_name AS first_name, g.last_name AS last_name "
+        "WITH c AS (SELECT CAST(ROW(g.first_name, g.last_name) AS person) AS r "
         "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g) "
-        "SELECT c.first_name AS first_name, c.last_name AS last_name FROM c AS c"
+        "SELECT (c.r).first_name AS first_name, (c.r).last_name AS last_name FROM c AS c"
     )
     assert h.paths == [
         [
             "column[public.users.first_name]",
             "column[g.first_name]",
-            "column[c.first_name]",
+            "row[]",
+            "column[c.r]",
             "column[public.target.first_name]",
         ],
         [
             "column[public.users.last_name]",
             "column[g.last_name]",
-            "column[c.last_name]",
+            "row[]",
+            "column[c.r]",
             "column[public.target.last_name]",
         ],
     ]
@@ -962,6 +967,7 @@ def test__row_cast_field_converts_mismatched_column(holder):
     assert h.paths == [["column[public.t1.c]", "function[CAST]", "column[public.d1.a]"]]
 
 
+# The cast isn't present because it's already INT -> INT
 def test__row_cast_field_keeps_matching_column(holder):
     sql = f"""
     {COMMON_SQL}
@@ -1069,18 +1075,23 @@ def test__row_cast_star_column_alias_derived_table_expands_fields(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.target (first_name, last_name) "
-        "SELECT g.first_name AS first_name, g.last_name AS last_name FROM ("
-        "SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g"
+        "SELECT (q.r).first_name AS first_name, (q.r).last_name AS last_name FROM ("
+        "SELECT CAST(ROW(g.first_name, g.last_name) AS person) AS r "
+        "FROM (SELECT m.first_name AS first_name, m.last_name AS last_name FROM public.users AS m LIMIT 1) AS g) AS q"
     )
     assert h.paths == [
         [
             "column[public.users.first_name]",
             "column[g.first_name]",
+            "row[]",
+            "column[q.r]",
             "column[public.target.first_name]",
         ],
         [
             "column[public.users.last_name]",
             "column[g.last_name]",
+            "row[]",
+            "column[q.r]",
             "column[public.target.last_name]",
         ],
     ]
@@ -1212,24 +1223,30 @@ CREATE TABLE dest (x INT, y TEXT);
 
 # TODO: a cast between different types should be 'TRANSFORM' rather than 'DIRECT'
 def test__row_cast_derived_table_field_casts_to_field_type(holder):
-    sql = ROW_CAST_DERIVED_SETUP + """
+    sql = (
+        ROW_CAST_DERIVED_SETUP
+        + """
     INSERT INTO dest (x) SELECT (s.r).x FROM (SELECT ROW(1.5, 'a')::t AS r) s;
     """
+    )
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (x) SELECT s.x AS x FROM (SELECT CAST(1.5 AS INT) AS x) AS s"
+        "INSERT INTO public.dest (x) SELECT (s.r).x AS x FROM (SELECT CAST(ROW(1.5, 'a') AS t) AS r) AS s"
     )
-    assert h.paths == [["literal[1.5]", "function[CAST]", "column[s.x]", "column[public.dest.x]"]]
+    assert h.paths == [["literal[1.5]", "row[]", "column[s.r]", "column[public.dest.x]"]]
 
 
 def test__row_cast_derived_table_column_casts_to_field_type(holder):
-    sql = ROW_CAST_DERIVED_SETUP + """
+    sql = (
+        ROW_CAST_DERIVED_SETUP
+        + """
     INSERT INTO dest (x) SELECT (s.r).x FROM (SELECT ROW(a, 'a')::t AS r FROM src) s;
     """
+    )
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (x) SELECT CAST(src.a AS INT) AS x FROM public.src AS src"
+        "INSERT INTO public.dest (x) SELECT (s.r).x AS x FROM (SELECT CAST(ROW(src.a, 'a') AS t) AS r FROM public.src AS src) AS s"
     )
-    assert h.paths == [["column[public.src.a]", "function[CAST]", "column[public.dest.x]"]]
+    assert h.paths == [["column[public.src.a]", "row[]", "column[s.r]", "column[public.dest.x]"]]

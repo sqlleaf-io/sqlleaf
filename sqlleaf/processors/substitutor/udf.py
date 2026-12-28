@@ -9,7 +9,7 @@ from sqlleaf.processors.substitutor.parameters import build_parameter_maps, subs
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.expressions.row import (
     rewrite_anonymous_row_field_access,
-    transform_row_function_to_subquery,
+    convert_row_function_to_subquery,
 )
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression as ex
@@ -278,7 +278,7 @@ def _transform_inner_query(
     logger.debug("Query after parameter substitution: %s", replacement_expr.sql())
 
     # Handle ROW(...)::table_name replacement (composite/table type casting)
-    replacement_expr = transform_row_function_to_subquery(replacement_expr, query)
+    replacement_expr = convert_row_function_to_subquery(replacement_expr, query)
 
     new_expr = replacement_expr
     return new_expr
