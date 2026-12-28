@@ -32,10 +32,10 @@ def transformation[F: t.Callable[..., t.Any]](func: F) -> F:
             return func(*args, **kwargs)
 
         dialect = _get_dialect(arguments)
-        before = statement.sql(dialect=dialect)
+        before = _render_sql(statement, dialect)
         result = func(*args, **kwargs)
         transformed = result if isinstance(result, exp.Expr) else statement
-        after = transformed.sql(dialect=dialect)
+        after = _render_sql(transformed, dialect)
         if before != after:
             logger.debug(f"Transformed by [{func.__qualname__}]: {after}")
         return result
@@ -53,12 +53,28 @@ def _get_statement(arguments: dict[str, t.Any]) -> exp.Expr | None:
     return None
 
 
+def _render_sql(statement: exp.Expr, dialect: str | None) -> str:
+    """
+    Print a statement as SQL.
+    """
+    try:
+        return statement.sql(dialect=dialect)
+    except ValueError as error:
+        if "Unsupported expression type" not in str(error):
+            raise
+
+        import sqlleaf.dialects.plpgsql.p_dialect  # Registers the plpgsql dialect with sqlglot
+
+        return statement.sql(dialect="plpgsql")
+
+
 def _get_dialect(arguments: dict[str, t.Any]) -> str | None:
     """
     Return the dialect of the arguments a transformation function was called with.
     """
     if isinstance(arguments.get("dialect"), str):
         return arguments["dialect"]
+
     for name in _DIALECT_HOLDERS:
         holder = arguments.get(name)
         holder = getattr(holder, "query", holder)
