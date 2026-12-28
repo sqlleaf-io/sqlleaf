@@ -33,7 +33,6 @@ class UpdateTransformer(BaseQueryTransformer):
         self._rewrite_write_to_assignment(statement)
         statement = self._convert_update_to_insert(statement)
 
-        self._transform_inner_ctes(statement)
 
         return statement
 
@@ -100,6 +99,7 @@ class UpdateTransformer(BaseQueryTransformer):
 
         return alias_name, alias_columns
 
+    @transformation
     def _replace_values_with_excluded(
         self,
         call: exp.Anonymous,
@@ -123,6 +123,7 @@ class UpdateTransformer(BaseQueryTransformer):
         column_name = alias_columns[insert_columns.index(values_col)]
         call.replace(exp.column(column_name, table=alias_name))
 
+    @transformation
     def _rewrite_excluded_references(self, expr: exp.Expr, insert_columns: list[str], alias_name: str) -> None:
         """
         Rewrite the EXCLUDED.col references in an expression to the EXCLUDED row's alias, or to the column default when the INSERT did not supply the column.

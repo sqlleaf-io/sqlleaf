@@ -6,9 +6,8 @@ import typing as t
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types
 
-from sqlleaf.util.log import transformation
-from sqlleaf import exception
 from sqlleaf.registry import mappings
+from sqlleaf.util.log import transformation
 
 if t.TYPE_CHECKING:
     from sqlleaf.models.query.base_query import Query
@@ -78,54 +77,6 @@ def rename_selects_to_target_columns(stmt: exp.Create, dialect: str, object_mapp
         stmt.selects[i] = stmt.selects[i].as_(target_column)
 
 
-def rename_returning_columns(statement: exp.CTE, child_table: exp.Table) -> None:
-    """
-    Given an (INSERT .. RETURNING *) statement, expand the star to the table's column names
-    and add the correct column aliases.
-
-    For example, the query:
-        INSERT INTO fruit.raw (name)
-        SELECT 'orange' AS name
-        RETURNING UPPER(name)
-
-    is rewritten to:
-        SELECT UPPER(name)
-        FROM fruit.raw
-
-    Note that:
-    MERGE RETURNING * returns all columns from source and target
-    UPDATE RETURNING * returns all columns from target
-    INSERT RETURNING * returns all columns from target
-    DELETE RETURNING * returns all columns from target
-    """
-    returning_expr: exp.Returning = statement.this.args.get("returning", None)
-    if not returning_expr:
-        return
-
-    for col_expr in returning_expr.expressions:
-        if not isinstance(col_expr, (exp.Alias, exp.Column, exp.Star)):
-            message = f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
-            raise exception.SqlLeafException(message=message)
-
-    # Replace the OLD & NEW aliases with the table alias if it exists. Otherwise, remove it to be valid.
-    returning_columns = list(returning_expr.find_all(exp.Column))
-    for col in returning_columns:
-        if col.table.lower() in ["old", "new"]:
-            if child_table.alias:
-                col.set("table", exp.to_identifier(child_table.alias, quoted=False))
-            else:
-                col.args["table"].pop()
-                if isinstance(col.this, exp.Star):
-                    # optimize() needs Star(), not Column(Star())
-                    col.replace(col.this)
-
-    new_select = exp.select(*returning_expr.expressions).from_(child_table)
-    if isinstance(statement.this, exp.Merge):
-        new_select = new_select.join(statement.this.args["using"], on=statement.this.args["on"])
-
-    statement.set("this", new_select)
-
-
 @transformation
 def expand_output_star(query: Query, statement: exp.Expr) -> None:
     """
@@ -161,3 +112,75 @@ def expand_output_star(query: Query, statement: exp.Expr) -> None:
         else:
             expanded.append(expr)
     returning.set("expressions", expanded)
+
+
+@transformation
+def expand_returning_stars(statement: exp.Expr, child_table: exp.Table, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Expand the stars in the RETURNING clause of an INSERT/UPDATE/DELETE/MERGE in place, into one column per column
+    of the table they refer to. sqlglot's qualify() cannot do this, as it does not see a DML statement's RETURNING.
+
+    A star refers to the target table (also when qualified as the OLD/NEW pseudo-tables), and for MERGE
+    an unqualified star returns the target columns followed by the USING source's columns.
+    A star that cannot be resolved is left as-is.
+
+    For example, the query:
+        MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING *
+
+    is rewritten to:
+        MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING t.id, t.val, s.id, s.val
+    """
+    returning = statement.args.get("returning")
+    if not returning:
+        return
+
+    target_columns = _get_table_column_names(child_table, object_mapping)
+    if target_columns is None:
+        return
+
+    target_qualifier = child_table.alias_or_name
+    target_names = {target_qualifier.lower(), child_table.name.lower(), "old", "new"}
+
+    source_columns = None
+    source_qualifier = None
+    using = statement.args.get("using") if isinstance(statement, exp.Merge) else None
+    if using is not None:
+        source_columns = _get_table_column_names(using, object_mapping)
+        source_qualifier = using.alias_or_name
+
+    expanded = []
+    for expr in returning.expressions:
+        is_star = isinstance(expr, exp.Star) or (isinstance(expr, exp.Column) and isinstance(expr.this, exp.Star))
+        qualifier = expr.table if isinstance(expr, exp.Column) else ""
+
+        if not is_star:
+            expanded.append(expr)
+        elif not qualifier:
+            expanded.extend(exp.column(name, table=target_qualifier) for name in target_columns)
+            if source_columns is not None:
+                expanded.extend(exp.column(name, table=source_qualifier) for name in source_columns)
+        elif qualifier.lower() in target_names:
+            expanded.extend(exp.column(name, table=qualifier) for name in target_columns)
+        elif source_columns is not None and qualifier.lower() == source_qualifier.lower():
+            expanded.extend(exp.column(name, table=qualifier) for name in source_columns)
+        else:
+            expanded.append(expr)
+
+    returning.set("expressions", expanded)
+
+
+def _get_table_column_names(source: exp.Expr, object_mapping: mappings.ObjectMapping) -> list[str] | None:
+    """
+    Get the column names of a table or a subquery, or None if they are not known.
+
+    Example: for table t with columns (id, val), returns ["id", "val"].
+    """
+    if isinstance(source, exp.Subquery):
+        names = source.unnest().named_selects
+        return None if "*" in names else names
+
+    table_query = object_mapping.lookup_table_query(source, raise_on_missing=False)
+    if not table_query:
+        return None
+
+    return [c.name for c in table_query.get_column_defs()]

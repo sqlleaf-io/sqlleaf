@@ -14,7 +14,6 @@ class InsertTransformer(BaseQueryTransformer):
     def transform(self, statement: exp.Insert) -> exp.Insert:
         statement = self._add_information_from_merge(statement)
         statement = self._add_information_from_multitable_insert(statement)
-        self._transform_inner_ctes(statement)
         self._remove_on_conflict(statement)
 
         return statement
