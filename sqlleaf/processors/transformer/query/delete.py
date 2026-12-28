@@ -15,5 +15,4 @@ class DeleteTransformer(BaseQueryTransformer):
 
     @transformation
     def transform(self, statement: exp.Delete) -> exp.Delete:
-        self._transform_inner_ctes(statement)
         return statement

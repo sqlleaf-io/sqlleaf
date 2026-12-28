@@ -15,5 +15,4 @@ class MergeTransformer(BaseQueryTransformer):
 
     @transformation
     def transform(self, statement: exp.Merge) -> exp.Merge:
-        self._transform_inner_ctes(statement)
         return statement

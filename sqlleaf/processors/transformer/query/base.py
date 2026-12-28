@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import logging
 from typing import Callable
 
@@ -118,6 +120,7 @@ class BaseQueryTransformer:
         self._convert_match_recognize_to_subquery(statement)
         self._unwrap_union_operands(statement)
         self._redirect_updatable_view_target(statement)
+        self._transform_inner_ctes(statement)
         rewrite_functional_notation_columns(statement, self.query.object_mapping)
         rewrite_whole_row_arguments(statement, self.query.object_mapping)
         expander.expand_output_star(self.query, statement)
@@ -453,12 +456,36 @@ class BaseQueryTransformer:
     @transformation
     def _transform_inner_ctes(self, statement: exp.Expr) -> None:
         """
-        Transform any inner CTE statements.
+        Prepare the CTEs of an outer INSERT/MERGE/UPDATE/DELETE so that writable CTEs can be processed as two queries.
+
+        A writable CTE (a CTE whose body is INSERT/UPDATE/DELETE/MERGE .. RETURNING ..) is split into:
+          - the inner query: the DML statement itself. The collector (`_collect_writable_cte_queries`) copies it
+            before this function runs and attaches it as a child of the outer query. It is transformed and
+            processed independently, and it writes to its own target table.
+          - the outer query: the statement that contains the CTE. Here, the CTE's DML statement is replaced
+            by `SELECT <RETURNING expressions> FROM <target table>`, so the outer query reads the CTE like any
+            ordinary SELECT CTE, and its columns resolve to the RETURNING columns.
+
+        For example, the query:
+            WITH ins AS (
+                INSERT INTO fruit.raw (name) SELECT 'orange' AS name RETURNING id, name
+            )
+            INSERT INTO fruit.clean (id, name) SELECT id, name FROM ins
+
+        becomes the inner query:
+            INSERT INTO fruit.raw (name) SELECT 'orange' AS name
+
+        and the outer query:
+            WITH ins AS (
+                SELECT id, name FROM fruit.raw
+            )
+            INSERT INTO fruit.clean (id, name) SELECT id, name FROM ins
         """
         if not isinstance(statement, (exp.Insert | exp.Merge | exp.Update | exp.Delete)):
             return
 
-        for cte_expr in getattr(statement, "ctes", []):
+        with_ = statement.args.get("with_")
+        for cte_expr in with_.expressions if with_ else []:
             if isinstance(cte_expr.this, exp.Update):
                 # Replace the inner UPDATE with an INSERT first.
                 # The inner query is different from the child query, which is its own separate copy.
@@ -480,8 +507,61 @@ class BaseQueryTransformer:
                 else:
                     normalize_values(self.query, cte_expr.this)
 
-            # Rename the columns and replace the INSERT with the SELECT
-            expander.rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
+            # Replace the DML statement with a SELECT of its RETURNING expressions
+            self._convert_writable_cte_to_select(statement=cte_expr, child_table=cte_expr.find(exp.Table))
+
+    @transformation
+    def _convert_writable_cte_to_select(self, statement: exp.CTE, child_table: exp.Table) -> None:
+        """
+        Given a writable CTE (INSERT/UPDATE/DELETE/MERGE .. RETURNING ..), replace the whole DML statement with a
+        SELECT of its RETURNING expressions from the target table. The stars are first expanded in place by the
+        expander, as sqlglot's qualify() cannot expand them.
+        See _transform_inner_ctes for details.
+
+        For example, the query:
+            INSERT INTO fruit.raw (name)
+            SELECT 'orange' AS name
+            RETURNING UPPER(name) AS name
+
+        is rewritten to:
+            SELECT UPPER(name) AS name
+            FROM fruit.raw
+
+        Note that:
+        MERGE RETURNING * returns all columns from source and target
+        UPDATE RETURNING * returns all columns from target
+        INSERT RETURNING * returns all columns from target
+        DELETE RETURNING * returns all columns from target
+        """
+        returning_expr: exp.Returning = statement.this.args.get("returning", None)
+        if not returning_expr:
+            return
+
+        expander.expand_returning_stars(statement.this, child_table, self.query.object_mapping)
+
+        for col_expr in returning_expr.expressions:
+            if not isinstance(col_expr, (exp.Alias, exp.Column, exp.Star)):
+                message = f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
+                raise exception.SqlLeafException(message=message)
+
+        # Replace the OLD & NEW aliases with the table alias if it exists. Otherwise, remove it to be valid.
+        for col in list(returning_expr.find_all(exp.Column)):
+            if col.table.lower() in ["old", "new"]:
+                if child_table.alias:
+                    col.set("table", exp.to_identifier(child_table.alias, quoted=False))
+                else:
+                    col.args["table"].pop()
+                    if isinstance(col.this, exp.Star):
+                        # optimize() needs Star(), not Column(Star())
+                        col.replace(col.this)
+
+        # Move the (already mutated) RETURNING expressions into the SELECT rather than copying them
+        returning_expressions = [col_expr.pop() for col_expr in list(returning_expr.expressions)]
+        new_select = exp.Select(expressions=returning_expressions).from_(child_table)
+        if isinstance(statement.this, exp.Merge):
+            new_select = new_select.join(statement.this.args["using"], on=statement.this.args["on"])
+
+        statement.set("this", new_select)
 
     @transformation
     def _replace_insert_defaults_with_values(self, statement: exp.Insert) -> None:
@@ -793,10 +873,7 @@ class BaseQueryTransformer:
     @transformation
     def _convert_update_to_insert(self, statement: exp.Update) -> exp.Insert:
         """
-        Taken from extract_select_from_update() at datahub/metadata-ingestion/src/datahub/sql_parsing/sqlglotlineage.py
-
-        This transforms an UPDATE statement into an INSERT statement so that it can be processed by the lineage functions.
-        Subclasses (UpdateTransformer) may override this with a more specific implementation.
+        Convert an UPDATE statement into an INSERT statement so that it can be processed by the lineage functions.
         """
         query = self.query
         _UPDATE_FROM_TABLE_ARGS_TO_MOVE = {"joins", "laterals", "pivot"}
