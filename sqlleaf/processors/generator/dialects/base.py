@@ -393,6 +393,7 @@ class BaseGenerator:
 
         # A function has to be registered to be a UDF
         udf_query = gen_ctx.query.object_mapping.lookup_udf_call(expr, raise_on_missing=False)
+        parent: NodeAttributes | None
         if udf_query:
             parent = self.create_node(UserDefinedFunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         else:
@@ -649,7 +650,7 @@ class BaseGenerator:
             and (self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY))
         ):
             # A UDTF such as 'string_agg(my_table)'
-            source_table = dict(scope.references).get(expr.name)  # Should be UNNEST()
+            source_table: exp.Expr | None = dict(scope.references).get(expr.name)  # Should be UNNEST()
 
             # A subquery inside a LATERAL reads the row of a source of the outer query
             outer = scope.parent
@@ -694,15 +695,15 @@ class BaseGenerator:
                     # This occurs in a subquery, e.g. SELECT ((SELECT r.name)) FROM fruit.raw r
                     # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
                     # or in a subquery inside a lateral, e.g. SELECT (SELECT s.v FROM LATERAL (SELECT r.name AS v) s) FROM fruit.raw r
-                    parent = scope.parent
-                    while parent:
-                        source_table = dict(parent.references).get(expr.table)
+                    ancestor = scope.parent
+                    while ancestor:
+                        source_table = dict(ancestor.references).get(expr.table)
                         if not source_table:
-                            source_table = get_lateral_source(parent, expr.table)
+                            source_table = get_lateral_source(ancestor, expr.table)
 
-                        if source_table or parent.scope_type not in NESTED_SCOPE_TYPES | {ScopeType.UDTF}:
+                        if source_table or ancestor.scope_type not in NESTED_SCOPE_TYPES | {ScopeType.UDTF}:
                             break
-                        parent = parent.parent
+                        ancestor = ancestor.parent
 
             if source_table:
                 if not isinstance(
@@ -799,7 +800,7 @@ class BaseGenerator:
                     json_defs.append(ancestor)
                 ancestor = ancestor.parent
 
-            child_node = gen_ctx.child_node
+            child_node: NodeAttributes | None = gen_ctx.child_node
             for json_def in json_defs:
                 parent = self.create_node(
                     JsonPathNode().with_context(gen_ctx.replace(expr=json_def)).with_positions(pos_ctx)
@@ -897,6 +898,7 @@ class BaseGenerator:
         """
         Create a node for a given object type.
         """
+        new_node: TargetNodeType
         match object_type:
             case SqlObjectType.FILE:
                 file_format = gen_ctx.query.get_original_self().parameters.file_format
