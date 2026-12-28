@@ -7,7 +7,7 @@ from sqlglot.optimizer.scope import Scope
 from sqlleaf import exception
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
 from sqlleaf.models.row_constructor import RowConstructor
-from sqlleaf.processors.transformer.expressions.source_columns import resolve_source_columns
+from sqlleaf.processors.transformer.expressions.source_columns import SourceColumnsCache, resolve_source_columns
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util import expression as ex
@@ -102,12 +102,12 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
 
     scopes = build_row_scopes(statement)
     for scope in scopes.values():
-        columns_by_source = {}
+        cache: SourceColumnsCache = {}
         for row in rows:
             if find_enclosing(row.node.parent, scopes) is not scope:
                 continue
 
-            items = _expand_row_items(row, scope, columns_by_source, mapping)
+            items = _expand_row_items(row, scope, cache, mapping)
             if items != row.items:
                 row.items = items
 
@@ -115,7 +115,7 @@ def expand_whole_item_stars(statement: exp.Expr, mapping: ObjectMapping) -> None
 def _expand_row_items(
     row: RowConstructor,
     scope: Scope,
-    columns_by_source: dict[str, list[str] | None],
+    cache: SourceColumnsCache,
     mapping: ObjectMapping,
 ) -> list[exp.Expr]:
     """
@@ -133,16 +133,13 @@ def _expand_row_items(
             items.append(item)
             continue
 
-        if star.table not in columns_by_source:
-            names = resolve_source_columns(star.table, scope, mapping)
-            columns_by_source[star.table] = names
-            if names:
-                _add_columns_to_unnest(scope, star.table, names)
-
-        columns = columns_by_source[star.table]
+        columns = resolve_source_columns(star.table, scope, mapping, cache)
         if columns is None:
             items.append(item)
             continue
+
+        if columns:
+            _add_columns_to_unnest(scope, star.table, columns)
 
         for name in columns:
             column = star.copy()
