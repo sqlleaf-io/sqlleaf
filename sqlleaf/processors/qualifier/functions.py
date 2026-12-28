@@ -4,10 +4,10 @@ from sqlglot import exp
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
-from sqlleaf.util.log import transformation
-from sqlleaf.registry import mappings
 from sqlleaf.processors.typing.type_annotator import CompositeTypeAnnotator
 from sqlleaf.processors.typing.type_resolver import lookup_composite_fields
+from sqlleaf.registry import mappings
+from sqlleaf.util.log import transformation
 from sqlleaf.util.types import is_composite_type
 
 
@@ -40,7 +40,11 @@ def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.Objec
         if not isinstance(source, exp.Table) and id(source) not in resolvers:
             continue
         function = source if isinstance(source, exp.Unnest) else source.this or _get_single_rows_from_unnest(source)
-        if config.SUPPORTS_COMPOSITE_TYPES and isinstance(function, exp.Dot) and isinstance(function.expression, exp.Anonymous):
+        if (
+            config.SUPPORTS_COMPOSITE_TYPES
+            and isinstance(function, exp.Dot)
+            and isinstance(function.expression, exp.Anonymous)
+        ):
             function = function.expression
 
         function_name = _get_alias_function_name(function)
@@ -55,7 +59,7 @@ def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.Objec
         if not alias:
             source.set("alias", exp.TableAlias(this=name.copy(), columns=columns))
         elif len(alias.columns) < len(columns) and (config.SUPPORTS_COMPOSITE_TYPES or not alias.columns):
-            alias.set("columns", [c.copy() for c in alias.columns] + columns[len(alias.columns):])
+            alias.set("columns", [c.copy() for c in alias.columns] + columns[len(alias.columns) :])
 
 
 def _get_alias_function_name(function: exp.Expr) -> str | None:
@@ -125,14 +129,15 @@ def _get_alias_columns(
     if isinstance(function, exp.Unnest) and not (reads_fields or reads_row):
         return []
     is_populate_record = (
-        isinstance(function, exp.Anonymous) and function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS
+        isinstance(function, exp.Anonymous)
+        and function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS
     )
     if isinstance(source, exp.Lateral) and is_populate_record:
         _rewrite_lateral_whole_row_arguments(function, resolver)
 
     columns = columns or _get_function_columns_by_type(source, function, name, resolver, annotator, mapping)
     if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns] == [name.name]:
-        # A bare reference to a scalar element is the element's value, which SQLGlot resolves itself
+        # A bare reference to a scalar element is the element's value, which sqlglot resolves itself
         return []
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
         function.set("offset", exp.to_identifier("ordinality"))
@@ -268,7 +273,7 @@ def _get_unnest_columns(
 def _rewrite_lateral_whole_row_arguments(function: exp.Expr, resolver: Resolver | None) -> None:
     """Expand a bare row alias inside a LATERAL function to its star, so that its columns can be resolved.
 
-    SQLGlot treats an unqualified whole row inside LATERAL as an unresolved column.
+    sqlglot treats an unqualified whole row inside LATERAL as an unresolved column.
 
     Example:
         `LATERAL jsonb_populate_record(NULL::t, to_jsonb(p))` rewrites the argument `p` to `p.*`.

@@ -7,7 +7,6 @@ from functools import singledispatchmethod
 
 from sqlglot import exp
 from sqlglot.optimizer import Scope
-from sqlglot.optimizer.scope import ScopeType
 
 from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext, PositionContext
@@ -40,13 +39,10 @@ from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
-from sqlleaf.util.scope import get_lateral_source, get_select_scopes, get_subquery_scope
+from sqlleaf.util.scope import find_column_source, get_lateral_source, get_select_scopes, get_subquery_scope
 from sqlleaf.util.types import is_record_type
 
 logger = logging.getLogger("sqlleaf")
-
-# Scopes that can be nested inside another scope
-NESTED_SCOPE_TYPES = frozenset({ScopeType.SUBQUERY, ScopeType.SET_OPERATION, ScopeType.DERIVED_TABLE, ScopeType.CTE})
 
 
 class SingleDispatchMethodLogger(singledispatchmethod):
@@ -159,6 +155,9 @@ class BaseGenerator:
             pos_ctx = pos_ctx.replace(function_arg_index=pos_ctx.function_arg_index + 1)
 
     def create_node[N: NodeAttributes](self, node: N) -> N | None:
+        """
+        Create a node, but first run it through the list of hooks to modify its behavior.
+        """
         # Run against the hooks
         hook = self.hooks.get(type(node))
         if hook:
@@ -172,6 +171,9 @@ class BaseGenerator:
     def process_function(
         self, expr: exp.Func, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process a function.
+        """
         if isinstance(expr, exp.Cast) and ex.is_row_function(expr.this.unnest()) and is_record_type(expr.to):
             # ROW(...)::composite folds the cast into the RowNode
             yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
@@ -198,13 +200,13 @@ class BaseGenerator:
         if data_type is None and isinstance(child, RowNode) and pos_ctx.function_arg_index < len(child.row_fields):
             expected = child.row_fields[pos_ctx.function_arg_index][1]
             if expected:
-                data_type = exp.DataType.build(expected, dialect="postgres", udt=True)
+                data_type = exp.DataType.build(expected, dialect=gen_ctx.query.dialect, udt=True)
 
         if data_type is None:
             data_type = exp.DataType.build("record", udt=True)
 
         fields = type_resolver.lookup_composite_fields(data_type, mapping) or []
-        row_fields = tuple((f.name, f.kind.sql(dialect="postgres") if f.kind else "") for f in fields)
+        row_fields = tuple((f.name, f.kind.sql(dialect=gen_ctx.query.dialect) if f.kind else "") for f in fields)
 
         row_ctx = gen_ctx.replace(expr=row, new_data_type=data_type)
         parent = self.create_node(RowNode(row_fields, str(data_type)).with_context(row_ctx).with_positions(pos_ctx))
@@ -514,6 +516,33 @@ class BaseGenerator:
         selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
         yield from self.process(selected_expr, selected_ctx, child_ctx)
 
+    def process_table_column(
+        self, expr: exp.TableColumn, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        A UDTF such as 'string_agg(my_table)'
+        """
+        scope = gen_ctx.scope
+        if not isinstance(scope, Scope):
+            raise exception.GeneratorError(f"Unexpected scope type: {scope}")
+
+        source_table: exp.Expr | None = dict(scope.references).get(expr.name)  # Should be UNNEST()
+
+        # A subquery inside a LATERAL reads the row of a source of the outer query
+        outer = scope.parent
+        while source_table is None and outer is not None:
+            source_table = get_lateral_source(outer, expr.name)
+            outer = outer.parent
+
+        parent = (
+            ColumnNode(catalog="", schema="", table=expr.name, column=expr.name, source=source_table)
+            .with_context(gen_ctx)
+            .with_positions(pos_ctx)
+        )
+        # Preserve the object as we need to access the object's properties below
+        if maybe_parent := self.create_node(parent):
+            yield EdgeToCreate(maybe_parent, gen_ctx.child_node)
+
     @process.register
     def process_var(
         self, expr: exp.Var, gen_ctx: GeneratorContext, pos_ctx: PositionContext
@@ -532,79 +561,19 @@ class BaseGenerator:
         parent = self.create_node(VarNode(name=gen_ctx.expr.name).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
-    @process.register(exp.TableColumn)
-    def process_table_column(
-        self, expr: exp.Column, gen_ctx: GeneratorContext, pos_ctx: PositionContext
-    ) -> t.Iterator[EdgeToCreate]:
-        scope = gen_ctx.scope
-
-        if (
-            isinstance(scope, Scope)
-            and isinstance(expr, exp.TableColumn)
-            and (self.dialect == "postgres" or scope.scope_type in (ScopeType.ROOT, ScopeType.SUBQUERY))
-        ):
-            # A UDTF such as 'string_agg(my_table)'
-            source_table: exp.Expr | None = dict(scope.references).get(expr.name)  # Should be UNNEST()
-
-            # A subquery inside a LATERAL reads the row of a source of the outer query
-            outer = scope.parent
-            while source_table is None and outer is not None:
-                source_table = get_lateral_source(outer, expr.name)
-                outer = outer.parent
-
-            parent = (
-                ColumnNode(
-                    catalog="",
-                    schema="",
-                    table=expr.name,
-                    column=expr.name,
-                    source=source_table,
-                )
-                .with_context(gen_ctx)
-                .with_positions(pos_ctx)
-            )
-            # Preserve the object as we need to access the object's properties below
-            if maybe_parent := self.create_node(parent):
-                yield EdgeToCreate(maybe_parent, gen_ctx.child_node)
-        else:
-            raise exception.GeneratorError(f"Unexpected scope type: {scope.scope_type}")
-
     @process.register
     def process_column(
         self, expr: exp.Column, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        source_table = None
-        scope = gen_ctx.scope
+        """
+        Process a column of a relation (table, CTE, etc).
+        """
+        source_table = find_column_source(expr.table, gen_ctx.scope)
 
-        if scope and isinstance(scope, Scope):
-            # Lateral queries are processed differently
-            if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
-                source_table = get_lateral_source(scope, expr.table)
-
-            else:
-                source_table = dict(scope.references).get(expr.table)
-
-                if not source_table and scope.scope_type in NESTED_SCOPE_TYPES:
-                    # Check the scope's parents recursively for the actual source.
-                    # This occurs in a subquery, e.g. SELECT ((SELECT r.name)) FROM fruit.raw r
-                    # or in a set operation inside a lateral, e.g. CROSS APPLY (SELECT s.name UNION ALL ...)
-                    # or in a subquery inside a lateral, e.g. SELECT (SELECT s.v FROM LATERAL (SELECT r.name AS v) s) FROM fruit.raw r
-                    ancestor = scope.parent
-                    while ancestor:
-                        source_table = dict(ancestor.references).get(expr.table)
-                        if not source_table:
-                            source_table = get_lateral_source(ancestor, expr.table)
-
-                        if source_table or ancestor.scope_type not in NESTED_SCOPE_TYPES | {ScopeType.UDTF}:
-                            break
-                        ancestor = ancestor.parent
-
-            if source_table:
-                if not isinstance(
-                    source_table,
-                    (exp.Table, exp.Subquery, exp.Select, exp.SetOperation, exp.Lateral, exp.Unnest),
-                ):
-                    raise exception.GeneratorError(message=f"Unexpected source type: {type(source_table)}")
+        if source_table and not isinstance(
+            source_table, (exp.Table, exp.Subquery, exp.Select, exp.SetOperation, exp.Lateral, exp.Unnest)
+        ):
+            raise exception.GeneratorError(message=f"Unexpected source type: {type(source_table)}")
 
         parent = (
             ColumnNode(
@@ -644,6 +613,9 @@ class BaseGenerator:
     def process_json(
         self, expr: exp.JSONExtract, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process a JSON path expression.
+        """
         parent = self.create_node(JsonPathNode().with_context(gen_ctx).with_positions(pos_ctx))
 
         # Get the bottom expression to extract the JSON paths
@@ -660,8 +632,12 @@ class BaseGenerator:
     def process_table(
         self, expr: exp.Table, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process a table function.
+        """
         if isinstance(expr.this, exp.JSONTable):
             yield from self._process_json_table(expr, gen_ctx, pos_ctx)
+
         elif isinstance(expr.this, exp.GenerateSeries):
             gen_ctx = gen_ctx.replace(expr=expr.this)
             yield from self.process(expr.this, gen_ctx, pos_ctx)
@@ -689,9 +665,11 @@ class BaseGenerator:
             # Each `NESTED PATH` enclosing the column is a JSON path the data flows through, innermost first
             json_defs = [col_def]
             ancestor = col_def.parent
+
             while ancestor is not None and ancestor is not json_table:
                 if isinstance(ancestor, exp.JSONColumnDef):
                     json_defs.append(ancestor)
+
                 ancestor = ancestor.parent
 
             child_node: NodeAttributes | None = gen_ctx.child_node
@@ -739,6 +717,9 @@ class BaseGenerator:
     def process_interval(
         self, expr: exp.Interval, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
+        """
+        SELECT INTERVAL '-10.75 MINUTE' as my_interval;
+        """
         parent = self.create_node(IntervalNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
@@ -773,9 +754,9 @@ class BaseGenerator:
             "process_subquery: scope.subquery_scopes=%s, expr.this=%s", len(scope.subquery_scopes), expr.this.sql()[:40]
         )
         subquery_scope = get_subquery_scope(scope, expr.this)
-
         height, width = gen_ctx.scope_positions.get_position_for_expr(expr.this)
         child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
+
         # A UNION yields one source per branch, each read in its own scope
         for select_scope in get_select_scopes(subquery_scope):
             p_ctx = gen_ctx.replace(expr=select_scope.expression.selects[0], scope=select_scope)

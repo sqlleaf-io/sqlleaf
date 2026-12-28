@@ -5,11 +5,11 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import Scope
 
+from sqlleaf.processors.typing.type_resolver import get_source_column_type, lookup_composite_fields
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util.expression import find_enclosing, get_row_alias, get_unnest, is_ambiguous_column, unwrap_relation
 from sqlleaf.util.scope import build_row_scopes, get_row_type
 from sqlleaf.util.types import get_composite_table
-from sqlleaf.processors.typing.type_resolver import get_source_column_type, lookup_composite_fields
 
 ANNOTATED_EXPRESSIONS = (
     exp.Column,
@@ -129,7 +129,7 @@ class CompositeTypeAnnotator:
     def _infer_column(self, expression: exp.Column, resolver: Resolver) -> exp.DataType | None:
         """Infer a column's composite type, trying each enclosing resolver in turn.
 
-        Falls back to SQLGlot's own inferred type when no candidate resolver can answer.
+        Falls back to sqlglot's own inferred type when no candidate resolver can answer.
 
         Example: `p.items` inside a scalar subquery can resolve against an outer `FROM items p`.
         """
@@ -193,7 +193,7 @@ class CompositeTypeAnnotator:
     def _infer_array(self, expression: exp.Array | exp.ArrayAgg, resolver: Resolver | None) -> exp.DataType | None:
         """Infer an array's type from its first element.
 
-        Falls back to SQLGlot's own inferred type when the element's type can't be determined.
+        Falls back to sqlglot's own inferred type when the element's type can't be determined.
 
         Example: `ARRAY[p.items]` gives an array of `p.items`'s type.
         """
@@ -208,11 +208,13 @@ class CompositeTypeAnnotator:
     ) -> exp.DataType | None:
         """Infer an array element's type from an indexing, EXPLODE, or UNNEST operation.
 
-        Falls back to SQLGlot's own inferred type when the array's own type can't be determined.
+        Falls back to sqlglot's own inferred type when the array's own type can't be determined.
 
         Example: `UNNEST(p.items)` gives the element type of `p.items`.
         """
-        if isinstance(expression, exp.Bracket) and any(isinstance(index, exp.Slice) for index in expression.expressions):
+        if isinstance(expression, exp.Bracket) and any(
+            isinstance(index, exp.Slice) for index in expression.expressions
+        ):
             return None
 
         array = expression.expressions[0] if isinstance(expression, exp.Unnest) else expression.this
@@ -233,7 +235,7 @@ class CompositeTypeAnnotator:
     def _infer_call(self, expr: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
         """Infer a function call's return type, covering record-populating and user-defined functions.
 
-        Falls back to SQLGlot's own inferred type when the call has no known return type.
+        Falls back to sqlglot's own inferred type when the call has no known return type.
 
         Example: `make_pair(1, 2)` gives the user-defined function's declared return type.
         """

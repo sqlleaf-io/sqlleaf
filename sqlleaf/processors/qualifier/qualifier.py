@@ -152,7 +152,7 @@ def _qualify(
 ) -> exp.Expr:
     functions = []
     if dialect == "postgres":
-        # A table-shaped UDF can be looked up as a regular table before SQLGlot reads
+        # A table-shaped UDF can be looked up as a regular table before sqlglot reads
         # its output aliases. A LATERAL function exposes those names directly instead.
         for table in list(expr.find_all(exp.Table)):
             if (
