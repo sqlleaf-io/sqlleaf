@@ -256,9 +256,19 @@ def test__cte_merge_inside_insert(holder):
 
     assert h.paths == [
         ["function[MERGE_ACTION]", "column[cte.action]", "column[public.fruit_drink.action]"],
-        ["column[public.drink.name2]", "column[public.fruit.name]", "column[cte.name]", "column[public.fruit_drink.name]"],
+        [
+            "column[public.drink.name2]",
+            "column[public.fruit.name]",
+            "column[cte.name]",
+            "column[public.fruit_drink.name]",
+        ],
         ["column[public.drink.name2]", "column[cte.name2]", "column[public.fruit_drink.name2]"],
-        ["column[public.drink.kind2]", "column[public.fruit.kind]", "column[cte.kind]", "column[public.fruit_drink.kind]"],
+        [
+            "column[public.drink.kind2]",
+            "column[public.fruit.kind]",
+            "column[cte.kind]",
+            "column[public.fruit_drink.kind]",
+        ],
         ["column[public.drink.kind2]", "column[cte.kind2]", "column[public.fruit_drink.kind2]"],
     ]
     assert (
@@ -341,14 +351,15 @@ def test__cte_insert_inside_insert_conflict_returning(holder):
         ['literal["pear"]', "column[fruit.raw.name]", "column[insert_cte.name]", "column[fruit.processed.name]"],
         [
             'literal["pear"]',
+            "column[excluded.name]",
             "function[LOWER]",
             "column[fruit.raw.name]",
             "column[insert_cte.name]",
             "column[fruit.processed.name]",
         ],
     ]
-    assert len(h.nodes) == 11
-    assert len(h.edges) == 8
+    assert len(h.nodes) == 12
+    assert len(h.edges) == 9
 
 
 def test__cte_insert_and_update_inside_select(holder):
@@ -679,7 +690,7 @@ def test__cte_two_identical(holder):
 
     assert h.paths == [
         ['literal["a"]', "column[cte1.name]", "column[fruit.processed.name]"],
-        ['literal["a"]', "column[cte1.name]", "column[fruit.processed.name]"]
+        ['literal["a"]', "column[cte1.name]", "column[fruit.processed.name]"],
     ]
     assert [InsertQuery, InsertQuery] == h.query_types
     assert len(h.nodes) == 5

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf.util.log import transformation
 from sqlleaf import exception
-from sqlleaf.util import column, expression as ex, iterators
 from sqlleaf.models.query.base_query import Query
+from sqlleaf.util import column, iterators
+from sqlleaf.util import expression as ex
+from sqlleaf.util.log import transformation
 
 # The alias sqlglot's qualify() gives to an unaliased VALUES
 VALUES_ALIAS = "_values"
@@ -87,20 +88,20 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
 
     Supports both:
     - Subquery(Values), which updates the inner expression and preserves the outer alias/columns.
-    - Direct 'From(Values)' on a SELECT/UPDATE/DELETE, which wraps it in a subquery and moves the alias.
+    - Direct 'From(Values)' on a SELECT/UPDATE/DELETE, or the USING source of a MERGE, which wraps it in a subquery and moves the alias.
 
     Example:
         `SELECT * FROM (VALUES (1)) AS v(a)` -> `SELECT * FROM (SELECT 1 AS a) AS v(a)`
         `UPDATE t SET x = v.a FROM VALUES (1) AS v(a)` -> `... FROM (SELECT 1 AS a) AS v(a)`
     """
     parent = values.parent
-    if not isinstance(parent, (exp.Subquery, exp.From)):
+    if not isinstance(parent, (exp.Subquery, exp.From, exp.Merge)):
         return
 
     converted = _values_to_select_expr(values, _resolve_column_names(values, dialect, parent))
 
     # SELECT/UPDATE/DELETE FROM VALUES ... needs a subquery, which takes over the alias
-    if isinstance(parent, exp.From):
+    if isinstance(parent, (exp.From, exp.Merge)):
         converted = converted.subquery()
         if alias := values.args.get("alias"):
             converted.set("alias", alias.pop())
@@ -125,7 +126,7 @@ def _resolve_column_names(values: exp.Values, dialect: str, parent: exp.Expr) ->
     elif isinstance(parent, exp.Subquery) and isinstance(parent.parent, exp.Lateral):
         names = parent.parent.alias_column_names
         if dialect == "postgres" and names:
-            names = names + defaults[len(names):]
+            names = names + defaults[len(names) :]
     elif isinstance(parent, (exp.Insert, exp.Create, exp.SetOperation)):
         names = [e.name for e in parent.this.expressions]
 
