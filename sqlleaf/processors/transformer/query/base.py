@@ -6,12 +6,11 @@ from sqlglot import exp
 from sqlglot.optimizer import RULES, optimize
 from sqlglot.optimizer.merge_subqueries import merge_derived_tables
 
-from sqlleaf.util.log import transformation
 from sqlleaf import exception
-from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.models.query import BlockQuery, Query, ViewQuery
-from sqlleaf.processors.substitutor.variables import replace_variables_in_expression
 from sqlleaf.processors.qualifier import expander, qualifier
+from sqlleaf.processors.qualifier.functions import qualify_function_columns
+from sqlleaf.processors.substitutor.variables import replace_variables_in_expression
 from sqlleaf.processors.transformer.expressions import (
     add_parens_for_composite_field_access,
     inline_scalar_subqueries,
@@ -24,16 +23,21 @@ from sqlleaf.processors.transformer.expressions import (
     unnest_scalar_subqueries,
     unnest_values_inside_select,
 )
-from sqlleaf.processors.qualifier.functions import qualify_function_columns
 from sqlleaf.processors.transformer.expressions.row import (
     convert_tuples_to_rows,
     expand_expression_stars,
     expand_whole_item_stars,
 )
-from sqlleaf.processors.transformer.expressions.whole_row import rewrite_whole_row_arguments, rewrite_whole_row_field_access
-from sqlleaf.typing import SqlObjectType
+from sqlleaf.processors.transformer.expressions.whole_row import (
+    rewrite_whole_row_arguments,
+    rewrite_whole_row_field_access,
+)
 from sqlleaf.processors.typing.type_annotator import annotate_statement
-from sqlleaf.util import column, expression as ex
+from sqlleaf.registry.mappings import ObjectMapping
+from sqlleaf.typing import SqlObjectType
+from sqlleaf.util import column
+from sqlleaf.util import expression as ex
+from sqlleaf.util.log import transformation
 
 logger = logging.getLogger("sqlleaf")
 
@@ -70,6 +74,7 @@ class BaseQueryTransformer:
     Base class holding shared transformation helpers.
     Subclasses call these helpers from their transform() method.
     """
+
     _TRANSFORMERS = {}
     QUERY = ""
 
@@ -132,10 +137,12 @@ class BaseQueryTransformer:
         expand_expression_stars(statement, self.query.object_mapping)
         annotate_statement(statement, self.query.object_mapping)
         simplify_row(statement, self.query)
-        simplify_operators(statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema)
+        simplify_operators(
+            statement, dialect=self.query.dialect, schema=self.query.object_mapping.current_system_schema
+        )
 
         if isinstance(statement, exp.Insert):
-            self._convert_insert_defaults_to_values(statement)
+            self._replace_insert_defaults_with_values(statement)
 
         statement = normalize_values(self.query, statement)
         return statement
@@ -276,6 +283,7 @@ class BaseQueryTransformer:
         """
         for match_recognize in list(statement.find_all(exp.MatchRecognize)):
             rows = match_recognize.args.get("rows")
+
             if rows and rows.name.upper().startswith("ALL ROWS"):
                 selections = [exp.Star()]
             else:
@@ -283,10 +291,13 @@ class BaseQueryTransformer:
 
             for measure in match_recognize.args.get("measures") or []:
                 measure_expr = measure.this.copy()
-                for column in measure_expr.find_all(exp.Column):
-                    column.set("table", None)
+
+                for col in measure_expr.find_all(exp.Column):
+                    col.set("table", None)
+
                 for navigation in list(measure_expr.find_all(exp.First, exp.Last)):
                     navigation.replace(navigation.this)
+
                 selections.append(measure_expr)
 
             alias = match_recognize.args.get("alias")
@@ -320,13 +331,15 @@ class BaseQueryTransformer:
             SELECT system_user (exp.Var)
         """
         dialect_config = self.query.object_mapping.dialect_config
-        for column in list(statement.find_all(exp.Column)):
-            if column.table or column.db or column.catalog or not dialect_config.has_function(column.name.lower(), 0):
+        for col in list(statement.find_all(exp.Column)):
+            if col.table or col.db or col.catalog or not dialect_config.has_function(col.name.lower(), 0):
                 continue
-            select = column.find_ancestor(exp.Select)
+
+            select = col.find_ancestor(exp.Select)
             if select is None or select.args.get("from"):
                 continue
-            column.replace(exp.Var(this=column.name))
+
+            col.replace(exp.Var(this=col.name))
 
     @transformation
     def _convert_exclude_columns_to_except(self, statement: exp.Expr) -> None:
@@ -361,7 +374,9 @@ class BaseQueryTransformer:
                 if isinstance(star, exp.Star):
                     star.set("except_", [col.copy() for col in descriptor.expressions])
 
-            source = exp.to_table(input_table.expressions[0].sql(dialect=self.query.dialect), dialect=self.query.dialect)
+            source = exp.to_table(
+                input_table.expressions[0].sql(dialect=self.query.dialect), dialect=self.query.dialect
+            )
             table.replace(source)
 
     @transformation
@@ -469,7 +484,7 @@ class BaseQueryTransformer:
             expander.rename_returning_columns(statement=cte_expr, child_table=cte_expr.find(exp.Table))
 
     @transformation
-    def _convert_insert_defaults_to_values(self, statement: exp.Insert) -> None:
+    def _replace_insert_defaults_with_values(self, statement: exp.Insert) -> None:
         """
         Transform the query:
             INSERT INTO x DEFAULT VALUES
@@ -716,7 +731,8 @@ class BaseQueryTransformer:
             )
 
         if exp.Star() in selects:
-            exception.raise_error(exception.InvalidQueryError,
+            exception.raise_error(
+                exception.InvalidQueryError,
                 message=f"Statement has unresolved star column: {statement.sql(dialect=query.dialect)}",
             )
 
@@ -810,7 +826,7 @@ class BaseQueryTransformer:
                         column_values.append(col_expr.unalias())
                     subquery_from = subquery.args.get("from_")
                     subquery_joins = subquery.args.get("joins")
-                if isinstance(expr.left, exp.Tuple) and isinstance(expr.right, exp.Subquery):
+                elif isinstance(expr.left, exp.Tuple) and isinstance(expr.right, exp.Subquery):
                     # UPDATE x SET (a,b) = (SELECT a, b FROM ...)
                     column_names = expr.left.expressions
                     subquery = expr.right.this  # the inner SELECT
@@ -829,6 +845,9 @@ class BaseQueryTransformer:
                     # UPDATE x SET a = 1
                     column_names = [expr.left]
                     column_values = [expr.right]
+
+                else:
+                    raise exception.UnsupportedFeatureError(f"Unsupported SET assignment: {expr.sql()}")
 
                 if any(value.is_star or isinstance(value, exp.Star) for value in column_values):
                     # A star stands for several columns, so keep it unaliased and let the INSERT's column list
@@ -987,10 +1006,11 @@ class BaseQueryTransformer:
         """
         Rename the view's column references inside an expression to the matching base table columns.
         """
-        for column in expr.find_all(exp.Column):
-            base_name = column_names.get(column.name)
+        for col in expr.find_all(exp.Column):
+            base_name = column_names.get(col.name)
             if base_name is None:
                 continue
-            column.set("this", exp.to_identifier(base_name))
-            if column.table == view_table.name:
-                column.set("table", exp.to_identifier(base_table.name))
+
+            col.set("this", exp.to_identifier(base_name))
+            if col.table == view_table.name:
+                col.set("table", exp.to_identifier(base_table.name))

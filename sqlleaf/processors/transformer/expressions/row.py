@@ -43,7 +43,7 @@ def convert_tuples_to_rows(statement: exp.Expr, dialect: str) -> None:
         parent = node.parent
         if isinstance(parent, (exp.Values, exp.Insert, exp.Schema, exp.Distinct, exp.Overlaps)):
             continue
-        if isinstance(parent, exp.EQ) and isinstance(parent.parent, exp.Update):
+        if isinstance(parent, exp.EQ) and isinstance(parent.parent, (exp.Update, exp.OnConflict)):
             continue
 
         node.replace(exp.Anonymous(this="ROW", expressions=node.expressions))

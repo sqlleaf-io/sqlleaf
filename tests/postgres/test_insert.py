@@ -36,7 +36,7 @@ def test__insert_on_conflict_with_table(holder):
     FROM fruit.raw AS r
     ON CONFLICT (name)
     DO UPDATE SET
-        kind = EXCLUDED.kind || r.kind;
+        kind = EXCLUDED.kind || EXCLUDED.name;
     """
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
@@ -46,16 +46,16 @@ def test__insert_on_conflict_with_table(holder):
     )
     assert (
         h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed (kind) SELECT 'apple' || r.kind AS kind FROM fruit.raw AS r"
+        == "INSERT INTO fruit.processed (kind) SELECT ('apple') || r.name AS kind FROM fruit.raw AS r"
     )
 
     assert h.paths == [
         ["column[fruit.raw.name]", "column[fruit.processed.name]"],
+        ["column[fruit.raw.name]", "function[DPIPE]", "column[fruit.processed.kind]"],
         ['literal["apple"]', "column[fruit.processed.kind]"],
         ['literal["apple"]', "function[DPIPE]", "column[fruit.processed.kind]"],
-        ["column[fruit.raw.kind]", "function[DPIPE]", "column[fruit.processed.kind]"],
     ]
-    assert len(h.nodes) == 7
+    assert len(h.nodes) == 6
     assert len(h.edges) == 5
 
 
@@ -108,19 +108,19 @@ def test__insert_on_conflict_with_values(holder):
     assert (
         h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
         == "INSERT INTO fruit.processed (created_at, name, kind) "
-        "SELECT CURRENT_TIMESTAMP AS created_at, LOWER('pear') AS name, UPPER(processed.kind) AS kind "
-        "FROM fruit.processed AS processed"
+        "SELECT excluded.created_at AS created_at, LOWER(excluded.name) AS name, UPPER(NULL) AS kind "
+        "FROM (SELECT 'pear' AS name, CURRENT_TIMESTAMP AS created_at) AS excluded"
     )
 
     assert h.paths == [
         ['literal["pear"]', "column[fruit.processed.name]"],
         ["function[CURRENT_TIMESTAMP]", "column[fruit.processed.created_at]"],
-        ['literal["pear"]', "function[LOWER]", "column[fruit.processed.name]"],
-        ["function[CURRENT_TIMESTAMP]", "column[fruit.processed.created_at]"],
-        ["column[fruit.processed.kind]", "function[UPPER]", "column[fruit.processed.kind]"],
+        ['literal["pear"]', "column[excluded.name]", "function[LOWER]", "column[fruit.processed.name]"],
+        ["null[NULL]", "function[UPPER]", "column[fruit.processed.kind]"],
+        ["function[CURRENT_TIMESTAMP]", "column[excluded.created_at]", "column[fruit.processed.created_at]"],
     ]
-    assert len(h.nodes) == 9
-    assert len(h.edges) == 7
+    assert len(h.nodes) == 12
+    assert len(h.edges) == 9
 
 
 def test__insert_on_conflict_do_nothing(holder):

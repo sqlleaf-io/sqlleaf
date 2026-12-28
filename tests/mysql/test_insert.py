@@ -71,7 +71,7 @@ def test__insert_as_alias(holder):
     assert h.paths == [
         ["literal[1]", "column[users.id]"],
         ['literal["Alice"]', "column[users.name]"],
-        ['literal["Alice"]', "column[users.name]"],
+        ['literal["Alice"]', "column[new_row.name]", "column[users.name]"],
     ]
 
 
@@ -139,4 +139,4 @@ def test__insert_from_dual(holder):
     """
     h = holder(sql=sql, dialect=DIALECT)
 
-    assert h.paths == [['literal["hello"]', 'column[users.id]']]
+    assert h.paths == [['literal["hello"]', "column[users.id]"]]

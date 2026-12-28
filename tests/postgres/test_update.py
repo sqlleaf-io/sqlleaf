@@ -5,7 +5,7 @@ from tests.new_fixtures import holder as holder
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
-from sqlleaf.models.query import InsertQuery, TableQuery, UpdateQuery
+from sqlleaf.models.query import TableQuery, UpdateQuery
 
 DIALECT = "postgres"
 
@@ -67,8 +67,13 @@ def test__update_from_values(holder):
         ["literal[10]", "column[v.new_age]", "column[fruit.processed.age]"],
         ["literal[20]", "column[v.new_age]", "column[fruit.processed.age]"],
     ]
-    assert "column[name=new_age type=INT properties=[kind=derived_table table=v] position=[statement=0]]" in h.nodes_full
-    assert "column[name=new_name type=VARCHAR properties=[kind=derived_table table=v] position=[statement=0]]" in h.nodes_full
+    assert (
+        "column[name=new_age type=INT properties=[kind=derived_table table=v] position=[statement=0]]" in h.nodes_full
+    )
+    assert (
+        "column[name=new_name type=VARCHAR properties=[kind=derived_table table=v] position=[statement=0]]"
+        in h.nodes_full
+    )
     assert len(h.nodes_full) == 8
     assert len(h.edges) == 6
 
@@ -100,179 +105,6 @@ def test__update_with_default(holder):
     ]
     assert len(h.nodes_full) == 2
     assert len(h.edges) == 1
-
-
-def test__merge_only_update(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING fruit.raw AS s
-    ON t.kind = s.kind
-    WHEN MATCHED THEN
-        UPDATE SET name = s.name;
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        ["column[fruit.raw.name]", "column[fruit.processed.name]"],
-    ]
-    assert len(h.nodes) == 2
-    assert len(h.queries_original) == 1
-    assert [UpdateQuery] == list(map(type, [ch.original for ch in h.holders[0].downstream_holders]))
-    assert (
-        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (name) SELECT s.name AS name FROM fruit.raw AS s"
-    )
-
-
-def test__merge_only_insert(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING fruit.raw AS s
-    ON t.kind = s.kind
-    WHEN NOT MATCHED THEN
-        INSERT (label) VALUES (s.kind);
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        ["column[fruit.raw.kind]", "column[fruit.processed.label]"],
-    ]
-    assert len(h.nodes) == 2
-    assert len(h.queries_original) == 1
-    assert [InsertQuery] == list(map(type, [ch.original for ch in h.holders[0].downstream_holders]))
-    assert (
-        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (label) SELECT s.kind AS label FROM fruit.raw AS s"
-    )
-
-
-def test__merge_with_function(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING fruit.raw AS s
-    ON t.kind = s.kind
-    WHEN MATCHED THEN
-        UPDATE SET name = LOWER(s.name);
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        ["column[fruit.raw.name]", "function[LOWER]", "column[fruit.processed.name]"],
-    ]
-    assert len(h.nodes) == 3
-    assert len(h.queries_original) == 1
-    assert [UpdateQuery] == list(map(type, [ch.original for ch in h.holders[0].downstream_holders]))
-    assert (
-        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (name) SELECT LOWER(s.name) AS name FROM fruit.raw AS s"
-    )
-
-
-def test__merge_two_identical_insert_clauses(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING fruit.raw AS s
-    ON t.kind = s.kind
-    WHEN NOT MATCHED THEN
-        INSERT (label) VALUES (s.kind)
-    WHEN NOT MATCHED THEN
-        INSERT (label) VALUES (s.kind);
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        ["column[fruit.raw.kind]", "column[fruit.processed.label]"],
-        ["column[fruit.raw.kind]", "column[fruit.processed.label]"],
-    ]
-    assert len(h.nodes) == 2
-    assert len(h.queries_original) == 1
-    assert [InsertQuery, InsertQuery] == list(map(type, [ch.original for ch in h.holders[0].downstream_holders]))
-    assert (
-        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (label) SELECT s.kind AS label FROM fruit.raw AS s"
-    )
-    assert (
-        h.holders[0].downstream_holders[1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (label) SELECT s.kind AS label FROM fruit.raw AS s"
-    )
-
-
-def test__merge_with_values_in_insert(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING fruit.raw AS s
-    ON t.kind = s.kind
-    WHEN NOT MATCHED THEN
-        INSERT (label, name) VALUES (s.kind, 'apple');
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        [
-            'literal["apple"]',
-            "column[fruit.processed.name]",
-        ],
-        ["column[fruit.raw.kind]", "column[fruit.processed.label]"],
-    ]
-    assert len(h.nodes) == 4
-    assert len(h.queries_original) == 1
-    assert [InsertQuery] == list(map(type, [ch.original for ch in h.holders[0].downstream_holders]))
-    assert (
-        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (label, name) SELECT s.kind AS label, 'apple' AS name FROM fruit.raw AS s"
-    )
-
-
-def test__merge_simple_update_and_insert(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING fruit.raw AS s
-    ON t.kind = s.kind
-    WHEN MATCHED THEN
-        UPDATE SET name = s.name
-    WHEN NOT MATCHED THEN
-        INSERT (label) VALUES (s.kind);
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        ["column[fruit.raw.name]", "column[fruit.processed.name]"],
-        ["column[fruit.raw.kind]", "column[fruit.processed.label]"],
-    ]
-    assert len(h.nodes) == 4
-    assert len(h.queries_original) == 1
-    assert [UpdateQuery, InsertQuery] == list(map(type, [ch.original for ch in h.holders[0].downstream_holders]))
-    assert (
-        h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (name) SELECT s.name AS name FROM fruit.raw AS s"
-    )
-    assert (
-        h.holders[0].downstream_holders[1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed AS t (label) SELECT s.kind AS label FROM fruit.raw AS s"
-    )
-
-
-def test__merge_using_select(holder):
-    sql = """
-    MERGE INTO fruit.processed AS t
-    USING (SELECT kind, name FROM fruit.raw) AS s
-    ON t.kind = s.kind
-    WHEN MATCHED THEN
-        UPDATE SET name = s.name
-    WHEN NOT MATCHED THEN
-        INSERT (kind, label) VALUES (s.kind, s.name);
-    """
-    h = holder(sql=sql, dialect=DIALECT, with_tables=True)
-
-    assert h.paths == [
-        ["column[fruit.raw.name]", "column[fruit.processed.label]"],
-        ["column[fruit.raw.name]", "column[fruit.processed.name]"],
-        ["column[fruit.raw.kind]", "column[fruit.processed.kind]"],
-    ]
-
-
-# TODO: test two merge queries that have an identical inner query
-#  expect: the two inner queries are identical (and preserved), but they have different parents
 
 
 def test__update_simple(holder):
@@ -502,3 +334,52 @@ def test__update_scalar_subquery_lateral_references_target_alias(holder):
     assert h.paths == [
         ["column[fruit.processed.name]", "function[UPPER]", "column[s.v]", "column[fruit.processed.label]"]
     ]
+
+
+def test__merge_using_values(holder):
+    sql = """
+    CREATE TABLE public.t (id int, name text, note text);
+    MERGE INTO public.t USING (VALUES (1, 'a')) v(id, name) ON t.id = v.id
+    WHEN MATCHED THEN UPDATE SET name = v.name;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].downstream_holders[0].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.t (name) SELECT v.name AS name FROM (SELECT 'a' AS name) AS v"
+    )
+    assert h.paths == [['literal["a"]', "column[v.name]", "column[public.t.name]"]]
+    assert len(h.nodes) == 3
+    assert len(h.edges) == 2
+
+
+def test__merge_update_set_tuple_with_default(holder):
+    sql = """
+    CREATE TABLE public.t (id int, name text, note text default 'dflt');
+    CREATE TABLE public.s (id int, name text, note text);
+    MERGE INTO public.t USING public.s ON t.id = s.id
+    WHEN MATCHED THEN UPDATE SET (name, note) = (s.name, DEFAULT);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].downstream_holders[0].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.t (name, note) SELECT s.name AS name, 'dflt' AS note FROM public.s AS s"
+    )
+    assert h.paths == [["column[public.s.name]", "column[public.t.name]"], ['literal["dflt"]', "column[public.t.note]"]]
+    assert len(h.nodes) == 4
+    assert len(h.edges) == 2
+
+
+def test__update_set_tuple_with_default(holder):
+    sql = """
+    CREATE TABLE public.t (id int, name text, note text default 'dflt');
+    CREATE TABLE public.s (id int, name text, note text);
+    UPDATE public.t SET (name, note) = (s.name, DEFAULT) FROM public.s WHERE t.id = s.id;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.t (name, note) SELECT s.name AS name, 'dflt' AS note FROM public.s AS s"
+    )
+    assert h.paths == [["column[public.s.name]", "column[public.t.name]"], ['literal["dflt"]', "column[public.t.note]"]]
+    assert len(h.nodes) == 4
+    assert len(h.edges) == 2

@@ -1,14 +1,15 @@
 import sqlglot
 from sqlglot import exp
 
-from sqlleaf.util.log import transformation
 from sqlleaf.models.query import ReplaceQuery
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.query.insert import InsertTransformer
+from sqlleaf.util.log import transformation
 
 
 class ReplaceTransformer(InsertTransformer):
     """Transformer for REPLACE statements."""
+
     QUERY = ReplaceQuery
 
     @transformation
@@ -21,7 +22,7 @@ class ReplaceTransformer(InsertTransformer):
         # This newly-parsed statement never went through preprocess(), so it hasn't
         # had DEFAULT VALUES expansion or VALUES->SELECT normalization applied yet.
         if isinstance(statement, exp.Insert):
-            self._convert_insert_defaults_to_values(statement)
+            self._replace_insert_defaults_with_values(statement)
         statement = normalize_values(self.query, statement)
 
         return super().transform(statement)
