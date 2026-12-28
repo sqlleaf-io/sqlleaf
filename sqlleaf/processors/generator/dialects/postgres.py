@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import logging
 import typing as t
 
@@ -14,8 +15,10 @@ from sqlleaf.models.node import (
     SeriesNode,
     StarNode,
 )
+from sqlleaf.models.node.edges import FieldOp, FieldOpKind
+from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
-from sqlleaf.typing import SourceInfo, SqlObjectType
+from sqlleaf.processors.typing import type_resolver
 from sqlleaf.util import expression as ex
 from sqlleaf.util.scope import is_null_extended
 
@@ -185,21 +188,135 @@ class PostgresGenerator(BaseGenerator):
 
         # TODO: create a new Node called column[kind=table subkind=function] for table functions
         #  (JSON_EACH_TEXT, UNNEST, UDFs that return sets)
-        source_info: SourceInfo = gen_ctx.query.source_info
+        yield from super().process(expr, gen_ctx, pos_ctx)
 
-        if SqlObjectType.type_has_no_column_defs(source_info.type):
-            if source_info.type == SqlObjectType.FILE:
-                gen_ctx = gen_ctx.replace(
-                    expr=source_info.expression, new_data_type=gen_ctx.get_child_node().get_data_type()
-                )
+    @process.register
+    def process_dot(
+        self, expr: exp.Dot, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process a field access on a composite value, e.g. `(v).q.x`, `(SELECT p FROM items p).a`, `(UNNEST(arr)).a`
 
-            node = self.create_node_from_type(
-                object_type=source_info.type,
-                expr=source_info.expression,
-                column_name=gen_ctx.get_child_node().name,
-                gen_ctx=gen_ctx,
-                pos_ctx=pos_ctx,
-            )
-            yield EdgeToCreate(node, gen_ctx.child_node)
+        Walks back to the composite-valued base, tracking the selected field names.
+        """
+        base: exp.Expr = expr
+        field = expr.expression
+        field_names: list[str] = []  # Innermost last
+        only_fields = True
+
+        while isinstance(base, (exp.Dot, exp.Bracket)):
+            if isinstance(base, exp.Dot) and isinstance(base.expression, exp.Identifier):
+                field = base.expression
+                field_names.append(base.expression.name)
+            else:
+                only_fields = False
+
+            base = base.this.unnest()
+
+        if isinstance(base, exp.Column):
+            logger.debug(f"Struct/Array access: processing base column {base.sql(dialect=self.dialect)}")
+            gen_ctx = gen_ctx.replace(expr=base)
+
+            if only_fields and field_names:
+                yield from self.process_field_access(base, tuple(reversed(field_names)), gen_ctx, pos_ctx)
+            else:
+                yield from self.process(base, gen_ctx, pos_ctx)
+
+        elif isinstance(expr.expression, exp.Identifier):
+            if isinstance(base, exp.Query):
+                yield from self.process_subquery_field_source(base, field, gen_ctx, pos_ctx)
+            else:
+                yield from self.process_field_source(base, field, gen_ctx, pos_ctx)
+
         else:
-            yield from super().process(expr, gen_ctx, pos_ctx)
+            yield from super().process_field_chain(expr, gen_ctx, pos_ctx)
+
+    def process_field_access(
+        self, base: exp.Column, field_names: tuple[str, ...], gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the composite column a field path is read from, e.g. `(v).q.x`.
+
+        The edge pops the selected positions off the path's stack. For a stored column, leaves outside the
+        selection fail the pop and are pruned when the edge is created.
+        """
+        indexes = type_resolver.get_field_indexes(base.type, field_names, gen_ctx.query.object_mapping)
+        pop = FieldOp(FieldOpKind.POP, indexes)
+
+        for edge in self.process(base, gen_ctx, pos_ctx):
+            yield dataclasses.replace(edge, field_ops=edge.field_ops + (pop,))
+
+    def process_field_source(
+        self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the source of one composite field selected from a single-column subquery.
+
+        Example: `(SELECT p FROM items p).a` processes `p.a`.
+        """
+        narrowed = self.narrow_to_field(expr, field, gen_ctx)
+        if isinstance(narrowed, (exp.Subquery, exp.Query)):
+            yield from self.process_subquery_field_source(narrowed, field, gen_ctx, pos_ctx)
+        else:
+            yield from self.process(narrowed, gen_ctx.replace(expr=narrowed), pos_ctx)
+
+    def process_subquery_field_source(
+        self, base: exp.Subquery | exp.Query, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Process the projection of a subquery that supplies one composite field.
+
+        Example: `(SELECT p FROM items p).a` processes `p` inside the subquery for the field `a`.
+        """
+        selected = (
+            base.selects[0]
+            if len(base.selects) == 1
+            else next((sel for sel in base.selects if sel.alias_or_name == field.name), None)
+        )
+        if selected is None:
+            return
+
+        scope = t.cast(Scope, gen_ctx.scope)
+        query = base.unwrap() if isinstance(base, exp.Subquery) else base
+        subquery_scope = next((s for s in scope.subquery_scopes if s.expression is query), None)
+        if subquery_scope is None:
+            return
+
+        height, width = gen_ctx.scope_positions.get_position_for_expr(query)
+        child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
+        selected_expr = selected.unalias()
+        selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
+        if len(base.selects) == 1:
+            yield from self.process_field_source(selected_expr, field, selected_ctx, child_ctx)
+        else:
+            yield from self.process(selected_expr, selected_ctx, child_ctx)
+
+    def narrow_to_field(self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext) -> exp.Expr:
+        """
+        Narrow a composite-valued expression to the part of it that supplies one field.
+
+        Examples: `p` -> `p.a`, `CAST(ROW(s.a, s.b) AS items)` -> `s.a`, `FIRST_VALUE(p) OVER ()` -> `FIRST_VALUE(p.a) OVER ()`
+        """
+        expr = expr.unnest()
+        scope = gen_ctx.scope
+
+        if (
+            isinstance(expr, (exp.Column, exp.TableColumn))
+            and not expr.args.get("table")
+            and isinstance(scope, Scope)
+            and expr.name in scope.selected_sources
+        ):
+            return exp.column(field.copy(), table=expr.this.copy())
+
+        row = RowConstructor.from_expression(expr, gen_ctx.query.object_mapping)
+        if row is not None and row.is_function and row.cast is not None:
+            index = row.get_field_index(field.name)
+            if len(row.field_names) == len(row.items):
+                return row.items[index]
+
+        if isinstance(expr, exp.Window) and isinstance(expr.this, (exp.FirstValue, exp.LastValue, exp.NthValue)):
+            narrowed = expr.copy()
+            narrowed.this.set("this", self.narrow_to_field(narrowed.this.this, field, gen_ctx))
+            return narrowed
+
+        return expr

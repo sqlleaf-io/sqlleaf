@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import logging
 import typing as t
 from dataclasses import dataclass
@@ -35,15 +34,14 @@ from sqlleaf.models.node import (
     VarNode,
     WindowNode,
 )
-from sqlleaf.models.node.edges import FieldOp, FieldOpKind
+from sqlleaf.models.node.edges import FieldOp
 from sqlleaf.models.query import TableQuery
-from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import column
-from sqlleaf.util.types import is_record_type
 from sqlleaf.util import expression as ex
 from sqlleaf.util.scope import get_lateral_source, get_select_scopes, get_subquery_scope
+from sqlleaf.util.types import is_record_type
 
 logger = logging.getLogger("sqlleaf")
 
@@ -196,10 +194,12 @@ class BaseGenerator:
         mapping = gen_ctx.query.object_mapping
         data_type = cast_type
         child = gen_ctx.child_node
+
         if data_type is None and isinstance(child, RowNode) and pos_ctx.function_arg_index < len(child.row_fields):
             expected = child.row_fields[pos_ctx.function_arg_index][1]
             if expected:
                 data_type = exp.DataType.build(expected, dialect="postgres", udt=True)
+
         if data_type is None:
             data_type = exp.DataType.build("record", udt=True)
 
@@ -453,67 +453,7 @@ class BaseGenerator:
         SELECT 1 + 2 AS age
         """
         if isinstance(expr, (exp.Dot, exp.Bracket)):
-            # Field/Array access (a.b, a.b.c, a[0], a.b[0]) appears as a chain of exp.Dot/exp.Bracket nodes.
-            # Walk back to the left-most object so lineage points at the real source column, not the final field token.
-            logger.debug(f"Found {type(expr)} inside exp.Binary")
-            base: exp.Expr = expr
-            field = expr.expression if isinstance(expr, exp.Dot) else None
-            field_names: list[str] = []  # Innermost last
-            only_fields = True
-            while isinstance(base, (exp.Dot, exp.Bracket)):
-                if (
-                    self.dialect == "postgres"
-                    and isinstance(base, exp.Dot)
-                    and isinstance(base.expression, exp.Identifier)
-                ):
-                    field = base.expression
-                    field_names.append(base.expression.name)
-                else:
-                    only_fields = False
-                base = base.this.unnest() if self.dialect == "postgres" else base.this
-
-            if isinstance(base, exp.Column):
-                # If the base is a Column, run it through normal Column handling.
-                logger.debug(f"Struct/Array access: processing base column {base.sql(dialect=self.dialect)}")
-                gen_ctx = gen_ctx.replace(expr=base)
-                if self.dialect == "postgres" and only_fields and field_names:
-                    yield from self.process_field_access(base, tuple(reversed(field_names)), gen_ctx, pos_ctx)
-                else:
-                    yield from self.process(base, gen_ctx, pos_ctx)
-            elif (isinstance(base, exp.Subquery) or self.dialect == "postgres" and isinstance(base, exp.Query)) and (
-                isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier)
-            ):
-                # Composite access on an inline subquery, e.g.:
-                #   (SELECT source.name AS name, source.age AS age FROM source).name
-                # Resolve the selected field inside the subquery scope.
-                if self.dialect == "postgres":
-                    yield from self.process_subquery_field_source(base, field, gen_ctx, pos_ctx)
-                    return
-
-                selected = next((sel for sel in base.selects if sel.alias_or_name == field.name), None)
-                if selected is None:
-                    return
-
-                scope = t.cast(Scope, gen_ctx.scope)
-                query = base.this
-                subquery_scope = next((s for s in scope.subquery_scopes if s.expression == query), None)
-                if subquery_scope is None:
-                    return
-
-                height, width = gen_ctx.scope_positions.get_position_for_expr(query)
-                child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
-                selected_expr = selected.unalias()
-                selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
-                yield from self.process(selected_expr, selected_ctx, child_ctx)
-            elif (
-                self.dialect == "postgres" and isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier)
-            ):
-                yield from self.process_postgres_field_source(base, field, gen_ctx, pos_ctx)
-            else:
-                # If the base isn't a Column (e.g., a schema-qualified routine),
-                # process only the right-hand side so that UDF/qualified-name dispatch still works
-                gen_ctx = gen_ctx.replace(expr=expr.right if isinstance(expr, exp.Binary) else expr.this)
-                yield from self.process(gen_ctx.expr, gen_ctx, pos_ctx)
+            yield from self.process_field_chain(expr, gen_ctx, pos_ctx)
         else:
             parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
             yield EdgeToCreate(parent, gen_ctx.child_node)
@@ -521,53 +461,50 @@ class BaseGenerator:
             grandparents = [expr.left, expr.right]
             yield from self.do_grandparents(grandparents, parent, gen_ctx, pos_ctx)
 
-    def process_field_access(
-        self, base: exp.Column, field_names: tuple[str, ...], gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    def process_field_chain(
+        self, expr: exp.Dot | exp.Bracket, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
         """
-        Process the composite column a field path is read from, e.g. `(v).q.x`.
+        Process a chain of field/array accesses, e.g. `a.b`, `a.b.c`, `a[0]`, `a.b[0]`.
 
-        The edge pops the selected positions off the path's stack. For a stored column, leaves outside the
-        selection fail the pop and are pruned when the edge is created.
+        Walks back to the left-most object so lineage points at the real source column, not the final field token.
         """
-        indexes = type_resolver.get_field_indexes(base.type, field_names, gen_ctx.query.object_mapping)
-        pop = FieldOp(FieldOpKind.POP, indexes)
-        for edge in self.process(base, gen_ctx, pos_ctx):
-            yield dataclasses.replace(edge, field_ops=edge.field_ops + (pop,))
+        base: exp.Expr = expr
+        while isinstance(base, (exp.Dot, exp.Bracket)):
+            base = base.this
 
-    def process_field_source(
-        self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
-    ) -> t.Iterator[EdgeToCreate]:
-        """
-        Process the source of one composite field selected from a single-column subquery.
+        if isinstance(base, exp.Column):
+            # If the base is a Column, run it through normal Column handling.
+            logger.debug(f"Struct/Array access: processing base column {base.sql(dialect=self.dialect)}")
+            yield from self.process(base, gen_ctx.replace(expr=base), pos_ctx)
 
-        Example: `(SELECT p FROM items p).a` processes `p.a`.
-        """
-        narrowed = self.narrow_to_field(expr, field, gen_ctx)
-        if isinstance(narrowed, (exp.Subquery, exp.Query)):
-            yield from self.process_subquery_field_source(narrowed, field, gen_ctx, pos_ctx)
+        elif (
+            isinstance(base, exp.Subquery) and isinstance(expr, exp.Dot) and isinstance(expr.expression, exp.Identifier)
+        ):
+            yield from self.process_inline_subquery_field(base, expr.expression, gen_ctx, pos_ctx)
+
         else:
-            yield from self.process(narrowed, gen_ctx.replace(expr=narrowed), pos_ctx)
+            # If the base isn't a Column (e.g., a schema-qualified routine),
+            # process only the right-hand side so that UDF/qualified-name dispatch still works
+            gen_ctx = gen_ctx.replace(expr=expr.right if isinstance(expr, exp.Binary) else expr.this)
+            yield from self.process(gen_ctx.expr, gen_ctx, pos_ctx)
 
-    def process_subquery_field_source(
-        self, base: exp.Subquery | exp.Query, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    def process_inline_subquery_field(
+        self, base: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
         """
-        Process the projection of a subquery that supplies one composite field.
+        Process composite access on an inline subquery, e.g.:
+        `(SELECT source.name AS name, source.age AS age FROM source).name`
 
-        Example: `(SELECT p FROM items p).a` processes `p` inside the subquery for the field `a`.
+        Resolves the selected field inside the subquery scope.
         """
-        selected = (
-            base.selects[0]
-            if len(base.selects) == 1
-            else next((sel for sel in base.selects if sel.alias_or_name == field.name), None)
-        )
+        selected = next((sel for sel in base.selects if sel.alias_or_name == field.name), None)
         if selected is None:
             return
 
         scope = t.cast(Scope, gen_ctx.scope)
-        query = base.unwrap() if isinstance(base, exp.Subquery) else base
-        subquery_scope = next((s for s in scope.subquery_scopes if s.expression is query), None)
+        query = base.this
+        subquery_scope = next((s for s in scope.subquery_scopes if s.expression == query), None)
         if subquery_scope is None:
             return
 
@@ -575,50 +512,7 @@ class BaseGenerator:
         child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
         selected_expr = selected.unalias()
         selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
-        if len(base.selects) == 1:
-            yield from self.process_field_source(selected_expr, field, selected_ctx, child_ctx)
-        else:
-            yield from self.process(selected_expr, selected_ctx, child_ctx)
-
-    def process_postgres_field_source(
-        self, base: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
-    ) -> t.Iterator[EdgeToCreate]:
-        """
-        Process the composite-valued expression a field is read from.
-
-        Example: `(UNNEST(p.payload)).a` processes `UNNEST(p.payload)`.
-        """
-        yield from self.process_field_source(base, field, gen_ctx, pos_ctx)
-
-    def narrow_to_field(self, expr: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext) -> exp.Expr:
-        """
-        Narrow a composite-valued expression to the part of it that supplies one field.
-
-        Examples: `p` -> `p.a`, `CAST(ROW(s.a, s.b) AS items)` -> `s.a`, `FIRST_VALUE(p) OVER ()` -> `FIRST_VALUE(p.a) OVER ()`
-        """
-        expr = expr.unnest()
-        scope = gen_ctx.scope
-
-        if (
-            isinstance(expr, (exp.Column, exp.TableColumn))
-            and not expr.args.get("table")
-            and isinstance(scope, Scope)
-            and expr.name in scope.selected_sources
-        ):
-            return exp.column(field.copy(), table=expr.this.copy())
-
-        row = RowConstructor.from_expression(expr, gen_ctx.query.object_mapping)
-        if row is not None and row.is_function and row.cast is not None:
-            index = row.get_field_index(field.name)
-            if len(row.field_names) == len(row.items):
-                return row.items[index]
-
-        if isinstance(expr, exp.Window) and isinstance(expr.this, (exp.FirstValue, exp.LastValue, exp.NthValue)):
-            narrowed = expr.copy()
-            narrowed.this.set("this", self.narrow_to_field(narrowed.this.this, field, gen_ctx))
-            return narrowed
-
-        return expr
+        yield from self.process(selected_expr, selected_ctx, child_ctx)
 
     @process.register
     def process_var(
