@@ -29,9 +29,40 @@ def rewrite_functional_notation_columns(statement: exp.Expr, mapping: ObjectMapp
     cache: SourceColumnsCache = {}
     for node in reversed(list(statement.find_all(exp.Anonymous, exp.Column))):
         if isinstance(node, exp.Anonymous):
-            _rewrite_call_as_field_access(node, annotator, cache)
+            if not _rewrite_returning_target_call(node, mapping):
+                _rewrite_call_as_field_access(node, annotator, cache)
+
         elif node.table and not (node.is_star or node.db or node.catalog):
             _rewrite_column_as_function_call(node, annotator, cache)
+
+
+def _rewrite_returning_target_call(node: exp.Anonymous, mapping: ObjectMapping) -> bool:
+    """
+    Rewrite a single-argument call on the DML target of a RETURNING clause into a qualified column.
+
+    The target is outside any SELECT scope, so its alias is not a selected source and the call is not resolved there.
+
+    Example: INSERT INTO target AS t ... RETURNING first_name(t) -> t.first_name
+    """
+    returning = node.find_ancestor(exp.Returning)
+    if returning is None or not isinstance(returning.parent, (exp.Insert, exp.Delete)):
+        return False
+
+    if len(node.expressions) != 1 or not isinstance(node.expressions[0], exp.Column):
+        return False
+
+    dml = returning.parent
+    target = dml.this.this if isinstance(dml.this, exp.Schema) else dml.this
+    argument = node.expressions[0]
+    if argument.table or argument.name != target.alias_or_name:
+        return False
+
+    field = exp.to_identifier(node.name.lower())
+    if mapping.dialect_config.has_function(field.name, 1) or field.name not in mapping.get_column_types(target):
+        return False
+
+    node.replace(exp.Column(this=field, table=argument.this.copy()))
+    return True
 
 
 def _rewrite_call_as_field_access(
@@ -52,7 +83,7 @@ def _rewrite_call_as_field_access(
     mapping = annotator.mapping
     resolver = find_enclosing(node, annotator.resolvers)
     argument = node.expressions[0].unnest()
-    field = node.this.copy() if isinstance(node.this, exp.Identifier) else exp.to_identifier(node.name.lower())
+    field = exp.to_identifier(node.name.lower())
     row_alias = get_row_alias(argument, resolver)
 
     if row_alias is not None:
