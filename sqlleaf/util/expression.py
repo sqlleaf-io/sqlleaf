@@ -44,9 +44,11 @@ def get_unnest(source: exp.Expr | Scope | None, include_rows_from: bool = False)
     Example: `LATERAL UNNEST(t.arr) AS u(x)` (or the Scope of it) -> `UNNEST(t.arr)`
     """
     source = unwrap_relation(source)
+
     if include_rows_from and isinstance(source, exp.Table):
         rows_from = source.args.get("rows_from") or []
         source = rows_from[0] if len(rows_from) == 1 else None
+
     return source if isinstance(source, exp.Unnest) else None
 
 
@@ -129,8 +131,10 @@ def restore_temporary_prefix(statement: exp.Expr) -> exp.Expr:
             identifier.set("this", prefix + identifier.this)
             identifier.set("temporary", None)
             identifier.set("global_", None)
+
     for into in statement.find_all(exp.Into):
         into.set("temporary", None)
+
     return statement
 
 
@@ -202,6 +206,7 @@ def get_function_args(expr: exp.Func) -> list[exp.Expr]:
     function_args = helpers.flatten(function_args)
     exclude = (exp.TableAlias,)  # SELECT FROM UNNEST() AS u
     result = []
+
     for arg in function_args:
         if arg and isinstance(arg, exp.Expr) and not isinstance(arg, exclude):
             if isinstance(arg, exp.Order):
@@ -209,6 +214,7 @@ def get_function_args(expr: exp.Func) -> list[exp.Expr]:
                 result.append(arg.this)
             else:
                 result.append(arg)
+
     return result
 
 
@@ -239,10 +245,69 @@ def is_row_function(expr: exp.Expr) -> bool:
     return isinstance(expr, exp.Anonymous) and expr.name.upper() == "ROW"
 
 
+def is_qualified_star(column: exp.Column) -> bool:
+    """Check whether a column is a star qualified by a table alias only, such as `p.*`.
+
+    Example:
+        `p.*` matches; `*`, `s.p.*` and `db.s.p.*` do not.
+    """
+    return isinstance(column.this, exp.Star) and bool(column.table) and not (column.db or column.catalog)
+
+
+def is_whole_row_argument(column: exp.Column) -> bool:
+    """Distinguish qualified scalar stars from projection, row-item, and array stars.
+
+    Example:
+        `COUNT(DISTINCT p.*)` has a whole-row argument; `COUNT(*)` and `ROW(p.*)` do not.
+    """
+    if not is_qualified_star(column):
+        return False
+
+    if isinstance(column.find_ancestor(exp.Array, exp.Query), exp.Array):
+        return False
+
+    parent = column.parent
+    while parent is not None:
+        if isinstance(parent, (exp.Query, exp.Tuple, exp.Values, exp.Dot, exp.Join)):
+            return False
+
+        if isinstance(parent, exp.Func):
+            return not is_row_function(parent)
+
+        if isinstance(parent, (exp.Filter, exp.WithinGroup)):
+            return True
+
+        parent = parent.parent
+    return False
+
+
+def is_array_element_star(column: exp.Column) -> bool:
+    """Check whether a qualified star is one whole-row element of an `ARRAY[...]` constructor.
+
+    PostgreSQL keeps `p.*` inside `ARRAY[...]` as a single element, so it must stay one node.
+    Unlike a `SELECT` list, where `p.*` expands to one output per column, here it is the whole row of `p`
+    as one composite value; a bare `*` has no such value meaning.
+
+    Example:
+        `ARRAY[p.*]` matches; `ARRAY[s.p.*]` and `ARRAY[*]` do not.
+    """
+    return is_qualified_star(column) and isinstance(column.parent, exp.Array)
+
+
+def is_whole_row_reference(column: exp.Column) -> bool:
+    """Check whether a qualified star is a whole-row function argument or array element.
+
+    Example:
+        `COUNT(p.*)` and `ARRAY[p.*]` match; `SELECT p.*` and `ROW(p.*)` do not.
+    """
+    return is_whole_row_argument(column) or is_array_element_star(column)
+
+
 def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool) -> None:
     """
     Reject Athena table options that are not allowed, based on the AWS docs for CREATE TABLE and CTAS.
     """
+    # TODO: move to DialectConfig with a guard on dialect
     if dialect != "athena":
         return
 
@@ -262,6 +327,7 @@ def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool)
     if is_ctas:
         if "external_location" in options:
             raise exception.InvalidQueryError(message="'external_location' is not supported for ICEBERG tables")
+
         if is_external_flag := options.get("is_external"):
             if is_external_flag.args["value"].this:
                 raise exception.InvalidQueryError(message="'is_external' must be false for ICEBERG tables")
@@ -271,6 +337,15 @@ def validate_athena_table_options(expr: exp.Create, dialect: str, is_ctas: bool)
 
 
 def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifier | None:
+    """
+    Returns the relation alias that a row-like argument refers to.
+
+    Handles table-column references (`p.col`), star references (`p.*`) and bare columns that resolve to a single
+    selected source. Bare columns that are ambiguous, or whose name is not a selected source, return None.
+
+    Example:
+        `get_row_alias(p.*, resolver)` -> `p` when `p` is a selected source of the scope, otherwise None.
+    """
     if resolver is None:
         return None
     if isinstance(argument, exp.TableColumn):
@@ -283,7 +358,10 @@ def get_row_alias(argument: exp.Expr, resolver: Resolver | None) -> exp.Identifi
         alias = argument.this
     else:
         return None
-    return alias if alias is not None and alias.name in resolver.scope.selected_sources else None
+
+    if alias is not None and alias.name in resolver.scope.selected_sources:
+        return alias
+    return None
 
 
 def is_ambiguous_column(name: str, resolver: Resolver) -> bool:
@@ -302,6 +380,7 @@ def find_enclosing[T](node: exp.Expr | None, by_id: dict[int, T]) -> T | None:
     while node is not None:
         if id(node) in by_id:
             return by_id[id(node)]
+
         node = node.parent
     return None
 

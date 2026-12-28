@@ -7,7 +7,6 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope
 
 from sqlleaf import exception
-from sqlleaf.util import expression
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import (
     ColumnNode,
@@ -16,12 +15,9 @@ from sqlleaf.models.node import (
     StarNode,
 )
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
-from sqlleaf.processors.transformer.expressions.whole_row import (
-    is_array_element_star,
-    is_null_extended,
-    is_whole_row_argument,
-)
 from sqlleaf.typing import SourceInfo, SqlObjectType
+from sqlleaf.util import expression as ex
+from sqlleaf.util.scope import is_null_extended
 
 logger = logging.getLogger("sqlleaf")
 
@@ -102,7 +98,7 @@ class PostgresGenerator(BaseGenerator):
 
         SELECT my.func() or SELECT nextval('my_sequence')
         """
-        schema, function = expression.get_udf_name(expr)
+        schema, function = ex.get_udf_name(expr)
 
         # Process a sequence
         if not schema and function in [
@@ -135,7 +131,9 @@ class PostgresGenerator(BaseGenerator):
 
         subkind = seq_query.property
         gen_ctx = gen_ctx.replace(new_data_type=exp.DataType.build("INT"))
-        parent = self.create_node(SequenceNode(name=seq_name, subkind=subkind).with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(
+            SequenceNode(name=seq_name, subkind=subkind).with_context(gen_ctx).with_positions(pos_ctx)
+        )
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
@@ -156,12 +154,16 @@ class PostgresGenerator(BaseGenerator):
 
         if isinstance(expr.parent, exp.TableAlias):
             # A table alias inside a 'ROWS FROM' cannot have a name
-            parent = ColumnNode(
-                catalog="",
-                schema="",
-                table="",
-                column=expr.name,
-            ).with_context(gen_ctx).with_positions(pos_ctx)
+            parent = (
+                ColumnNode(
+                    catalog="",
+                    schema="",
+                    table="",
+                    column=expr.name,
+                )
+                .with_context(gen_ctx)
+                .with_positions(pos_ctx)
+            )
             yield EdgeToCreate(parent, gen_ctx.child_node)
 
             # Process the inner table function of the table alias
@@ -175,7 +177,7 @@ class PostgresGenerator(BaseGenerator):
         """
         COPY x FROM/TO y
         """
-        is_whole_row = is_whole_row_argument(expr) or is_array_element_star(expr)
+        is_whole_row = ex.is_whole_row_reference(expr)
         if isinstance(gen_ctx.scope, Scope) and is_whole_row and is_null_extended(expr.table, gen_ctx.scope):
             if node := self.create_node(StarNode(source=expr.table).with_context(gen_ctx).with_positions(pos_ctx)):
                 yield EdgeToCreate(node, gen_ctx.child_node)

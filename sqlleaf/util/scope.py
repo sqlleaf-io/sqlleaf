@@ -95,6 +95,65 @@ def find_source_scope(alias: str, scope: Scope) -> Scope | None:
     return scope
 
 
+def is_null_extended(alias: str, scope: Scope) -> bool:
+    """Check whether the visible source can be null-extended by an outer join.
+
+    A source is null-extended when an outer join can produce rows where all of its columns are NULL:
+    the right side of a LEFT join, the left side of a RIGHT join, or either side of a FULL join.
+    Only the join structure is considered; WHERE filters and inner joins do not null-extend.
+
+    Examples:
+        In `FROM t q LEFT JOIN t p ON FALSE`, `p` is null-extended and `q` is not.
+        In `FROM t q RIGHT JOIN t p ON FALSE`, `q` is null-extended and `p` is not.
+        In `FROM t q FULL JOIN t p ON FALSE`, both `q` and `p` are null-extended.
+        In `FROM t q JOIN t p ON TRUE`, neither `q` nor `p` is null-extended.
+        In `FROM t q, t p LEFT JOIN t r ON TRUE`, only `r` is null-extended; the comma binds looser than the LEFT join, so `q` and `p` are not.
+        In `FROM t q LEFT JOIN (t p FULL JOIN t r ON TRUE) ON FALSE`, `p` and `r` are null-extended, while `q` is not.
+    """
+    scope = find_source_scope(alias, scope)
+    if scope is None:
+        return False
+
+    _, nullable = _get_join_sources(scope.expression)
+    return alias in nullable
+
+
+def _get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
+    """Collect visible aliases and nullable aliases from a FROM join tree.
+
+    Example:
+        `a LEFT JOIN (b FULL JOIN c ON TRUE) ON FALSE` null-extends `b` and `c`.
+    """
+    aliases, nullable = set(), set()
+    if isinstance(expr, exp.Select):
+        if from_ := expr.args.get("from_"):
+            aliases, nullable = _get_join_sources(from_.this)
+
+    elif isinstance(expr, exp.Subquery) and not expr.alias:
+        aliases, nullable = _get_join_sources(expr.this)
+    elif alias := expr.alias_or_name:
+        aliases.add(alias)
+
+    left = aliases.copy()
+    for join in expr.args.get("joins") or []:
+        right, right_nullable = _get_join_sources(join.this)
+        nullable.update(right_nullable)
+
+        if join.side in ("RIGHT", "FULL"):
+            nullable.update(left)
+        if join.side in ("LEFT", "FULL"):
+            nullable.update(right)
+
+        aliases.update(right)
+
+        if not (join.side or join.kind or join.method or join.args.get("on") or join.args.get("using")):
+            left = right
+        else:
+            left.update(right)
+
+    return aliases, nullable
+
+
 def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
     """Return the composite row type of a table source bound to an alias in the resolver's scope.
 
