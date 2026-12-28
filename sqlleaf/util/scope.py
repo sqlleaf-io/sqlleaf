@@ -3,9 +3,12 @@ from __future__ import annotations
 from sqlglot import exp
 from sqlglot.optimizer import Scope
 from sqlglot.optimizer.resolver import Resolver
-from sqlglot.optimizer.scope import build_scope, traverse_scope
+from sqlglot.optimizer.scope import ScopeType, build_scope, traverse_scope
 
 from sqlleaf.util.types import build_composite_type
+
+# Scopes that can be nested inside another scope
+NESTED_SCOPE_TYPES = frozenset({ScopeType.SUBQUERY, ScopeType.SET_OPERATION, ScopeType.DERIVED_TABLE, ScopeType.CTE})
 
 
 def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
@@ -57,6 +60,36 @@ def get_lateral_source(scope: Scope, name: str) -> exp.Expr | None:
     return source.expression if isinstance(source, Scope) else source
 
 
+def find_column_source(table: str, scope: Scope | None) -> exp.Expr | None:
+    """
+    Find the source (table, subquery, lateral, ...) that a column's qualifier refers to.
+
+    Example: for `r.name` in `SELECT ((SELECT r.name)) FROM fruit.raw r`, `find_column_source("r", scope)`
+    returns the table `fruit.raw r` by searching the parent scopes.
+    """
+    if not isinstance(scope, Scope):
+        return None
+
+    if scope.scope_type == ScopeType.UDTF and isinstance(scope.expression, exp.Lateral):
+        # Lateral queries are processed differently
+        return get_lateral_source(scope, table)
+
+    source_table = dict(scope.references).get(table)
+
+    if not source_table and scope.scope_type in NESTED_SCOPE_TYPES:
+        # Check the scope's parents recursively for the actual source, e.g. in a subquery,
+        # in a set operation inside a lateral, or in a subquery inside a lateral
+        ancestor = scope.parent
+        while ancestor:
+            source_table = dict(ancestor.references).get(table) or get_lateral_source(ancestor, table)
+
+            if source_table or ancestor.scope_type not in NESTED_SCOPE_TYPES | {ScopeType.UDTF}:
+                break
+            ancestor = ancestor.parent
+
+    return source_table
+
+
 def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
     """Resolve SELECT scopes and build a probe for DML row expressions.
 
@@ -64,6 +97,7 @@ def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
     """
     scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
     merge = statement if isinstance(statement, exp.Merge) else statement.find_ancestor(exp.Merge)
+
     if merge is not None:
         dml, source = merge, merge.args["using"]
     elif isinstance(statement, exp.Update):
@@ -72,12 +106,15 @@ def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
         dml = source = None
 
     if dml is not None:
-        # SQLGlot only scopes the FROM/USING relation, not the assignment or action.
+        # sqlglot only scopes the FROM/USING relation, not the assignment or action.
         probe = exp.select().from_(source.copy(), copy=False)
+
         if isinstance(dml, exp.Update) and (from_ := dml.args.get("from_")):
             probe.set("joins", [exp.Join(this=from_.this.copy())])
+
         if with_ := dml.args.get("with_"):
             probe.set("with_", with_.copy())
+
         scopes[id(dml)] = build_scope(probe)
 
     return scopes

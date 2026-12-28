@@ -27,6 +27,12 @@ class RedshiftGenerator(BaseGenerator):
         yield from super().process(expr, gen_ctx, pos_ctx)
 
     @process.register
+    def process_table_column(
+        self, expr: exp.TableColumn, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        yield from super().process_table_column(expr, gen_ctx, pos_ctx)
+
+    @process.register
     def process_unpivot(
         self, expr: exp.Pivot, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:

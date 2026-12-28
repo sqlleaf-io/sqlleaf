@@ -20,7 +20,7 @@ from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.util import expression as ex
-from sqlleaf.util.scope import is_null_extended
+from sqlleaf.util.scope import get_lateral_source, get_subquery_scope, is_null_extended
 
 logger = logging.getLogger("sqlleaf")
 
@@ -79,6 +79,15 @@ class PostgresGenerator(BaseGenerator):
                 gen_ctx = gen_ctx.replace(expr=down_expr)
                 yield from self.process(down_expr, gen_ctx, pos_ctx.replace(select_index=i))
                 return
+
+    @process.register
+    def process_table_column(
+        self, expr: exp.TableColumn, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        A UDTF such as 'string_agg(my_table)'
+        """
+        yield from super().process_table_column(expr, gen_ctx, pos_ctx)
 
     @process.register
     def process_lateral(
@@ -186,8 +195,6 @@ class PostgresGenerator(BaseGenerator):
                 yield EdgeToCreate(node, gen_ctx.child_node)
             return
 
-        # TODO: create a new Node called column[kind=table subkind=function] for table functions
-        #  (JSON_EACH_TEXT, UNNEST, UDFs that return sets)
         yield from super().process(expr, gen_ctx, pos_ctx)
 
     @process.register
@@ -278,14 +285,13 @@ class PostgresGenerator(BaseGenerator):
 
         scope = t.cast(Scope, gen_ctx.scope)
         query = base.unwrap() if isinstance(base, exp.Subquery) else base
-        subquery_scope = next((s for s in scope.subquery_scopes if s.expression is query), None)
-        if subquery_scope is None:
-            return
+        subquery_scope = get_subquery_scope(scope, query)
 
         height, width = gen_ctx.scope_positions.get_position_for_expr(query)
         child_ctx = pos_ctx.replace(query_depth=height, query_width=width)
         selected_expr = selected.unalias()
         selected_ctx = gen_ctx.replace(expr=selected_expr, scope=subquery_scope)
+
         if len(base.selects) == 1:
             yield from self.process_field_source(selected_expr, field, selected_ctx, child_ctx)
         else:
