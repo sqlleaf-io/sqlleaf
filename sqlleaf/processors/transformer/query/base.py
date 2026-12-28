@@ -52,6 +52,8 @@ EXCLUDE_OPTIMIZER_RULES = [
     "optimize_joins",  # Preserve join types (e.g. CROSS APPLY is not a CROSS JOIN)
 ]
 
+_UPDATE_ARGS_NOT_SUPPORTED_BY_SELECT: set[str] = set(exp.Update.arg_types.keys()) - set(exp.Select.arg_types.keys())
+
 
 def annotate_rule(expr: exp.Expr, schema: ObjectMapping) -> exp.Expr:
     """
@@ -541,7 +543,9 @@ class BaseQueryTransformer:
 
         for col_expr in returning_expr.expressions:
             if not isinstance(col_expr, (exp.Alias, exp.Column, exp.Star)):
-                message = f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
+                message = (
+                    f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
+                )
                 raise exception.SqlLeafException(message=message)
 
         # Replace the OLD & NEW aliases with the table alias if it exists. Otherwise, remove it to be valid.
@@ -874,92 +878,15 @@ class BaseQueryTransformer:
     def _convert_update_to_insert(self, statement: exp.Update) -> exp.Insert:
         """
         Convert an UPDATE statement into an INSERT statement so that it can be processed by the lineage functions.
-        """
-        query = self.query
-        _UPDATE_FROM_TABLE_ARGS_TO_MOVE = {"joins", "laterals", "pivot"}
-        _UPDATE_ARGS_NOT_SUPPORTED_BY_SELECT: set[str] = set(exp.Update.arg_types.keys()) - set(
-            exp.Select.arg_types.keys()
-        )
 
+        Example:
+            `UPDATE t SET a = s.a FROM s` -> `INSERT INTO t (a) SELECT s.a AS a FROM s`
+        """
         if where := statement.args.get("where", None):
             # WHERE statements aren't relevant to lineage
             where.pop()
 
-        # The "SET" expressions need to be converted.
-        # For the update command, it'll be a list of EQ expressions, but the select
-        # should contain aliased columns.
-        alias_names = []
-        new_expressions = []
-        subquery_from = None
-        subquery_joins = None
-        for expr in statement.expressions:
-            if isinstance(expr, exp.EQ):
-                if isinstance(expr.left, exp.Paren) and isinstance(expr.right, exp.Subquery):
-                    # UPDATE x SET (a) = (SELECT a FROM ...)
-                    column_names = [expr.left.this]
-                    subquery = expr.right.this  # the inner SELECT
-                    column_values = []
-                    for col_expr in subquery.expressions:
-                        column_values.append(col_expr.unalias())
-                    subquery_from = subquery.args.get("from_")
-                    subquery_joins = subquery.args.get("joins")
-                elif isinstance(expr.left, exp.Tuple) and isinstance(expr.right, exp.Subquery):
-                    # UPDATE x SET (a,b) = (SELECT a, b FROM ...)
-                    column_names = expr.left.expressions
-                    subquery = expr.right.this  # the inner SELECT
-                    column_values = []
-                    for col_expr in subquery.expressions:
-                        column_values.append(col_expr.unalias())
-                    subquery_from = subquery.args.get("from_")
-                    subquery_joins = subquery.args.get("joins")
-
-                elif isinstance(expr.left, exp.Tuple):
-                    # UPDATE x SET (a,b) = (1,2)
-                    column_names = expr.left.expressions
-                    column_values = expr.right.expressions
-
-                elif isinstance(expr.left, exp.Column):
-                    # UPDATE x SET a = 1
-                    column_names = [expr.left]
-                    column_values = [expr.right]
-
-                else:
-                    raise exception.UnsupportedFeatureError(f"Unsupported SET assignment: {expr.sql()}")
-
-                if any(value.is_star or isinstance(value, exp.Star) for value in column_values):
-                    # A star stands for several columns, so keep it unaliased and let the INSERT's column list
-                    # name them, e.g. SET (a, b) = (SELECT s.* ...) -> INSERT (a, b) SELECT s.* ...
-                    alias_names.extend(name_expr.this for name_expr in column_names)
-                    new_expressions.extend(column_values)
-                    continue
-
-                new_columns = zip(column_names, column_values)
-                for name_expr, value_expr in new_columns:
-                    alias_names.append(name_expr.this)
-                    new_expressions.append(
-                        exp.Alias(
-                            this=value_expr,
-                            alias=name_expr.this,
-                        )
-                    )
-            else:
-                # If we don't know how to convert it, just leave it as-is. If this causes issues,
-                # they'll get caught later.
-                new_expressions.append(expr)
-
-        # Special translation for the `from` clause.
-        extra_args: dict = {}
-        from_table = statement.args.get("from_")
-        if from_table and isinstance(from_table, exp.Table):
-            from_table = from_table.this
-            # Move joins, laterals, and pivots from the Update->From->Table->field
-            # to the top-level Select->field.
-
-            for k in _UPDATE_FROM_TABLE_ARGS_TO_MOVE:
-                if k in from_table.args:
-                    # Mutate the from table clause in-place.
-                    extra_args[k] = from_table.args.get(k)
-                    from_table.set(k, None)
+        alias_names, new_expressions, set_subquery = self._extract_update_assignments(statement)
 
         # We need to add the CTEs to the insert, not as part of the select.
         # Otherwise the query will be ordered incorrectly (i.e. INSERT .. WITH () .. SELECT)
@@ -967,38 +894,111 @@ class BaseQueryTransformer:
         if with_:
             with_.pop()
 
-        select_statement = exp.Select(**{
-            **{k: v for k, v in statement.args.items() if k not in _UPDATE_ARGS_NOT_SUPPORTED_BY_SELECT},
-            **extra_args,
-            "expressions": new_expressions,
-        })
-
         into_table = ex.get_table(statement)
-        if subquery_from:
-            # If the SET used a subquery, use its FROM clause
-            select_statement = select_statement.from_(subquery_from.this)
-            if subquery_joins:
-                select_statement.set("joins", [join.copy() for join in subquery_joins])
-        elif not from_table:
-            # If the table is a self-reference
-            select_statement = select_statement.from_(into_table)
-        elif self._references_table_in_expressions(new_expressions, into_table):
-            # The SET refers to the target's own columns alongside a FROM clause, so the target must be in scope
-            select_statement = select_statement.join(into_table, join_type="cross")
+        select_statement = self._build_update_select(
+            statement=statement,
+            new_expressions=new_expressions,
+            into_table=into_table,
+            set_subquery=set_subquery,
+        )
 
-        # Convert the statement into an insert
         insert_expr = exp.insert(
             expression=select_statement,
             columns=alias_names,
             into=into_table,
             returning=statement.args.get("returning", None),
-            dialect=query.dialect,
+            dialect=self.query.dialect,
         )
         if with_:
             insert_expr.set("with_", with_)
 
         statement.replace(insert_expr)
         return insert_expr
+
+    @staticmethod
+    def _extract_update_assignments(
+        statement: exp.Update,
+    ) -> tuple[list, list[exp.Expr], exp.Select | None]:
+        """
+        Extract the target column names and the SELECT expressions from the SET clause of an UPDATE.
+        Also returns the SELECT of a SET subquery, if one was used.
+
+        Example:
+            `UPDATE x SET a = 1, (b, c) = (SELECT d, e FROM y)`
+            -> names [a, b, c], expressions [1 AS a, d AS b, e AS c], FROM y
+        """
+        alias_names = []
+        new_expressions: list[exp.Expr] = []
+        set_subquery = None
+
+        for expr in statement.expressions:
+            if not isinstance(expr, exp.EQ):
+                # If we don't know how to convert it, just leave it as-is. If this causes issues,
+                # they'll get caught later.
+                new_expressions.append(expr)
+                continue
+
+            if isinstance(expr.right, exp.Subquery) and isinstance(expr.left, (exp.Paren, exp.Tuple)):
+                # UPDATE x SET (a) = (SELECT a FROM ...) or SET (a,b) = (SELECT a, b FROM ...)
+                column_names = expr.left.expressions if isinstance(expr.left, exp.Tuple) else [expr.left.this]
+                set_subquery = expr.right.this  # the inner SELECT
+                column_values = [col_expr.unalias() for col_expr in set_subquery.expressions]
+            elif isinstance(expr.left, exp.Tuple):
+                # UPDATE x SET (a,b) = (1,2)
+                column_names = expr.left.expressions
+                column_values = expr.right.expressions
+            elif isinstance(expr.left, exp.Column):
+                # UPDATE x SET a = 1
+                column_names = [expr.left]
+                column_values = [expr.right]
+            else:
+                raise exception.UnsupportedFeatureError(f"Unsupported SET assignment: {expr.sql()}")
+
+            alias_names.extend(name_expr.this for name_expr in column_names)
+            if any(value.is_star for value in column_values):
+                # A star stands for several columns, so keep it unaliased and let the INSERT's column list
+                # name them, e.g. SET (a, b) = (SELECT s.* ...) -> INSERT (a, b) SELECT s.* ...
+                new_expressions.extend(column_values)
+                continue
+
+            for name_expr, value_expr in zip(column_names, column_values):
+                new_expressions.append(exp.Alias(this=value_expr, alias=name_expr.this))
+
+        return alias_names, new_expressions, set_subquery
+
+    def _build_update_select(
+        self,
+        statement: exp.Update,
+        new_expressions: list[exp.Expr],
+        into_table: exp.Table,
+        set_subquery: exp.Select | None,
+    ) -> exp.Select:
+        """
+        Build the SELECT that replaces the UPDATE's SET clause, choosing the correct FROM source.
+
+        Example:
+            `UPDATE t SET a = 1` -> `SELECT 1 AS a FROM t`
+        """
+        select_statement = exp.Select(**{
+            **{k: v for k, v in statement.args.items() if k not in _UPDATE_ARGS_NOT_SUPPORTED_BY_SELECT},
+            "expressions": new_expressions,
+        })
+
+        if set_subquery and set_subquery.args.get("from_"):
+            # If the SET used a subquery, use its FROM clause
+            select_statement = select_statement.from_(set_subquery.args["from_"].this)
+            if joins := set_subquery.args.get("joins"):
+                select_statement.set("joins", [join.copy() for join in joins])
+
+        elif not select_statement.args.get("from_"):
+            # If the table is a self-reference
+            select_statement = select_statement.from_(into_table)
+
+        elif self._references_table_in_expressions(new_expressions, into_table):
+            # The SET refers to the target's own columns alongside a FROM clause, so the target must be in scope
+            select_statement = select_statement.join(into_table, join_type="cross")
+
+        return select_statement
 
     @staticmethod
     def _references_table_in_expressions(expressions: list[exp.Expr], table: exp.Table) -> bool:
