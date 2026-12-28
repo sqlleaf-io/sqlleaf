@@ -400,7 +400,7 @@ class BaseQueryTransformer:
             name = node.this if isinstance(node.this, str) else node.this.name
 
             # The expression to be aliased
-            to_alias = node
+            to_alias: exp.Expr = node
             if isinstance(node.parent, exp.Dot):
                 to_alias = node.parent
 
@@ -508,8 +508,7 @@ class BaseQueryTransformer:
 
         if not named_columns:
             # Use the associated column names from the mapping
-            named_columns = list(table_columns)[: len(values.expressions[0].expressions)]
-            named_columns = [n.name for n in named_columns]
+            named_columns = [col.name for col in list(table_columns)[: len(values.expressions[0].expressions)]]
 
         for value_expr in values.expressions:
             if isinstance(value_expr, exp.Tuple):
@@ -969,7 +968,7 @@ class BaseQueryTransformer:
             statement.set("this", base_table)
 
     @staticmethod
-    def _get_base_column_name(column_names: dict[str, str | None], name: str, view_table: exp.Table) -> str:
+    def _get_base_column_name(column_names: dict[str, str | None], name: str, view_table: exp.Table) -> str | None:
         """
         Return the base table column that a view column maps to, raising an error if the view column is read-only.
         """

@@ -37,7 +37,7 @@ class NodeAttributes:
             self.data_type = str(gen_ctx.data_type)
         return self
 
-    def with_positions(self, pos_ctx: PositionContext) -> NodeAttributes:
+    def with_positions(self, pos_ctx: PositionContext) -> t.Self:
         self.ctx = pos_ctx
         return self
 
