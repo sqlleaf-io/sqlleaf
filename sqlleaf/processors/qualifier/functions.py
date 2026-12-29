@@ -98,8 +98,10 @@ def _get_system_function_columns(function: exp.Expr, mapping: mappings.ObjectMap
     if isinstance(function, exp.JSONTable):
         # The output columns of JSON_TABLE are defined by its COLUMNS clause
         return [exp.to_identifier(col.name) for col in function.find_all(exp.JSONColumnDef)]
+
     if isinstance(function, exp.Anonymous):
         return [exp.to_identifier(c) for c in mapping.dialect_config.SYSTEM_FUNCTIONS.get(function.name.lower(), [])]
+
     return []
 
 
@@ -126,8 +128,10 @@ def _get_alias_columns(
     select = source.find_ancestor(exp.Select)
     reads_fields = _selects_source_columns(select, name.name)
     reads_row = _selects_whole_row(select, name.name)
+
     if isinstance(function, exp.Unnest) and not (reads_fields or reads_row):
         return []
+
     is_populate_record = (
         isinstance(function, exp.Anonymous)
         and function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS
@@ -139,10 +143,12 @@ def _get_alias_columns(
     if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns] == [name.name]:
         # A bare reference to a scalar element is the element's value, which sqlglot resolves itself
         return []
+
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
         function.set("offset", exp.to_identifier("ordinality"))
     elif columns and source.args.get("ordinality"):
         columns.append(exp.to_identifier("ordinality"))
+
     return columns
 
 
@@ -185,19 +191,23 @@ def _get_function_columns_by_type(
     """
     if isinstance(function, exp.GenerateSeries):
         return [alias.copy()]
+
     if isinstance(function, exp.Unnest):
         columns = []
         scalar_name = alias if len(function.expressions) == 1 else exp.to_identifier("unnest")
+
         for argument in function.expressions:
             element_columns = _get_unnest_columns(argument, scalar_name, resolver, annotator, mapping)
             if not element_columns:
                 return []
+
             columns.extend(element_columns)
         return columns
 
     call = function
     if isinstance(source, exp.Table) and source.db:
         call = exp.Dot(this=source.args["db"].copy(), expression=function.copy()).expression
+
     udf = mapping.lookup_udf_call(call, raise_on_missing=False)
     if udf:
         if udf.return_columns:
@@ -207,9 +217,11 @@ def _get_function_columns_by_type(
     if function.name.lower() in mapping.dialect_config.POPULATE_RECORD_FUNCTIONS and function.expressions:
         argument = function.expressions[0].unnest()
         data_type = annotator.type_of(argument) if annotator else get_declared_type(argument)
+
         if not is_composite_type(data_type):
             return []
         return _get_type_columns(data_type, alias, mapping)
+
     return []
 
 
@@ -232,8 +244,10 @@ def _get_type_columns(
     """
     if not isinstance(data_type, exp.DataType) or data_type.this in (exp.DType.UNKNOWN, exp.DType.STRUCT):
         return []
+
     if is_composite_type(data_type):
         return _get_column_identifiers(lookup_composite_fields(data_type, mapping) or [])
+
     return [scalar_name.copy()]
 
 
@@ -250,20 +264,25 @@ def _get_unnest_columns(
         `unnest(ARRAY[p])` yields the columns of table alias `p`.
     """
     argument = argument.unnest()
+
     if isinstance(argument, exp.Array) and argument.expressions:
         first = argument.expressions[0].unnest()
         if resolver is not None and isinstance(first, exp.Column) and first.is_star:
             row_source = resolver.scope.lateral_sources.get(first.table)
         else:
             row_source = _find_whole_row_source(first, resolver)
+
         if isinstance(row_source, exp.Table) and isinstance(row_source.this, exp.Identifier):
             return [exp.to_identifier(name) for name in mapping.column_names(row_source)]
+
         first_type = annotator.type_of(first) if annotator else first.type
         if is_composite_type(first_type):
             return _get_type_columns(first_type, alias, mapping)
+
     data_type = annotator.type_of(argument) if annotator else argument.type
     if not isinstance(data_type, exp.DataType) or data_type.this != exp.DType.ARRAY or not data_type.expressions:
         return []
+
     element = data_type.expressions[0]
     while isinstance(element, exp.DataType) and element.this == exp.DType.ARRAY and element.expressions:
         element = element.expressions[0]
@@ -291,11 +310,15 @@ def _find_whole_row_source(expr: exp.Expr, resolver: Resolver | None) -> exp.Tab
     """
     if resolver is None or not isinstance(expr, exp.Column) or expr.table:
         return None
+
     source = resolver.scope.lateral_sources.get(expr.name)
+
     if not isinstance(source, exp.Table) or not isinstance(source.this, exp.Identifier):
         return None
+
     if expr.name not in resolver.all_columns and not resolver.has_unknown_sources:
         return source
+
     return None
 
 
