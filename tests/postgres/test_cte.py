@@ -786,8 +786,10 @@ def test__cte_star_union_all_with_top_level_with(holder):
     sql = """
     CREATE TABLE users (first_name TEXT, last_name TEXT);
     CREATE TABLE target (first_name TEXT, last_name TEXT);
+
     INSERT INTO public.target (first_name, last_name)
-    WITH c AS (SELECT u.* FROM public.users u) SELECT c.* FROM c UNION ALL SELECT u.* FROM public.users u;
+    WITH c AS (SELECT u.* FROM public.users u)
+    SELECT c.* FROM c UNION ALL SELECT u.* FROM public.users u;
     """
     h = holder(sql=sql, dialect=DIALECT)
 
@@ -802,4 +804,86 @@ def test__cte_star_union_all_with_top_level_with(holder):
         ["column[public.users.first_name]", "column[public.target.first_name]"],
         ["column[public.users.last_name]", "column[c.last_name]", "column[public.target.last_name]"],
         ["column[public.users.last_name]", "column[public.target.last_name]"],
+    ]
+
+
+def test__cte_writable_insert_reads_sibling_cte(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TABLE out_t (first_name TEXT, last_name TEXT);
+
+    WITH s AS (SELECT first_name, last_name FROM users),
+         m AS (INSERT INTO target (first_name, last_name)
+         SELECT first_name, last_name FROM s RETURNING *)
+    INSERT INTO out_t SELECT * FROM m;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "WITH s AS (SELECT users.first_name AS first_name, users.last_name AS last_name FROM public.users AS users), "
+        "m AS (SELECT target.first_name AS first_name, target.last_name AS last_name FROM public.target AS target) "
+        "INSERT INTO public.out_t (first_name, last_name) "
+        "SELECT m.first_name AS first_name, m.last_name AS last_name FROM m AS m"
+    )
+    assert [d.transformed.statement.sql(dialect=DIALECT) for d in h.holders[-1].downstream_holders] == [
+        "WITH s AS (SELECT users.first_name AS first_name, users.last_name AS last_name FROM public.users AS users) "
+        "INSERT INTO public.target (first_name, last_name) "
+        "SELECT s.first_name AS first_name, s.last_name AS last_name FROM s AS s "
+        "RETURNING target.first_name, target.last_name"
+    ]
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[s.first_name]",
+            "column[public.target.first_name]",
+            "column[m.first_name]",
+            "column[public.out_t.first_name]",
+        ],
+        [
+            "column[public.users.last_name]",
+            "column[s.last_name]",
+            "column[public.target.last_name]",
+            "column[m.last_name]",
+            "column[public.out_t.last_name]",
+        ],
+    ]
+
+
+def test__cte_writable_update_from_writable_cte(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    CREATE TABLE out_t (first_name TEXT, last_name TEXT);
+
+    WITH m AS (UPDATE target SET last_name = 'N' WHERE first_name = 'Ann' RETURNING first_name, last_name),
+         n AS (UPDATE users SET last_name = m.last_name FROM m WHERE users.first_name = m.first_name
+               RETURNING users.first_name, users.last_name)
+    INSERT INTO out_t SELECT first_name, last_name FROM n;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "WITH m AS (SELECT target.first_name AS first_name, target.last_name AS last_name FROM public.target AS target), "
+        "n AS (SELECT users.first_name AS first_name, users.last_name AS last_name FROM public.users AS users) "
+        "INSERT INTO public.out_t (first_name, last_name) "
+        "SELECT n.first_name AS first_name, n.last_name AS last_name FROM n AS n"
+    )
+    assert [d.transformed.statement.sql(dialect=DIALECT) for d in h.holders[-1].downstream_holders] == [
+        "INSERT INTO public.target (last_name) SELECT 'N' AS last_name FROM public.target AS target "
+        "RETURNING first_name, last_name",
+        "WITH m AS (SELECT target.first_name AS first_name, target.last_name AS last_name FROM public.target AS target) "
+        "INSERT INTO public.users (last_name) SELECT m.last_name AS last_name FROM m AS m "
+        "RETURNING users.first_name, users.last_name",
+    ]
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[n.first_name]", "column[public.out_t.first_name]"],
+        [
+            'literal["N"]',
+            "column[public.target.last_name]",
+            "column[m.last_name]",
+            "column[public.users.last_name]",
+            "column[n.last_name]",
+            "column[public.out_t.last_name]",
+        ],
     ]

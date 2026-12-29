@@ -483,7 +483,8 @@ class BaseQueryTransformer:
             )
             INSERT INTO fruit.clean (id, name) SELECT id, name FROM ins
         """
-        if not isinstance(statement, (exp.Insert | exp.Merge | exp.Update | exp.Delete)):
+        # Accepted outer statement types
+        if not isinstance(statement, (exp.DML | exp.Select)):
             return
 
         with_ = statement.args.get("with_")
@@ -535,37 +536,7 @@ class BaseQueryTransformer:
         INSERT RETURNING * returns all columns from target
         DELETE RETURNING * returns all columns from target
         """
-        returning_expr: exp.Returning = statement.this.args.get("returning", None)
-        if not returning_expr:
-            return
-
-        expander.expand_returning_stars(statement.this, child_table, self.query.object_mapping)
-
-        for col_expr in returning_expr.expressions:
-            if not isinstance(col_expr, (exp.Alias, exp.Column, exp.Star)):
-                message = (
-                    f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
-                )
-                raise exception.SqlLeafException(message=message)
-
-        # Replace the OLD & NEW aliases with the table alias if it exists. Otherwise, remove it to be valid.
-        for col in list(returning_expr.find_all(exp.Column)):
-            if col.table.lower() in ["old", "new"]:
-                if child_table.alias:
-                    col.set("table", exp.to_identifier(child_table.alias, quoted=False))
-                else:
-                    col.args["table"].pop()
-                    if isinstance(col.this, exp.Star):
-                        # optimize() needs Star(), not Column(Star())
-                        col.replace(col.this)
-
-        # Move the (already mutated) RETURNING expressions into the SELECT rather than copying them
-        returning_expressions = [col_expr.pop() for col_expr in list(returning_expr.expressions)]
-        new_select = exp.Select(expressions=returning_expressions).from_(child_table)
-        if isinstance(statement.this, exp.Merge):
-            new_select = new_select.join(statement.this.args["using"], on=statement.this.args["on"])
-
-        statement.set("this", new_select)
+        expander.rewrite_returning_as_select(statement, child_table, self.query.object_mapping)
 
     @transformation
     def _replace_insert_defaults_with_values(self, statement: exp.Insert) -> None:

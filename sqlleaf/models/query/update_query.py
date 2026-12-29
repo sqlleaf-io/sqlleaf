@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
+from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TargetInfo
+from sqlleaf.util import expression
 
 
 class UpdateQuery(Query):
@@ -41,6 +41,6 @@ class UpdateQuery(Query):
         )
         self.only = table.args.get("only", False) if table else False  # Not available inside a MERGE
 
-    def get_ctes(self) -> list:
+    def get_ctes(self) -> list[exp.CTE]:
         with_ = self.statement.args.get("with_", None)
         return with_.expressions if with_ else []

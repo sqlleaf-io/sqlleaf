@@ -8,20 +8,29 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from sqlleaf import exception
-from sqlleaf.registry import mappings, variables
-from sqlleaf.util import expression
 from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models import query as q
 from sqlleaf.processors.collector import classify
+from sqlleaf.processors.qualifier import expander
 from sqlleaf.processors.substitutor import dynamic_sql, parameters, udf
 from sqlleaf.processors.substitutor.variables import substitute_session_variables
 from sqlleaf.processors.transformer import transformer
 from sqlleaf.processors.transformer.expressions.functional_notation import rewrite_functional_notation_columns
-from sqlleaf.processors.qualifier import expander
+from sqlleaf.registry import mappings, variables
+from sqlleaf.util import expression
 
 logger = logging.getLogger("sqlleaf")
 
-TRANSFORM_BEFORE_COLLECT = (q.BlockQuery, q.CaseQuery, q.ExceptionQuery, q.ForInQuery, q.IfQuery, q.LoopQuery, q.OpenQuery, q.WhileQuery)
+TRANSFORM_BEFORE_COLLECT = (
+    q.BlockQuery,
+    q.CaseQuery,
+    q.ExceptionQuery,
+    q.ForInQuery,
+    q.IfQuery,
+    q.LoopQuery,
+    q.OpenQuery,
+    q.WhileQuery,
+)
 
 """
 Parses text for SQL statements and collects them into q.Query models.
@@ -456,15 +465,58 @@ def _collect_writable_cte_queries(
     the lineage functions collect the right columns during expression traversal.
     The two queries are processed independently later.
     """
-    for i, cte in enumerate(parent_query.get_ctes()):
+    ctes = parent_query.get_ctes()
+    if any(isinstance(cte.this, exp.DML) for cte in ctes):
+        if not object_mapping.dialect_config.SUPPORTS_DATA_MODIFYING_CTES:
+            raise exception.UnsupportedFeatureError(f"Data-modifying CTEs are not supported for dialect '{dialect}'.")
+
+        expander.expand_writable_cte_returning_stars(ctes, object_mapping)
+
+    for i, cte in enumerate(ctes):
         cte_expr = cte.this
 
-        if isinstance(cte_expr, (exp.Select, exp.Union)):
+        if not isinstance(cte_expr, exp.DML):
             continue
 
+        if not object_mapping.dialect_config.SUPPORTS_DATA_MODIFYING_CTES:
+            raise exception.UnsupportedFeatureError(f"Data-modifying CTEs are not supported for dialect '{dialect}'.")
+
+        cte_expr = _attach_sibling_ctes(cte_expr, parent_query.get_ctes()[:i], object_mapping)
         query = _process_unnamed(cte_expr, dialect, object_mapping, i)
         # Detach the query in the AST so that certain transformations work later
         _attach_child_to_holder(parent_holder, query)
+
+
+def _attach_sibling_ctes(
+    cte_expr: exp.Expr, preceding_ctes: list[exp.CTE], object_mapping: mappings.ObjectMapping
+) -> exp.Expr:
+    """
+    Give a writable CTE's DML statement a copy of the preceding CTEs of its parent, so that it can read them.
+    A preceding writable CTE is given as `SELECT <RETURNING expressions> FROM <target table>`.
+
+    Example: for `WITH s AS (SELECT a FROM t), m AS (INSERT INTO x SELECT a FROM s RETURNING a) ...`,
+    the child INSERT becomes `WITH s AS (SELECT a FROM t) INSERT INTO x SELECT a FROM s RETURNING a`.
+    """
+    siblings = []
+    for cte in preceding_ctes:
+        sibling = cte.copy()
+        if isinstance(sibling.this, exp.DML):
+            dml = sibling.this
+            target = dml.this if isinstance(dml, (exp.Update, exp.Delete)) else dml.find(exp.Table)
+            if target is None or not expander.rewrite_returning_as_select(sibling, target.copy(), object_mapping):
+                continue
+
+        siblings.append(sibling)
+
+    if not siblings:
+        return cte_expr
+
+    own_with = cte_expr.args.get("with_")
+    if own_with:
+        siblings.extend(own_with.expressions)
+
+    cte_expr.set("with_", exp.With(expressions=siblings))
+    return cte_expr
 
 
 def _collect_insert_children(query: q.InsertQuery, parent_holder: q.QueryHolder) -> None:
@@ -484,7 +536,9 @@ def _collect_insert_children(query: q.InsertQuery, parent_holder: q.QueryHolder)
     _attach_child_to_holder(parent_holder, update_query)
 
 
-def _collect_output_into_children(query: q.InsertQuery | q.UpdateQuery | q.DeleteQuery, parent_holder: q.QueryHolder) -> None:
+def _collect_output_into_children(
+    query: q.InsertQuery | q.UpdateQuery | q.DeleteQuery, parent_holder: q.QueryHolder
+) -> None:
     """
     Collect the T-SQL 'OUTPUT <pseudotable>.<col> INTO <table> (<col>)' clause of an INSERT, UPDATE or DELETE
     as a child INSERT. The 'inserted' and 'deleted' pseudotables are mapped to the target table.
