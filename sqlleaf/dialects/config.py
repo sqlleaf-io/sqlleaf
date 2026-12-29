@@ -36,6 +36,10 @@ class DialectConfig:
     SUPPORTS_COMPOSITE_TYPES: bool = False
     # Whether 'SELECT ... INTO' creates a table (converted to a CTAS). Each dialect must set it, as there is no default
     SUPPORTS_SELECT_INTO_TABLE: bool
+    # Whether the dialect allows data-modifying statements inside WITH (e.g. 'WITH m AS (INSERT ... RETURNING ...)')
+    SUPPORTS_DATA_MODIFYING_CTES: bool = False
+    # Whether the dialect allows a CTE to be the target of a write (e.g. 'WITH c AS (SELECT ...) UPDATE c SET ...')
+    SUPPORTS_UPDATABLE_CTES: bool = False
     # Maps system function names to their returned column names. Used for star expansion
     SYSTEM_FUNCTIONS: dict[str, list[str]] = {}
     # Metadata fields, keyed by their suffix (e.g. '$files' in 'my_table$files'), mapped to their column names and types

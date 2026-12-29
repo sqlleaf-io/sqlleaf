@@ -34,6 +34,7 @@ class PostgresConfig(DialectConfig):
     ]
     SUPPORTS_COMPOSITE_TYPES = True
     SUPPORTS_SELECT_INTO_TABLE = True
+    SUPPORTS_DATA_MODIFYING_CTES = True
     SYSTEM_FUNCTIONS = {
         "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
         "json_array_elements": ["value"],

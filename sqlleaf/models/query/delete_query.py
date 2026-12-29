@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
+from sqlleaf.registry import mappings
 from sqlleaf.typing import SqlObjectType, TargetInfo
 
 
@@ -22,7 +22,7 @@ class DeleteQuery(Query):
             target_info=TargetInfo(expression=statement.this, type=SqlObjectType.TABLE),
         )
 
-    def get_ctes(self) -> list:
+    def get_ctes(self) -> list[exp.CTE]:
         if "with_" in self.statement.args:
             return self.statement.args["with_"].expressions
         return []

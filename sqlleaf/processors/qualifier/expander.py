@@ -6,6 +6,7 @@ import typing as t
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types
 
+from sqlleaf import exception
 from sqlleaf.registry import mappings
 from sqlleaf.util.log import transformation
 
@@ -167,6 +168,65 @@ def expand_returning_stars(statement: exp.Expr, child_table: exp.Table, object_m
             expanded.append(expr)
 
     returning.set("expressions", expanded)
+
+
+def expand_writable_cte_returning_stars(ctes: list[exp.CTE], object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Expand the RETURNING stars of every writable CTE of a statement, in place and in a single pass.
+    This runs before the CTEs are split into child queries, so the parent and each child see the same columns.
+
+    Example: `WITH m AS (INSERT INTO t (a, b) SELECT ... RETURNING *) ...`
+    becomes `WITH m AS (INSERT INTO t (a, b) SELECT ... RETURNING t.a, t.b) ...`.
+    """
+    for cte in ctes:
+        dml = cte.this
+        if not isinstance(dml, exp.DML):
+            continue
+
+        target = dml.this if isinstance(dml, (exp.Update, exp.Delete)) else dml.find(exp.Table)
+        if target is not None:
+            expand_returning_stars(dml, target.copy(), object_mapping)
+
+
+def rewrite_returning_as_select(cte: exp.CTE, child_table: exp.Table, object_mapping: mappings.ObjectMapping) -> bool:
+    """
+    Replace the DML statement of a writable CTE, in place, with `SELECT <RETURNING expressions> FROM <target table>`.
+    The stars are expanded first, the OLD/NEW pseudo-tables are mapped to the target table, and for a MERGE the
+    USING source is joined in. Returns False, leaving the CTE as-is, when the statement has no RETURNING clause.
+
+    Example: `m AS (UPDATE target SET a = 1 RETURNING a, b)` becomes `m AS (SELECT a, b FROM target)`.
+    """
+    dml = cte.this
+    returning = dml.args.get("returning")
+    if not returning:
+        return False
+
+    for col_expr in returning.expressions:
+        if not isinstance(col_expr, (exp.Alias, exp.Column, exp.Star)):
+            message = f"Non-column expression ({col_expr}) must have an alias inside RETURNING to prevent ambiguity."
+            raise exception.SqlLeafException(message=message)
+
+    # Replace the OLD & NEW aliases with the table alias if it exists. Otherwise, remove it to be valid.
+    for col in list(returning.find_all(exp.Column)):
+        if col.table.lower() not in ("old", "new"):
+            continue
+
+        if child_table.alias:
+            col.set("table", exp.to_identifier(child_table.alias, quoted=False))
+        else:
+            col.args["table"].pop()
+            if isinstance(col.this, exp.Star):
+                # optimize() needs Star(), not Column(Star())
+                col.replace(col.this)
+
+    # Move the (already mutated) RETURNING expressions into the SELECT rather than copying them
+    returning_expressions = [col_expr.pop() for col_expr in list(returning.expressions)]
+    select = exp.Select(expressions=returning_expressions).from_(child_table)
+    if isinstance(dml, exp.Merge):
+        select = select.join(dml.args["using"], on=dml.args["on"])
+
+    cte.set("this", select)
+    return True
 
 
 def _get_table_column_names(source: exp.Expr, object_mapping: mappings.ObjectMapping) -> list[str] | None:

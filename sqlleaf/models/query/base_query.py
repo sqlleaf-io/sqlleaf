@@ -9,10 +9,10 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception
-from sqlleaf.registry import mappings
-from sqlleaf.util import helpers
 from sqlleaf.models.query.holder import QueryHolder
+from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
+from sqlleaf.util import helpers
 
 logger = logging.getLogger("sqlleaf")
 
@@ -217,8 +217,12 @@ class Query:
         Return the columns of a CTE's expression for a given table.
         """
         cte = self.find_cte_for_table(table)
+        if cte and not self.object_mapping.dialect_config.SUPPORTS_UPDATABLE_CTES:
+            raise exception.UnsupportedFeatureError(f"Writing to a CTE is not supported for dialect '{self.dialect}'.")
+
         if not cte or not isinstance(cte.this, exp.Select):
             return []
+
         return [
             exp.ColumnDef(this=exp.to_identifier(col.alias_or_name), kind=col.unalias().type)
             for col in cte.this.selects
@@ -275,7 +279,7 @@ class Query:
             return str(self._index)
         return f"{parent_holder.original.statement_index}:{self._index}"
 
-    def get_ctes(self) -> list:
+    def get_ctes(self) -> list[exp.CTE]:
         return []
 
     def get_column_defs(self, include_system: bool = False, include_invisible: bool = False) -> list[exp.ColumnDef]:
