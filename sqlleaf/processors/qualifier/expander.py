@@ -4,11 +4,14 @@ import logging
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer import annotate_types, qualify_columns
+from sqlglot.optimizer import Scope, annotate_types, qualify_columns, traverse_scope
+from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
+from sqlleaf.processors.qualifier.qualifier import _unnest_whole_row_references
 from sqlleaf.registry import mappings
 from sqlleaf.util.log import transformation
+from sqlleaf.util.scope import find_source_scope
 
 if t.TYPE_CHECKING:
     from sqlleaf.models.query.base_query import Query
@@ -248,3 +251,53 @@ def _get_table_column_names(source: exp.Expr, object_mapping: mappings.ObjectMap
         return None
 
     return [c.name for c in table_query.get_column_defs()]
+
+
+def find_outer_star_owner(projection: exp.Expr, scope: Scope) -> Scope | None:
+    """
+    Find the scope of the enclosing query that owns the table of a `table.*` projection, when the star belongs to
+    an outer table rather than to a source of its own scope.
+
+    Example: in `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.*) v) s`, the projection `u.*` of the inner
+    `SELECT u.*` is owned by the outer scope that has `u` as a source, while `v.*` is owned by its own scope.
+    """
+    if not (isinstance(projection, exp.Column) and isinstance(projection.this, exp.Star) and projection.table):
+        return None
+
+    if projection.table in scope.sources or scope.parent is None:
+        return None
+
+    return find_source_scope(projection.table, scope.parent)
+
+
+@transformation
+def expand_outer_table_stars_inside_lateral_subquery(
+    statement: exp.Expr, object_mapping: mappings.ObjectMapping
+) -> None:
+    """
+    Expand `u.*` when `u` is a table of an enclosing query. sqlglot gives up on these when a scope in between has
+    a source with unexpanded stars, such as `v` below, so the star would reach the optimizer unexpanded.
+
+    Example: `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.*) v) s` becomes
+    `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.first_name, u.last_name) v) s`.
+    """
+    _unnest_whole_row_references(statement)
+    system_columns = {column.name for column in object_mapping.dialect_config.SYSTEM_COLUMNS}
+
+    for scope in traverse_scope(statement):
+        if not isinstance(scope.expression, exp.Select):
+            continue
+
+        projections = []
+        for projection in scope.expression.selects:
+            if owner := find_outer_star_owner(projection, scope):
+                columns = Resolver(owner, object_mapping).get_source_columns(projection.table, only_visible=True)
+                cols = [name for name in columns if name not in system_columns]
+
+                if columns and "*" not in cols:
+                    projections.extend(exp.column(name, table=projection.table) for name in cols)
+                    continue
+
+            projections.append(projection)
+
+        scope.expression.set("expressions", projections)

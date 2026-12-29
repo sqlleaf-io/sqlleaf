@@ -8,8 +8,8 @@ from sqlleaf.processors.qualifier.qualifier import apply_qualify
 from sqlleaf.processors.substitutor.parameters import build_parameter_maps, substitute_parameters
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.expressions.row import (
-    rewrite_anonymous_row_field_access,
     convert_row_function_to_subquery,
+    rewrite_anonymous_row_field_access,
 )
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression as ex
@@ -66,7 +66,7 @@ def inline_udf_calls(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
             args=node.expressions, params=matched_udf.parameters, params_from_variables={}
         )
         for idx, raw_stmt in enumerate(raw_inner):
-            if isinstance(raw_stmt, (exp.Insert, exp.Update, exp.Delete, exp.Merge)) and raw_stmt.args.get("returning"):
+            if isinstance(raw_stmt, exp.DML) and raw_stmt.args.get("returning"):
                 subst_expr = substitute_parameters(
                     raw_stmt.copy(), matched_udf.object_mapping, param_map, positional_map
                 )
@@ -267,7 +267,7 @@ def _transform_inner_query(
             → SELECT people.age FROM people
     """
     # handle INSERT/UPDATE/DELETE/MERGE ... RETURNING inside a UDF body
-    if isinstance(stmt, (exp.Insert, exp.Update, exp.Delete, exp.Merge)) and stmt.args.get("returning"):
+    if isinstance(stmt, exp.DML) and stmt.args.get("returning"):
         return _resolve_returning_to_select(stmt, param_map, query, positional_map)
 
     if isinstance(stmt, exp.Values):

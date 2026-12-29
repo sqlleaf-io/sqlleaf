@@ -13,7 +13,6 @@ if t.TYPE_CHECKING:
     pass
 
 from sqlleaf import exception
-from sqlleaf.registry import mappings
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import (
@@ -25,11 +24,9 @@ from sqlleaf.models.node import (
     TargetNodeType,
 )
 from sqlleaf.models.node.edges import EdgeSubtype, EdgeType, FieldOp, FieldOpKind
-from sqlleaf.path import apply_field_ops
-from sqlleaf.processors.typing import type_resolver
 from sqlleaf.models.query import (
-    CTASQuery,
     CopyQuery,
+    CTASQuery,
     ExecuteDynamicQuery,
     ExecuteQuery,
     InsertQuery,
@@ -41,9 +38,18 @@ from sqlleaf.models.query import (
     UpdateQuery,
     ViewQuery,
 )
+from sqlleaf.path import apply_field_ops
 from sqlleaf.processors.generator.dialects.base import BaseGenerator
-from sqlleaf.typing import TableOrScopeType, TableType, SqlObjectType
-from sqlleaf.util.column import column_def_to_column, get_column_index, get_column_constraint_expression, get_expression_for_column, get_identity_constraint
+from sqlleaf.processors.typing import type_resolver
+from sqlleaf.registry import mappings
+from sqlleaf.typing import SqlObjectType, TableOrScopeType, TableType
+from sqlleaf.util.column import (
+    column_def_to_column,
+    get_column_constraint_expression,
+    get_column_index,
+    get_expression_for_column,
+    get_identity_constraint,
+)
 
 logger = logging.getLogger("sqlleaf")
 
@@ -361,8 +367,8 @@ def walk_expressions_and_build_graph(
                 for child in [child_node] + inherited_columns_of_child:
                     # Every pair of leaves is linked; pairs that can never be on a valid path are dropped when added
                     for (src, push), (dst, pop) in itertools.product(
-                        expand_composite_column(parent, FieldOpKind.PUSH, gen_ctx),
-                        expand_composite_column(child, FieldOpKind.POP, gen_ctx),
+                        _split_composite_column(parent, FieldOpKind.PUSH, gen_ctx),
+                        _split_composite_column(child, FieldOpKind.POP, gen_ctx),
                     ):
                         field_ops = push + edge.field_ops + pop
                         if gen_ctx.reverse_edges:
@@ -372,7 +378,7 @@ def walk_expressions_and_build_graph(
     return nodes_created
 
 
-def expand_composite_column(
+def _split_composite_column(
     node: NodeAttributes | None, kind: FieldOpKind, gen_ctx: GeneratorContext
 ) -> list[tuple[NodeAttributes | None, tuple[FieldOp, ...]]]:
     """
@@ -396,7 +402,9 @@ def expand_composite_column(
     mapping = gen_ctx.query.object_mapping
     declared = type_resolver.get_declared_column_type(node.as_table(), node.name, mapping)
     leaves = type_resolver.get_composite_leaves(declared, mapping)
-    result = [(node.with_field(names, str(leaf_type)), (FieldOp(kind, positions),)) for names, positions, leaf_type in leaves]
+    result = [
+        (node.with_field(names, str(leaf_type)), (FieldOp(kind, positions),)) for names, positions, leaf_type in leaves
+    ]
 
     if result:
         return result
@@ -592,9 +600,7 @@ def determine_edge_type_and_subtype(
         arity -= 1
 
     if child_node.kind in [NodeKind.FUNCTION, NodeKind.UDF, NodeKind.WINDOW]:
-        func = query.object_mapping.dialect_config.get_function_from_registry(
-            name=child_node.name.lower(), arity=arity
-        )
+        func = query.object_mapping.dialect_config.get_function_from_registry(name=child_node.name.lower(), arity=arity)
         logger.debug(f"Got function from registry: {func.name if func else func}")
         if func is None:
             return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
@@ -604,7 +610,10 @@ def determine_edge_type_and_subtype(
 
 
 def get_row_edge_subtype(
-    child_node: NodeAttributes, parent_node: NodeAttributes | None, arg_index: int | None, dialect: str,
+    child_node: NodeAttributes,
+    parent_node: NodeAttributes | None,
+    arg_index: int | None,
+    dialect: str,
 ) -> EdgeSubtype:
     """
     An item entering a ROW is transformed if its type differs from the type of the field it fills.
@@ -633,7 +642,9 @@ def get_row_edge_subtype(
     return EdgeSubtype.TRANSFORM
 
 
-def add_node_if_not_exists(node_attrs: NodeAttributes | None, graph: MultiDiGraph) -> tuple[NodeAttributes | None, bool]:
+def add_node_if_not_exists(
+    node_attrs: NodeAttributes | None, graph: MultiDiGraph
+) -> tuple[NodeAttributes | None, bool]:
     """
     Add a node to the graph if it doesn't already exist.
 
@@ -803,9 +814,7 @@ def query_has_lineage(query: Query) -> bool:
         # CREATE EXTERNAL TABLE
         has_lineage = False
     elif (
-        isinstance(query, ViewQuery)
-        and query.dialect == "postgres"
-        and query.target_info.expression.db == "pg_catalog"
+        isinstance(query, ViewQuery) and query.dialect == "postgres" and query.target_info.expression.db == "pg_catalog"
     ):
         # CREATE VIEW in a system schema. The view is not user lineage.
         has_lineage = False

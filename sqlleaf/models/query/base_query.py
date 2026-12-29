@@ -126,7 +126,7 @@ class Query:
             # UPDATE .. SET (including T-SQL partial updates: col.WRITE(...))
             _type = SqlObjectType.SET
 
-        elif isinstance(expr, (exp.Insert, exp.Update, exp.Delete, exp.Merge)):
+        elif isinstance(expr, exp.DML):
             _type = SqlObjectType.DML
 
         elif isinstance(expr, exp.SetOperation):
