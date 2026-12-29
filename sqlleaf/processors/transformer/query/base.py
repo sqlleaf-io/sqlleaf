@@ -65,6 +65,15 @@ def annotate_rule(expr: exp.Expr, schema: ObjectMapping) -> exp.Expr:
     return expr
 
 
+def _find_set_assignments(statement: exp.Expr) -> list[exp.EQ]:
+    """
+    Find the 'col = value' assignments inside the SET clauses of UPDATE statements.
+
+    Example: `UPDATE t SET a = 1, b = 2` returns [EQ(a, 1), EQ(b, 2)]
+    """
+    return [e for u in statement.find_all(exp.Update) for e in u.expressions if isinstance(e, exp.EQ)]
+
+
 def _optimizer_rules(exclude_rules: list[str]) -> list[Callable[..., exp.Expr]]:
     """
     Return a list of sqlglot.optimizer rules to use.
@@ -634,6 +643,12 @@ class BaseQueryTransformer:
             # Allows changes to be isolated and ensures tree isn't modified before subsequent use
             statement = statement.copy()
 
+        # WARNING: simplify() inside optimize() sorts the operands of '=', which can
+        # reverse 'SET col = value' to 'SET value = col'!
+        # We copy them here to compare/restore afterwards.
+        assignments = _find_set_assignments(statement)
+        original_sides = [(a.this.copy(), a.expression.copy()) for a in assignments]
+
         statement = optimize(
             expression=statement,
             dialect=self.query.dialect,
@@ -641,6 +656,15 @@ class BaseQueryTransformer:
             rules=_optimizer_rules(exclusion_rules),
             copy=False,
         )
+
+        # Compare and restore the operands from above.
+        # This is better than detach/attach of the operands because we still get
+        # the benefit of simplify(), e.g. '2+2 = 4'
+        restored = _find_set_assignments(statement)
+        if len(restored) == len(original_sides):
+            for assignment, (lhs, rhs) in zip(restored, original_sides):
+                assignment.set("this", lhs)
+                assignment.set("expression", rhs)
 
         # We don't want to merge the CTEs as they provide useful info to the user
         # so we skip merge_ctes() but call its sibling function below directly instead

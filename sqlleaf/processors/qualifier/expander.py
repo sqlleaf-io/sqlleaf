@@ -4,7 +4,7 @@ import logging
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer import annotate_types
+from sqlglot.optimizer import annotate_types, qualify_columns
 
 from sqlleaf import exception
 from sqlleaf.registry import mappings
@@ -236,7 +236,11 @@ def _get_table_column_names(source: exp.Expr, object_mapping: mappings.ObjectMap
     Example: for table t with columns (id, val), returns ["id", "val"].
     """
     if isinstance(source, exp.Subquery):
-        names = source.unnest().named_selects
+        query = source.unnest().copy()
+        if "*" in query.named_selects:
+            query = qualify_columns.qualify_columns(query, schema=object_mapping, expand_alias_refs=False)
+
+        names = query.named_selects
         return None if "*" in names else names
 
     table_query = object_mapping.lookup_table_query(source, raise_on_missing=False)
