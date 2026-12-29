@@ -181,3 +181,52 @@ def test__merge_using_select(holder):
 
 # TODO: test two merge queries that have an identical inner query
 #  expect: the two inner queries are identical (and preserved), but they have different parents
+
+
+def test__merge_returning_star_with_star_subquery_source(holder):
+    sql = """
+    CREATE TABLE t (id int, val int);
+    CREATE TABLE s (sid int, v2 int);
+    CREATE TABLE out_t (a int, b int, c int, d int);
+
+    WITH m AS (
+        MERGE INTO t USING (SELECT * FROM s) AS src ON t.id = src.sid
+        WHEN MATCHED THEN UPDATE SET val = src.v2
+        RETURNING *
+    )
+    INSERT INTO out_t (a, b, c, d) SELECT id, val, sid, v2 FROM m;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[public.t.id]", "column[m.id]", "column[public.out_t.a]"],
+        ["column[public.s.sid]", "column[m.sid]", "column[public.out_t.c]"],
+        ["column[public.s.v2]", "column[m.v2]", "column[public.out_t.d]"],
+        ["column[public.s.v2]", "column[public.t.val]", "column[m.val]", "column[public.out_t.b]"],
+    ]
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "WITH m AS (SELECT t.id AS id, t.val AS val, s.sid AS sid, s.v2 AS v2 FROM public.t AS t JOIN public.s AS s ON s.sid = t.id) INSERT INTO public.out_t (a, b, c, d) SELECT m.id AS a, m.val AS b, m.sid AS c, m.v2 AS d FROM m AS m"
+    )
+
+
+def test__merge_returning_star_into_merge(holder):
+    sql = """
+    CREATE TABLE t (id int, val int);
+    CREATE TABLE s (sid int, v2 int);
+    CREATE TABLE t2 (id int, val int);
+
+    WITH m AS (
+        MERGE INTO t USING (SELECT * FROM s) AS src ON t.id = src.sid
+        WHEN MATCHED THEN UPDATE SET val = src.v2
+        RETURNING *
+    )
+    MERGE INTO t2 USING m ON t2.id = m.id WHEN MATCHED THEN UPDATE SET val = m.sid;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[public.s.sid]", "column[m.sid]", "column[public.t2.val]"]]
+    assert (
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
+        == "WITH m AS (SELECT t.id AS id, t.val AS val, s.sid AS sid, s.v2 AS v2 FROM public.t AS t JOIN public.s AS s ON s.sid = t.id) MERGE INTO public.t2 USING m ON m.id = t2.id WHEN MATCHED THEN UPDATE SET val = m.sid"
+    )
