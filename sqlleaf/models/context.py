@@ -96,7 +96,6 @@ class GeneratorContext:
         object.__setattr__(self, "expr", unwrapped_expr)
 
     def get_child_node(self) -> NodeAttributes:
-        assert self.child_node is not None
         return self.child_node
 
     @staticmethod
@@ -115,7 +114,7 @@ class GeneratorContext:
 
         return expr.type or exp.DType.UNKNOWN.into_expr()
 
-    def replace(self, **args) -> GeneratorContext:
+    def replace(self, **args: t.Any) -> GeneratorContext:
         """
         Convenience method to take us to this class definition.
         """
@@ -130,6 +129,7 @@ Holds all the positions that locate an expression.
 @dataclass(frozen=True)
 class PositionContext:
     # The position of this query inside a list of queries, e.g. SELECT 'a'; SELECT 'b' -> a=0, b=1
+    # TODO: derive this from traversal
     statement_index: str
 
     # The position of this column inside a set of selected columns (e.g. SELECT 'a', 'b') -> a=0, b=1
@@ -148,6 +148,13 @@ class PositionContext:
     # The width of a subquery, e.g. SELECT 4 + (SELECT 5) + (SELECT 6) -> depth(4)=0, depth(5)=1, depth(6)=1
     query_width: int = 0
 
+    @property
+    def is_initialised(self) -> bool:
+        """
+        Whether the position was set from a query, e.g. PositionContext(statement_index='0').is_initialised -> True
+        """
+        return self.statement_index != ""
+
     def as_str(self) -> str:
         parts = [
             f"query_depth={self.query_depth}",
@@ -160,7 +167,7 @@ class PositionContext:
             parts.append(f"func_arg={self.function_arg_index}")
         return " ".join(parts)
 
-    def replace(self, **args) -> PositionContext:
+    def replace(self, **args: t.Any) -> PositionContext:
         """
         Convenience method to take us to this class definition.
         """

@@ -107,12 +107,12 @@ def _is_select_into_statement(statement: exp.Expr, dialect: str) -> bool:
     return statement.key == "select" and "into" in statement.args
 
 
-def is_select_into_variable(expr: exp.Select) -> bool:
+def is_select_into_variable(expr: exp.Expr) -> bool:
     """
     Return whether a 'SELECT .. INTO @var' assigns a variable. A SELECT INTO only handles variable targets, not tables.
     """
     into = expr.args.get("into")
-    return bool(into) and isinstance(into.this, exp.Table) and isinstance(into.this.this, exp.Parameter)
+    return into is not None and isinstance(into.this, exp.Table) and isinstance(into.this.this, exp.Parameter)
 
 
 def _is_search_path_command(stmt: exp.Command) -> bool:

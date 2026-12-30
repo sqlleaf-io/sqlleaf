@@ -13,7 +13,7 @@ class ReplaceTransformer(InsertTransformer):
     QUERY = ReplaceQuery
 
     @transformation
-    def transform(self, statement: exp.Insert) -> exp.Insert:
+    def transform(self, statement: exp.Expr) -> exp.Insert:
         # Transform REPLACE to INSERT
         expression = statement.args.get("expression")
         new_sql = f"INSERT {expression.this}" if expression else "INSERT"
@@ -23,6 +23,8 @@ class ReplaceTransformer(InsertTransformer):
         # had DEFAULT VALUES expansion or VALUES->SELECT normalization applied yet.
         if isinstance(statement, exp.Insert):
             self._replace_insert_defaults_with_values(statement)
+
         statement = normalize_values(self.query, statement)
+        assert isinstance(statement, exp.Insert)
 
         return super().transform(statement)

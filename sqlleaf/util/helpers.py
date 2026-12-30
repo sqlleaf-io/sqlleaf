@@ -6,8 +6,7 @@ def unique[T: t.Hashable](sequence: list[T]) -> list[T]:
     """
     Return a list of unique elements in a list while preserving insertion order.
     """
-    seen = set()
-    return [x for x in sequence if not (x in seen or seen.add(x))]
+    return list(dict.fromkeys(sequence))
 
 
 def flatten(lst: list[t.Any]) -> list[t.Any]:

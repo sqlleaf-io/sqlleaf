@@ -41,7 +41,7 @@ class ProcedureQueryProperties:
         inner_statements = []
         if body_expr:
             inner_statements = iterators.iter_inner_statements(
-                body_expr, object_mapping.dialect, wrap=True, language=language
+                body_expr, object_mapping.dialect_name, wrap=True, language=language
             )
             inner_statements = [
                 stmt

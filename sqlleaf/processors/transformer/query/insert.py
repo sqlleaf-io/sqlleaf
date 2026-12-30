@@ -5,7 +5,7 @@ from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.util.log import transformation
 
 
-class InsertTransformer(BaseQueryTransformer):
+class InsertTransformer(BaseQueryTransformer[exp.Insert]):
     """Transformer for INSERT statements."""
 
     QUERY = InsertQuery
@@ -40,7 +40,9 @@ class InsertTransformer(BaseQueryTransformer):
 
         using = ctx["using"]
         returning = ctx["returning"]
-        target = self.query.target_info.expression
+        target = self.query.get_target_info().expression
+        if not isinstance(target, exp.Table):
+            return statement
 
         # Add the missing information to the INSERT statement
         insert_columns = self._extract_insert_columns(statement, target, include_system=False)
@@ -94,7 +96,9 @@ class InsertTransformer(BaseQueryTransformer):
             return statement
 
         source = ctx["source"]
-        target = self.query.target_info.expression
+        target = self.query.get_target_info().expression
+        if not isinstance(target, exp.Table):
+            return statement
 
         insert_columns = self._extract_insert_columns(statement, target, include_system=False)
         values_lists = self._extract_value_lists(statement.expression)

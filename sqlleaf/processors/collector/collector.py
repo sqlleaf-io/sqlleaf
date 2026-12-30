@@ -114,7 +114,7 @@ def process_statement(
     object_mapping: mappings.ObjectMapping,
     statement_index: int,
     kind: str = "",
-    parent_holder: q.QueryHolder = None,
+    parent_holder: q.QueryHolder | None = None,
 ) -> q.QueryHolder | None:
     """
     Classify, transform, and build a query holder for a single statement.
@@ -132,6 +132,7 @@ def process_statement(
     if kind != "set" and object_mapping.variables.get_variables():
         stmt = substitute_session_variables(stmt, object_mapping.variables.get_variables())
 
+    query: q.Query | None
     if kind in _QUERY_PROCESSORS:
         query = _QUERY_PROCESSORS[kind](
             statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
@@ -154,12 +155,13 @@ def process_statement(
         )
     else:
         try:
-            query: q.Query | None = _process_unnamed(
+            query = _process_unnamed(
                 statement=stmt, dialect=dialect, object_mapping=object_mapping, statement_index=statement_index
             )
         except exception.UnsupportedFeatureError:
             # No handler for this statement; collect_queries counts it as unknown
             return None
+
     if query is None:
         return None
 
@@ -174,7 +176,8 @@ def process_statement(
     if isinstance(query, TRANSFORM_BEFORE_COLLECT):
         # Immediately transform queries so that subsequent statements can use their values
         do_transform_query(holder)
-        _collect_sequential_children(holder.transformed, holder, dialect, object_mapping)
+        if holder.transformed:
+            _collect_sequential_children(holder.transformed, holder, dialect, object_mapping)
     else:
         # Collect all children before transformations (e.g. to inline UDF calls)
         _resolve_call_sites(query, holder, dialect, object_mapping)
@@ -208,12 +211,15 @@ def do_transform_query(query_holder: q.QueryHolder) -> None:
 
     if isinstance(query, (q.ExecuteQuery, q.ExecuteDynamicQuery)):
         # Get the EXECUTE's underlying query that was created via PREPARE
-        query = _resolve_execute(query)
+        resolved = _resolve_execute(query)
+        if resolved is None:
+            return
+        query = resolved
 
     transformed_statement = transformer.transform_statement(query)
 
     kwargs: dict[str, t.Any] = {}
-    if isinstance(query, (q.CTASQuery, q.ViewQuery)):
+    if isinstance(query, (q.CTASQuery, q.ViewQuery)) and isinstance(transformed_statement, exp.Create):
         # The new table's columns are known once its SELECT has been transformed (e.g. its stars are expanded)
         col_defs = _determine_column_defs(transformed_statement, query.dialect)
         _register_created_table(query, col_defs)
@@ -240,6 +246,7 @@ def _resolve_execute(query: q.ExecuteQuery | q.ExecuteDynamicQuery) -> q.Query |
 
     Returns None if the statement could not be resolved (a dynamic EXECUTE of an unresolvable command).
     """
+    statement: exp.Expr | None
     if isinstance(query, q.ExecuteQuery):
         statement = dynamic_sql.resolve_execute_statement(
             execute_name=query.parameters.name,
@@ -557,12 +564,12 @@ def _collect_output_into_children(
         SELECT name FROM target;
     """
     statement = query.statement
-    if query.dialect != "tsql" or not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
+    if query.dialect != "tsql" and not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
         return
 
     returning = statement.args.get("returning")
     into = returning.args.get("into") if returning else None
-    if not into:
+    if not returning or not into:
         return
 
     if isinstance(into, exp.Anonymous):
@@ -686,7 +693,7 @@ def _collect_multitable_insert_children(parent_query: q.MultitableInsertQuery, p
         if not copied_expr.expression and not copied_expr.args.get("source"):
             # If the branch doesn't have its own source, use the parent's shared source.
             # This happens in Snowflake multi-table inserts without explicit VALUES.
-            copied_expr.set("expression", parent_query.source_info.expression)
+            copied_expr.set("expression", parent_query.get_source_info().expression)
 
         _attach_child_to_holder(
             parent_holder, _make_query(q.InsertQuery, copied_expr, from_query=parent_query, statement_index=i)
@@ -846,11 +853,11 @@ def _process_functions(
 
 
 def _process_object(
-    statement: exp.Create | exp.Command | exp.Select,
+    statement: exp.Expr,
     dialect: str,
     object_mapping: mappings.ObjectMapping,
     statement_index: int,
-    query_class: type[q.Query],
+    query_class: t.Callable[..., q.Query],
 ) -> q.Query:
     """
     Process a statement that creates a named object (e.g. trigger, procedure, schema) and store it in the mapping.
@@ -863,11 +870,11 @@ def _process_object(
 
 
 def _process_unregistered(
-    statement: exp.Command,
+    statement: exp.Expr,
     dialect: str,
     object_mapping: mappings.ObjectMapping,
     statement_index: int,
-    query_class: type[q.Query],
+    query_class: t.Callable[..., q.Query],
 ) -> q.Query:
     """
     Process a statement without a named target. It is not stored in the mapping, as it cannot be looked up by name.
@@ -915,13 +922,13 @@ def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:
     return sqlglot.parse(text, dialect=dialect)
 
 
-def _split_combined_statements(parsed: t.Sequence[exp.Expr | None]) -> t.Sequence[exp.Expr]:
+def _split_combined_statements(parsed: t.Sequence[exp.Expr | None]) -> t.Sequence[exp.Expr | None]:
     """
     Workaround for sqlglot incorrectly bundling statements following a block-based CREATE.
     For example, with the statement "CREATE PROCEDURE .. BEGIN .. END; CALL();" the CALL()
     is included with the procedure definition.
     """
-    new_parsed = []
+    new_parsed: list[exp.Expr | None] = []
     for stmt in parsed:
         if isinstance(stmt, exp.Create) and isinstance(stmt.args.get("expression"), exp.Block):
             block = stmt.args["expression"]

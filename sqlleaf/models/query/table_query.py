@@ -7,11 +7,11 @@ from typing import Self
 from sqlglot import exp
 
 from sqlleaf import exception
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression as ex
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
+from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo
+from sqlleaf.util import expression as ex
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ class TableQuery(Query):
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
         metadata_field: str | None = None,
-    ):
+    )-> None:
         ex.validate_athena_table_options(statement, dialect, is_ctas=False)
 
         self.properties = TableQueryProperties.from_expression(statement, dialect)
@@ -74,7 +74,7 @@ class TableQuery(Query):
         self.inherits: list[TableQuery] = []
         self.inherited_by: list[TableQuery] = []
 
-        self.property: str = ex.find_property(statement, self.target_info.expression, dialect)
+        self.property: str = ex.find_property(statement, self.get_target_info().expression, dialect)
 
     @property
     def location(self) -> exp.LocationProperty | None:
@@ -85,7 +85,7 @@ class TableQuery(Query):
         return self.properties.table_format
 
     def is_external(self) -> bool:
-        return
+        return self.statement.find(exp.ExternalProperty) is not None
 
     def get_column_defs(self, include_system: bool = False, include_invisible: bool = False) -> list[exp.ColumnDef]:
         column_defs = self.column_defs
@@ -144,7 +144,7 @@ class TableQuery(Query):
                 self.inherits.append(parent_table_query)
 
                 # Re-assign the columns to a copy of the correct table
-                expr = self.target_info.expression
+                expr = self.get_target_info().expression
                 if expr.parent:
                     schema = ex.copy_expression(expr.parent)
                     for parent_col_def in parent_table_query.column_defs:

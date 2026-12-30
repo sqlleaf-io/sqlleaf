@@ -11,7 +11,7 @@ from sqlleaf.processors.substitutor import dynamic_sql
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
-class CTASTransformer(BaseQueryTransformer):
+class CTASTransformer(BaseQueryTransformer[exp.Create]):
     """Transformer for CTAS (CREATE TABLE AS) statements."""
     QUERY = CTASQuery
 

@@ -9,32 +9,10 @@ from sqlglot import exp
 from sqlglot.optimizer import Scope
 
 from sqlleaf import exception
+from sqlleaf.models import node as n
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
-from sqlleaf.models.node import (
-    ArrayNode,
-    ColumnNode,
-    DynamoDbNode,
-    FileColumnNode,
-    FunctionNode,
-    IntervalNode,
-    JsonPathNode,
-    LiteralNode,
-    NodeAttributes,
-    NullNode,
-    ProgramNode,
-    RowNode,
-    SeriesNode,
-    StageColumnNode,
-    StarNode,
-    StreamNode,
-    TargetNodeType,
-    UserDefinedFunctionNode,
-    VarNode,
-    WindowNode,
-)
-from sqlleaf.models.node.edges import FieldOp
-from sqlleaf.models.query import TableQuery
+from sqlleaf.models.query import CopyQuery, PutQuery, TableQuery, UnloadQuery
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import column
@@ -73,26 +51,26 @@ singledispatchmethodlogger = SingleDispatchMethodLogger
 
 
 @dataclass(frozen=True)
-class EdgeToCreate[NodeAttributes]:
-    parent: NodeAttributes | None
-    child: NodeAttributes | None
-    field_ops: tuple[FieldOp, ...] = ()
+class EdgeToCreate:
+    parent: n.NodeAttributes | None
+    child: n.NodeAttributes | None
+    field_ops: tuple[n.edges.FieldOp, ...] = ()
 
 
 class BaseGenerator:
     # A registry to store subclasses
-    _dialects = {}
+    _dialects: dict[str, type[BaseGenerator]] = {}
     dialect = ""
 
     def __init__(self) -> None:
-        self.hooks = {}
+        self.hooks: dict[type, Hook] = {}
 
     @singledispatchmethodlogger
     def process(self, expr: exp.Expr, gen_ctx: GeneratorContext, pos_ctx: PositionContext) -> t.Iterator[EdgeToCreate]:
         # See the functions below for correct examples.
         raise exception.GeneratorError(message=f"Type is not yet registered with a method: {type(expr)}")
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, **kwargs: t.Any) -> None:
         """Automatically registers subclasses when they are defined."""
         super().__init_subclass__(**kwargs)
         BaseGenerator._dialects[cls.dialect] = cls
@@ -119,12 +97,12 @@ class BaseGenerator:
         """
         Add user-defined hooks.
         """
-        self.hooks: dict[type, Hook] = {h.kind: h for h in hooks}
+        self.hooks = {h.kind: h for h in hooks}
 
     def do_grandparents(
         self,
         grandparents: list[exp.Expr],
-        parent: NodeAttributes | None,
+        parent: n.NodeAttributes | None,
         gen_ctx: GeneratorContext,
         pos_ctx: PositionContext,
     ) -> t.Iterator[EdgeToCreate]:
@@ -144,7 +122,7 @@ class BaseGenerator:
             # creation of B; thus we set A is the previous node and C as the next, resulting in the path [A -> C].
             parent = gen_ctx.child_node
 
-        if parent.kind in ["function", "udf", "series", "array", "row"]:
+        if parent.kind in n.NODE_KINDS_WITH_PARAMETERS:
             pos_ctx = pos_ctx.replace(function_depth=[*pos_ctx.function_depth, pos_ctx.function_arg_index])
 
         # Arguments are indexed relative to their parent, so reset rather than inherit the parent's own position
@@ -154,7 +132,7 @@ class BaseGenerator:
             yield from self.process(gen_ctx.expr, gen_ctx=gen_ctx, pos_ctx=pos_ctx)
             pos_ctx = pos_ctx.replace(function_arg_index=pos_ctx.function_arg_index + 1)
 
-    def create_node[N: NodeAttributes](self, node: N) -> N | None:
+    def create_node[N: n.NodeAttributes](self, node: N) -> N | None:
         """
         Create a node, but first run it through the list of hooks to modify its behavior.
         """
@@ -179,7 +157,7 @@ class BaseGenerator:
             yield from self.process_row(expr.this.unnest(), expr.to, gen_ctx, pos_ctx)
             return
 
-        parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         grandparents = ex.get_function_args(expr=expr)
@@ -197,7 +175,7 @@ class BaseGenerator:
         data_type = cast_type
         child = gen_ctx.child_node
 
-        if data_type is None and isinstance(child, RowNode) and pos_ctx.function_arg_index < len(child.row_fields):
+        if data_type is None and isinstance(child, n.RowNode) and pos_ctx.function_arg_index < len(child.row_fields):
             expected = child.row_fields[pos_ctx.function_arg_index][1]
             if expected:
                 data_type = exp.DataType.build(expected, dialect=gen_ctx.query.dialect, udt=True)
@@ -209,7 +187,7 @@ class BaseGenerator:
         row_fields = tuple((f.name, f.kind.sql(dialect=gen_ctx.query.dialect) if f.kind else "") for f in fields)
 
         row_ctx = gen_ctx.replace(expr=row, new_data_type=data_type)
-        parent = self.create_node(RowNode(row_fields, str(data_type)).with_context(row_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.RowNode(row_fields, str(data_type)).with_context(row_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         yield from self.do_grandparents(row.expressions, parent, gen_ctx, pos_ctx)
@@ -272,10 +250,15 @@ class BaseGenerator:
         SELECT ARRAY(SELECT p.a FROM items p) AS result
         """
         array_ctx = gen_ctx
-        if gen_ctx.data_type.is_type(exp.DType.UNKNOWN) and expr.type and expr.is_type(exp.DType.ARRAY):
+        if (
+            gen_ctx.data_type is not None
+            and gen_ctx.data_type.is_type(exp.DType.UNKNOWN)
+            and expr.type
+            and expr.is_type(exp.DType.ARRAY)
+        ):
             array_ctx = gen_ctx.replace(new_data_type=expr.type)
 
-        parent = self.create_node(ArrayNode().with_context(array_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.ArrayNode().with_context(array_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         if len(expr.expressions) == 1 and isinstance(expr.expressions[0], exp.Select):
@@ -304,7 +287,7 @@ class BaseGenerator:
             yield from self.process(expr.this, gen_ctx, pos_ctx)
             return
 
-        parent = self.create_node(WindowNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.WindowNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         func = expr.this.this if isinstance(expr.this, (exp.IgnoreNulls, exp.RespectNulls)) else expr.this
@@ -319,7 +302,7 @@ class BaseGenerator:
         """
         select 'hello' as greeting
         """
-        parent = self.create_node(LiteralNode(name=expr.sql()).with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.LiteralNode(name=expr.sql()).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register(exp.National)
@@ -344,14 +327,14 @@ class BaseGenerator:
         """
         select count(*) as cnt
         """
-        parent = self.create_node(StarNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.StarNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
     def process_null(
         self, expr: exp.Null, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        parent = self.create_node(NullNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.NullNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
@@ -361,7 +344,7 @@ class BaseGenerator:
         """
         SELECT -10
         """
-        parent = self.create_node(LiteralNode(name="-" + expr.name).with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.LiteralNode(name="-" + expr.name).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
@@ -371,7 +354,7 @@ class BaseGenerator:
         """
         SELECT ~id AS inverted
         """
-        parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         yield from self.do_grandparents([expr.this], parent, gen_ctx, pos_ctx)
@@ -395,11 +378,11 @@ class BaseGenerator:
 
         # A function has to be registered to be a UDF
         udf_query = gen_ctx.query.object_mapping.lookup_udf_call(expr, raise_on_missing=False)
-        parent: NodeAttributes | None
+        parent: n.NodeAttributes | None
         if udf_query:
-            parent = self.create_node(UserDefinedFunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+            parent = self.create_node(n.UserDefinedFunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         else:
-            parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+            parent = self.create_node(n.FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
 
         # TODO: pass the type to the above
 
@@ -416,7 +399,7 @@ class BaseGenerator:
         SELECT MODE() WITHIN GROUP (ORDER BY name DESC) AS name
         """
         gen_ctx = gen_ctx.replace(expr=expr.this)
-        parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         grandparents = ex.get_function_args(expr=expr.this) + [ordered.this for ordered in expr.expression.expressions]
@@ -457,7 +440,7 @@ class BaseGenerator:
         if isinstance(expr, (exp.Dot, exp.Bracket)):
             yield from self.process_field_chain(expr, gen_ctx, pos_ctx)
         else:
-            parent = self.create_node(FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
+            parent = self.create_node(n.FunctionNode().with_context(gen_ctx).with_positions(pos_ctx))
             yield EdgeToCreate(parent, gen_ctx.child_node)
 
             grandparents = [expr.left, expr.right]
@@ -492,7 +475,7 @@ class BaseGenerator:
             yield from self.process(gen_ctx.expr, gen_ctx, pos_ctx)
 
     def process_inline_subquery_field(
-        self, base: exp.Expr, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+        self, base: exp.Subquery, field: exp.Identifier, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
         """
         Process composite access on an inline subquery, e.g.:
@@ -535,7 +518,8 @@ class BaseGenerator:
             outer = outer.parent
 
         parent = (
-            ColumnNode(catalog="", schema="", table=expr.name, column=expr.name, source=source_table)
+            n
+            .ColumnNode(catalog="", schema="", table=expr.name, column=expr.name, source=source_table)
             .with_context(gen_ctx)
             .with_positions(pos_ctx)
         )
@@ -558,7 +542,7 @@ class BaseGenerator:
             yield from self.process_anonymous(anonymous, gen_ctx.replace(expr=anonymous), pos_ctx)
             return
 
-        parent = self.create_node(VarNode(name=gen_ctx.expr.name).with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.VarNode(name=gen_ctx.expr.name).with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
@@ -568,7 +552,7 @@ class BaseGenerator:
         """
         Process a column of a relation (table, CTE, etc).
         """
-        source_table = find_column_source(expr.table, gen_ctx.scope)
+        source_table = find_column_source(expr.table, t.cast(Scope, gen_ctx.scope))
 
         if source_table and not isinstance(
             source_table, (exp.Table, exp.Subquery, exp.Select, exp.SetOperation, exp.Lateral, exp.Unnest)
@@ -576,7 +560,8 @@ class BaseGenerator:
             raise exception.GeneratorError(message=f"Unexpected source type: {type(source_table)}")
 
         parent = (
-            ColumnNode(
+            n
+            .ColumnNode(
                 catalog=expr.catalog,
                 schema=expr.db,
                 table=expr.table,
@@ -592,7 +577,7 @@ class BaseGenerator:
 
             if parent.is_ordinality_column():
                 # The WITH ORDINALITY column has no source other than a series
-                series = self.create_node(SeriesNode().with_context(gen_ctx).with_positions(pos_ctx))
+                series = self.create_node(n.SeriesNode().with_context(gen_ctx).with_positions(pos_ctx))
                 yield EdgeToCreate(series, maybe_parent)
                 return
 
@@ -616,7 +601,7 @@ class BaseGenerator:
         """
         Process a JSON path expression.
         """
-        parent = self.create_node(JsonPathNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.JsonPathNode().with_context(gen_ctx).with_positions(pos_ctx))
 
         # Get the bottom expression to extract the JSON paths
         source = expr.this
@@ -650,7 +635,11 @@ class BaseGenerator:
         SELECT jt.user_id FROM JSON_TABLE(data, '$[*]' COLUMNS (user_id INT PATH '$.id')) AS jt
         """
         json_table: exp.JSONTable = expr.this
-        child_column_name = gen_ctx.get_child_node().expr.name
+        child_expr = gen_ctx.get_child_node().expr
+        if child_expr is None:
+            return
+
+        child_column_name = child_expr.name
 
         for col_def in json_table.find_all(exp.JSONColumnDef):
             if col_def.name != child_column_name:
@@ -658,7 +647,7 @@ class BaseGenerator:
 
             # A `FOR ORDINALITY` column has no path and no JSON source, it is generated as a series
             if col_def.args.get("ordinality"):
-                series = self.create_node(SeriesNode().with_context(gen_ctx).with_positions(pos_ctx))
+                series = self.create_node(n.SeriesNode().with_context(gen_ctx).with_positions(pos_ctx))
                 yield EdgeToCreate(series, gen_ctx.child_node)
                 return
 
@@ -672,24 +661,24 @@ class BaseGenerator:
 
                 ancestor = ancestor.parent
 
-            child_node: NodeAttributes | None = gen_ctx.child_node
+            child_node: n.NodeAttributes | None = gen_ctx.child_node
             for json_def in json_defs:
                 parent = self.create_node(
-                    JsonPathNode().with_context(gen_ctx.replace(expr=json_def)).with_positions(pos_ctx)
+                    n.JsonPathNode().with_context(gen_ctx.replace(expr=json_def)).with_positions(pos_ctx)
                 )
                 yield EdgeToCreate(parent, child_node)
                 child_node = parent
 
             # The row path of the JSON_TABLE, e.g. '$[*]', is applied to the data before any column path
             parent = self.create_node(
-                JsonPathNode().with_context(gen_ctx.replace(expr=json_table)).with_positions(pos_ctx)
+                n.JsonPathNode().with_context(gen_ctx.replace(expr=json_table)).with_positions(pos_ctx)
             )
-            is_row_path_in_graph = gen_ctx.graph.has_node(parent.full_name)
+            is_row_path_in_graph = parent is not None and gen_ctx.graph.has_node(parent.full_name)
             yield EdgeToCreate(parent, child_node)
 
             # The data source is shared by all columns, so it is only walked for the first column;
             # otherwise we duplicate the paths
-            if not is_row_path_in_graph:
+            if parent is not None and not is_row_path_in_graph:
                 gen_ctx = gen_ctx.replace(expr=json_table.this, child_node=parent)
                 yield from self.process(json_table.this, gen_ctx, pos_ctx)
             return
@@ -704,7 +693,7 @@ class BaseGenerator:
         The extracted path flows from the source column through a jsonpath node, while
         the ON EMPTY default is returned directly to the target.
         """
-        parent = self.create_node(JsonPathNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.JsonPathNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
         yield from self.process(expr.this, gen_ctx.replace(expr=expr.this, child_node=parent), pos_ctx)
@@ -720,7 +709,7 @@ class BaseGenerator:
         """
         SELECT INTERVAL '-10.75 MINUTE' as my_interval;
         """
-        parent = self.create_node(IntervalNode().with_context(gen_ctx).with_positions(pos_ctx))
+        parent = self.create_node(n.IntervalNode().with_context(gen_ctx).with_positions(pos_ctx))
         yield EdgeToCreate(parent, gen_ctx.child_node)
 
     @process.register
@@ -759,7 +748,8 @@ class BaseGenerator:
 
         # A UNION yields one source per branch, each read in its own scope
         for select_scope in get_select_scopes(subquery_scope):
-            p_ctx = gen_ctx.replace(expr=select_scope.expression.selects[0], scope=select_scope)
+            select = t.cast(exp.Select, select_scope.expression)
+            p_ctx = gen_ctx.replace(expr=select.selects[0], scope=select_scope)
             yield from self.process(p_ctx.expr, gen_ctx=p_ctx, pos_ctx=child_ctx)
 
     def create_node_from_type(
@@ -769,16 +759,17 @@ class BaseGenerator:
         column_name: str,
         gen_ctx: GeneratorContext,
         pos_ctx: PositionContext,
-    ) -> TargetNodeType | None:
+    ) -> n.TargetNodeType | None:
         """
         Create a node for a given object type.
         """
-        new_node: TargetNodeType
+        new_node: n.TargetNodeType
         match object_type:
             case SqlObjectType.FILE:
-                file_format = gen_ctx.query.get_original_self().parameters.file_format
+                file_format = t.cast(CopyQuery | PutQuery | UnloadQuery, gen_ctx.query.get_original_self()).parameters.file_format
                 new_node = (
-                    FileColumnNode(
+                    n
+                    .FileColumnNode(
                         column=column_name,
                         file_format=file_format,
                         path=expr.name,
@@ -789,9 +780,12 @@ class BaseGenerator:
 
             case SqlObjectType.STAGE:
                 stage_expression = expr.this if isinstance(expr, exp.Table) else expr
-                stage_query = gen_ctx.query.object_mapping.lookup_stage_query(table=expr, raise_on_missing=False)
+                stage_query = gen_ctx.query.object_mapping.lookup_stage_query(
+                    table=t.cast(exp.Table, expr), raise_on_missing=False
+                )
                 new_node = (
-                    StageColumnNode(
+                    n
+                    .StageColumnNode(
                         column=column_name,
                         stage=stage_expression.name.removeprefix("@").replace('"', ""),
                         path=stage_query.path if stage_query else "",
@@ -802,7 +796,8 @@ class BaseGenerator:
 
             case SqlObjectType.TABLE:
                 new_node = (
-                    ColumnNode(
+                    n
+                    .ColumnNode(
                         catalog=expr.catalog if isinstance(expr, exp.Table) else "",
                         schema=expr.db if isinstance(expr, exp.Table) else "",
                         table=expr.name,
@@ -813,13 +808,13 @@ class BaseGenerator:
                 )
 
             case SqlObjectType.STREAM:
-                new_node = StreamNode(name=expr.name).with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = n.StreamNode(name=expr.name).with_context(gen_ctx).with_positions(pos_ctx)
 
             case SqlObjectType.PROGRAM:
-                new_node = ProgramNode().with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = n.ProgramNode().with_context(gen_ctx).with_positions(pos_ctx)
 
             case SqlObjectType.DYNAMODB:
-                new_node = DynamoDbNode(column=column_name).with_context(gen_ctx).with_positions(pos_ctx)
+                new_node = n.DynamoDbNode(column=column_name).with_context(gen_ctx).with_positions(pos_ctx)
 
             case _:
                 raise exception.GeneratorError(f"Unhandled case for type: {object_type}")
@@ -828,13 +823,14 @@ class BaseGenerator:
 
     def iter_child_nodes(
         self, gen_ctx: GeneratorContext, pos_ctx: PositionContext
-    ) -> t.Generator[tuple[TargetNodeType | None, ColumnNode | None]]:
+    ) -> t.Generator[tuple[n.TargetNodeType | None, n.ColumnNode | None]]:
         """
         Iterate over every column of a table that was either selected in a query or has a default expression.
         """
         query = gen_ctx.query
-        target_type = query.target_info.type
-        expr = query.target_info.expression
+        target_info = query.get_target_info()
+        target_type = target_info.type
+        expr = target_info.expression
         target_columns = query.get_targets()
         if not target_columns:
             raise exception.InvalidQueryError(f"Could not find any columns for expression: {expr}")
@@ -843,8 +839,9 @@ class BaseGenerator:
 
         sources = query.get_sources()
         # TODO: should this be inside the SourceInfo.expressions instead, rather than be empty?
-        if isinstance(query.source_info.expression, exp.SetOperation):
-            sources = query.source_info.expression.this.selects
+        source_expr = query.get_source_info().expression
+        if isinstance(source_expr, exp.SetOperation):
+            sources = source_expr.this.selects
 
         selected_column_names = [s.alias_or_name for s in sources]
 
@@ -872,7 +869,7 @@ class BaseGenerator:
 
             if (
                 process_defaults
-                and isinstance(child_node, ColumnNode)
+                and isinstance(child_node, n.ColumnNode)
                 and (
                     column.get_column_constraint_expression(child_node.expr)
                     or column.get_identity_constraint(child_node.expr)

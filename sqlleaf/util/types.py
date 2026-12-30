@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp
 
 
-def is_composite_type(data_type: exp.Expr | None) -> bool:
+def is_composite_type(data_type: exp.Expr | None) -> t.TypeGuard[exp.DataType]:
     """Return whether a type is a user-defined composite, which is how PostgreSQL names record-like types.
 
     Example: a user-defined `pair` type gives True, while `INT` gives False.
@@ -26,17 +28,21 @@ def get_composite_table(data_type: exp.DataType | None) -> exp.Table | None:
     """
     if is_composite_type(data_type) and data_type.args.get("kind"):
         kind = data_type.args["kind"]
+        parts: list[exp.Expr]
+
         if isinstance(kind, str):
             parts = [exp.to_identifier(name) for name in kind.split(".")]
         elif isinstance(kind, exp.Dot):
             parts = [part.copy() for part in kind.flatten()]
         else:
             parts = [kind.copy()]
+
         return exp.table_(
             parts[-1].name,
             db=parts[-2].name if len(parts) > 1 else None,
             catalog=parts[-3].name if len(parts) > 2 else None,
         )
+
     return None
 
 
@@ -47,7 +53,7 @@ def build_composite_type(table: exp.Table) -> exp.DataType:
     """
     parts = [part.copy() for part in table.parts]
     kind = exp.Dot.build(parts) if len(parts) > 1 else parts[0]
-    return exp.DataType.build(kind, udt=True)
+    return exp.DataType(this=exp.DType.USERDEFINED, kind=kind)
 
 
 def is_record_type(data_type: exp.DataType | None) -> bool:

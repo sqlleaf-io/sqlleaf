@@ -5,13 +5,13 @@ import typing as t
 from networkx import MultiDiGraph
 
 from sqlleaf import exception, path
-from sqlleaf.registry import mappings
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import EdgeAttributes, GraphAttributes, NodeAttributes
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.processors.collector import collector
 from sqlleaf.processors.generator import generator
+from sqlleaf.registry import mappings
 from sqlleaf.util import helpers
 
 logging.getLogger("sqlglot").setLevel(logging.WARNING)
@@ -61,7 +61,9 @@ class Lineage:
         exception.set_error_action(action=on_error)
 
         if not self.dialect and dialect == "":
-            raise exception.SqlLeafException("An empty dialect cannot be provided. Specify one via the 'dialect' parameter.")
+            raise exception.SqlLeafException(
+                "An empty dialect cannot be provided. Specify one via the 'dialect' parameter."
+            )
 
         if not self.object_mapping:
             self.dialect = dialect
@@ -79,7 +81,7 @@ class Lineage:
 
             for holder in query_holders:
                 # Produce lineage only for certain queries
-                if generator.query_has_lineage(holder.transformed):
+                if holder.transformed and generator.query_has_lineage(holder.transformed):
                     generator.generate_lineage_for_query(holder, graph, self.user_defined_hooks)
 
             # Associate the query with the graph even if it has no lineage

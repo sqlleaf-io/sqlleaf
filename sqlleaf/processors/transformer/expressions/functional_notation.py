@@ -32,7 +32,7 @@ def rewrite_functional_notation_columns(statement: exp.Expr, mapping: ObjectMapp
             if not _rewrite_returning_target_call(node, mapping):
                 _rewrite_call_as_field_access(node, annotator, cache)
 
-        elif node.table and not (node.is_star or node.db or node.catalog):
+        elif isinstance(node, exp.Column) and node.table and not (node.is_star or node.db or node.catalog):
             _rewrite_column_as_function_call(node, annotator, cache)
 
 
@@ -86,7 +86,7 @@ def _rewrite_call_as_field_access(
     field = exp.to_identifier(node.name.lower())
     row_alias = get_row_alias(argument, resolver)
 
-    if row_alias is not None:
+    if resolver is not None and row_alias is not None:
         columns = resolve_source_columns(row_alias.name, resolver.scope, mapping, cache)
         if columns is None or columns.count(field.name) != 1:
             return

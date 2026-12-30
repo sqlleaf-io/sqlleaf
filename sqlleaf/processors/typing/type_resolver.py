@@ -64,9 +64,9 @@ def lookup_udf(
 
     Example: `pair_sum(p)` with `p` of type `pair` finds the UDF `pair_sum(pair)`.
     """
-    argument_types = [argument_type]
+    argument_types: list[exp.DataType | None] = [argument_type]
     if table := get_composite_table(argument_type):
-        argument_types = _build_udt_candidates(table, mapping)
+        argument_types = list(_build_udt_candidates(table, mapping))
 
     for data_type in argument_types:
         probe = call.copy()
@@ -100,7 +100,10 @@ def get_composite_leaves(
     for position, field in enumerate(lookup_composite_fields(data_type, mapping) or []):
         field_names, field_positions = (*names, field.name), (*positions, position)
         nested = get_composite_leaves(field.kind, mapping, field_names, field_positions)
-        leaves.extend(nested or [(field_names, field_positions, field.kind)])
+        if nested:
+            leaves.extend(nested)
+        elif field.kind is not None:
+            leaves.append((field_names, field_positions, field.kind))
     return leaves
 
 

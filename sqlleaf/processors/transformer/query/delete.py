@@ -14,5 +14,5 @@ class DeleteTransformer(BaseQueryTransformer):
     QUERY = DeleteQuery
 
     @transformation
-    def transform(self, statement: exp.Delete) -> exp.Delete:
+    def transform(self, statement: exp.Expr) -> exp.Expr:
         return statement

@@ -48,7 +48,7 @@ class PostgresGenerator(BaseGenerator):
             yield from super().process(expr, gen_ctx, pos_ctx)
 
     def _process_rows_from(
-        self, expr: exp.TableColumn, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+        self, expr: exp.Table, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
         """
         SELECT * FROM ROWS FROM
@@ -67,7 +67,11 @@ class PostgresGenerator(BaseGenerator):
             downstream_exprs.extend(cols if cols else [table_function])
 
         # Get the expression associated with the column name
-        child_column_name = gen_ctx.get_child_node().expr.name
+        child_expr = gen_ctx.get_child_node().expr
+        if child_expr is None:
+            return
+
+        child_column_name = child_expr.name
         for i, col in enumerate(expr.alias_column_names):
             if col == child_column_name:
                 # Returns ColumnDef | Function | Table

@@ -1,5 +1,6 @@
 import itertools
 import re
+from typing import Any
 
 from sqlglot import exp
 
@@ -29,12 +30,12 @@ _RESERVED_KEYWORDS = frozenset(
 _QUOTE_FUNC_NAMES = frozenset({"quote_ident", "quote_literal", "quote_nullable"})
 
 
-def _is_quote_call(node: exp.Expression) -> bool:
+def _is_quote_call(node: exp.Expr) -> bool:
     """Check whether a node is a quote_ident/quote_literal/quote_nullable Anonymous call."""
     return isinstance(node, exp.Anonymous) and node.name.lower() in _QUOTE_FUNC_NAMES
 
 
-def _eval_quote_call(node: exp.Anonymous) -> exp.Expression:
+def _eval_quote_call(node: exp.Expr) -> exp.Expr:
     """Evaluate a standalone quote_ident/quote_literal/quote_nullable call into a literal (or NULL) expression."""
     if len(node.expressions) != 1:
         raise ValueError(f"{node.name.lower()}() requires exactly one argument")
@@ -88,7 +89,7 @@ def simplify_format(sql: exp.Expr, dialect: str) -> str | exp.Expr:
     return node
 
 
-def pg_format(template: str, *args: object) -> str:
+def pg_format(template: str, *args: Any) -> str:
     """Format a template string according to PostgreSQL format() semantics."""
     if "%" not in template:
         return template
@@ -161,7 +162,7 @@ def pg_format(template: str, *args: object) -> str:
         else:
             if value is None:
                 raise ValueError("null values cannot be formatted as an SQL identifier")
-            rendered = quote_ident(value)
+            rendered = quote_ident(value) or ""
 
         if width is not None:
             rendered = rendered.ljust(width) if flag == "-" else rendered.rjust(width)
@@ -219,7 +220,7 @@ def _eval_format(node: exp.Format) -> str:
     return pg_format(template, *(_eval_arg(arg) for arg in node.expressions))
 
 
-def _eval_arg(node: exp.Expression | None) -> object:
+def _eval_arg(node: exp.Expr | None) -> object:
     """Recursively evaluate an AST expression node into its scalar value."""
     if node is None or isinstance(node, exp.Null):
         return None
@@ -249,3 +250,4 @@ def _eval_arg(node: exp.Expression | None) -> object:
             if func_name == "quote_literal":
                 return quote_literal(arg)
             return quote_nullable(arg)
+    return None

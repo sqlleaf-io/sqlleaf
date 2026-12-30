@@ -23,7 +23,7 @@ class CallQueryProperties:
     def from_expression(cls, statement: exp.Command, dialect: str) -> CallQueryProperties:
         # The 'expression' part of the command contains the procedure call
         # e.g., CALL hello('world') -> expression is "hello('world')"
-        call_str = statement.args.get("expression").this
+        call_str = statement.args["expression"].this
 
         # Parse the call string as a function call
         inner_expr = sqlglot.parse_one(call_str, read=dialect)

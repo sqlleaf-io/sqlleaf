@@ -215,7 +215,8 @@ def unbind_self_referencing_columns(expr: exp.Expr) -> None:
         if not column.table:
             continue
 
-        child, node = column, column.parent
+        child: exp.Expr = column
+        node = column.parent
         while node is not None:
             if isinstance(node, exp.Select) and column.table in _get_source_names(node):
                 break

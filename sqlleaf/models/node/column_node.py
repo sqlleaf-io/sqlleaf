@@ -11,7 +11,7 @@ from sqlglot.optimizer.scope import ScopeType
 from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext
 from sqlleaf.models.node import NodeAttributes, NodeKind
-from sqlleaf.typing import TableOrScopeType, TableSubtype, TableType
+from sqlleaf.typing import TableSubtype, TableType
 from sqlleaf.util.expression import unwrap_relation
 from sqlleaf.util.scope import get_lateral_scope
 
@@ -24,6 +24,7 @@ def _quote_if_spaced(token: str) -> str:
 
 class ColumnNode(NodeAttributes):
     KIND = NodeKind.COLUMN
+    expr: exp.ColumnDef
 
     def __init__(
         self,
@@ -34,7 +35,7 @@ class ColumnNode(NodeAttributes):
         kind: str = "",
         subkind: str = "",
         data_type: str = "",
-        source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None = None,
+        source: exp.Expr | Scope | None = None,
     ) -> None:
         super().__init__(name=column, data_type=data_type)
         self.catalog = catalog
@@ -45,7 +46,7 @@ class ColumnNode(NodeAttributes):
         self.parent_kind: str = kind
         self.parent_subkind: str = subkind
         self.metadata_field: str | None = None
-        self.source_scope: TableOrScopeType | exp.Selectable | None = None
+        self.source_scope: exp.Expr | Scope | None = None
         self._source = source
         # The names of the field of a stored composite column that this node stands for, e.g. ('q', 'x') for `v:q.x`
         self.field_path: tuple[str, ...] = ()
@@ -104,7 +105,7 @@ class ColumnNode(NodeAttributes):
         ordinal_name = alias.columns[-1].name if alias and alias.columns else "ordinality"
         return self.name == ordinal_name
 
-    def _apply_rename(self, source: exp.Table | exp.Select | exp.Lateral, dialect: str) -> None:
+    def _apply_rename(self, source: exp.Expr, dialect: str) -> None:
         """
         Change the column's source table to be its fully qualified name, not its alias,
         so that the ColumnNode is provided complete information.
@@ -133,7 +134,6 @@ class ColumnNode(NodeAttributes):
             if _c != column:
                 logger.debug(f"Renamed node {_c.sql()} to {column.sql()}")
 
-            self.expr = column
             self.catalog = column.catalog
             self.schema = column.db
             self.table = column.table
@@ -144,7 +144,7 @@ class ColumnNode(NodeAttributes):
         schema: str,
         table: str,
         gen_ctx: GeneratorContext,
-        source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None = None,
+        source: exp.Expr | Scope | None = None,
     ) -> None:
         """
         Figure out the table's kind (view, table, etc) and its subkind (temp, recursive, etc) by
@@ -158,7 +158,11 @@ class ColumnNode(NodeAttributes):
             # Always try to get the Scope from sources if it exists for this alias
             logical_source = scope.sources.get(table) or source
 
-            if not isinstance(logical_source, Scope) and (lateral_scope := get_lateral_scope(scope.parent, table)):
+            if (
+                not isinstance(logical_source, Scope)
+                and scope.parent is not None
+                and (lateral_scope := get_lateral_scope(scope.parent, table))
+            ):
                 logical_source = lateral_scope
 
             if not logical_source:
@@ -186,7 +190,7 @@ class ColumnNode(NodeAttributes):
 
     def _set_kind_of_derived_table(
         self,
-        source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None,
+        source: exp.Expr | Scope | None,
         table: str,
         gen_ctx: GeneratorContext,
     ) -> bool:
@@ -265,12 +269,14 @@ class ColumnNode(NodeAttributes):
         catalog: str,
         schema: str,
         table: str,
-        source: TableOrScopeType | exp.Select | exp.Subquery | exp.Lateral | None,
+        source: exp.Expr | Scope | None,
         gen_ctx: GeneratorContext,
     ) -> None:
         """
         Determine the physical type of the table, such as a base table or view, by resolving its name against the object mapping.
         """
+        from sqlleaf.models.query import StageQuery, TableQuery
+
         if isinstance(source, exp.Table):
             tab = source.copy()
         else:
@@ -292,10 +298,10 @@ class ColumnNode(NodeAttributes):
         else:
             self.parent_kind = TableType(query.kind)
 
-        if query and query.property:
+        if query and not isinstance(query, StageQuery) and query.property:
             self.parent_subkind = TableSubtype(query.property)
 
-        if query and query.kind == "table":
+        if isinstance(query, TableQuery):
             self.metadata_field = query.metadata_field
 
     def is_object(self) -> bool:
@@ -314,7 +320,7 @@ class ColumnNode(NodeAttributes):
     @property
     def full_name(self) -> str:
         position = None
-        if self._has_statement_position and self.ctx:
+        if self._has_statement_position and self.ctx.is_initialised:
             position = f"statement={self.ctx.statement_index}"
         return self._build_name(self.fields(), name=_quote_if_spaced(self.name), position=position)
 
@@ -348,7 +354,7 @@ class ColumnNode(NodeAttributes):
     @property
     def _has_statement_position(self) -> bool:
         # Unique per statement
-        return self.parent_kind in [TableType.CTE, TableType.DERIVED_TABLE] and self.ctx is not None
+        return self.parent_kind in [TableType.CTE, TableType.DERIVED_TABLE] and self.ctx.is_initialised
 
 
 class FileColumnNode(NodeAttributes):

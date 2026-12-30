@@ -44,7 +44,7 @@ class RowConstructor:
         expr = expr.unnest()
         cast = expr if isinstance(expr, exp.Cast) else None
         node = expr.this.unnest() if cast is not None else expr
-        if cls.is_row(node):
+        if isinstance(node, (exp.Anonymous, exp.Tuple)) and cls.is_row(node):
             return cls(node, mapping, cast)
         return None
 

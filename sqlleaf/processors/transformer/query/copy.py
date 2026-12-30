@@ -4,21 +4,23 @@ CopyTransformer — handles COPY statement transformations.
 
 from sqlglot import exp
 
-from sqlleaf.util.log import transformation
 from sqlleaf import exception
 from sqlleaf.models.query import CopyQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util.column import column_def_to_column
+from sqlleaf.util.log import transformation
 
 
 class CopyTransformer(BaseQueryTransformer):
     """Transformer for COPY statements."""
+
     QUERY = CopyQuery
 
     @transformation
-    def transform(self, statement: exp.Copy) -> exp.Copy:
-        self._replace_table_source_with_select(statement)
+    def transform(self, statement: exp.Expr) -> exp.Expr:
+        if isinstance(statement, exp.Copy):
+            self._replace_table_source_with_select(statement)
         return statement
 
     @transformation
@@ -37,9 +39,11 @@ class CopyTransformer(BaseQueryTransformer):
 
         target_columns = query.get_targets()
         if not target_columns:
-            raise exception.InvalidQueryError(f"Could not find any columns for expression: {query.target_info.expression}")
+            raise exception.InvalidQueryError(
+                f"Could not find any columns for expression: {query.get_target_info().expression}"
+            )
 
-        if query.source_info.type != SqlObjectType.TABLE:
+        if query.get_source_info().type != SqlObjectType.TABLE:
             return
 
         if dialect in ["postgres", "redshift"] and not statement.args["kind"]:
@@ -64,11 +68,14 @@ class CopyTransformer(BaseQueryTransformer):
             target_cols = query.get_sources()
 
         for c in target_cols:
+            if not isinstance(c, exp.ColumnDef):
+                raise exception.InvalidQueryError(f"COPY source is not a column definition: {c.sql(dialect=dialect)}")
+
             column = column_def_to_column(c.copy())
             column.set("catalog", "")
             column.set("schema", "")
             column.set("table", "")
             columns.append(column)
 
-        select = exp.select(*columns, dialect=dialect).from_(query.source_info.expression.copy())
+        select = exp.select(*columns, dialect=dialect).from_(query.get_source_info().expression.copy())
         source_slot.replace(select.subquery())

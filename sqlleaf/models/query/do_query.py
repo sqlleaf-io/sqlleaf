@@ -44,9 +44,10 @@ class DoQueryProperties:
         cls, statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping
     ) -> DoQueryProperties:
         expr = statement.args.get("expression")
+
         if isinstance(expr, (exp.Literal, exp.Heredoc)):
             raw_text = expr.this
-        elif hasattr(expr, "name") and expr.name:
+        elif isinstance(expr, exp.Expr) and expr.name:
             raw_text = expr.name
         elif expr is not None:
             raw_text = str(expr)
@@ -62,9 +63,11 @@ class DoQueryProperties:
             )
 
         parse_dialect = language.lower() if dialect == "postgres" and language.upper() == "PLPGSQL" else dialect
-        inner_statements = sqlglot.parse(body, dialect=parse_dialect)
+        parsed_statements = sqlglot.parse(body, dialect=parse_dialect)
         inner_statements = [
-            stmt for stmt in inner_statements if not isinstance(stmt, (exp.EndStatement, exp.Column, exp.Identifier))
+            stmt
+            for stmt in parsed_statements
+            if stmt is not None and not isinstance(stmt, (exp.EndStatement, exp.Column, exp.Identifier))
         ]
 
         return cls(

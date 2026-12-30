@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
+from sqlleaf.registry import mappings
 from sqlleaf.typing import TargetInfo
+from sqlleaf.util import expression
 
 
 class SequenceQuery(Query):
@@ -33,4 +33,4 @@ class SequenceQuery(Query):
             source_info=source,
             target_info=TargetInfo(expression=target, type=target_type),
         )
-        self.property = expression.find_property(statement, self.target_info.expression, dialect)
+        self.property = expression.find_property(statement, self.get_target_info().expression, dialect)

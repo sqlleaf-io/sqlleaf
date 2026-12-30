@@ -16,6 +16,7 @@ from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.node import (
+    NODE_KINDS_WITH_PARAMETERS,
     ColumnNode,
     EdgeAttributes,
     NodeAttributes,
@@ -65,6 +66,8 @@ def generate_lineage_for_query(query_holder: QueryHolder, graph: MultiDiGraph, h
     Everything is extracted: columns, literals, functions, etc.
     """
     query = query_holder.transformed
+    assert query is not None
+    assert query.target_info is not None
 
     logger.debug("---- Generator ----")
     logger.debug(f"Generating for: {type(query)}")
@@ -73,14 +76,15 @@ def generate_lineage_for_query(query_holder: QueryHolder, graph: MultiDiGraph, h
     logger.debug("Getting lineage for query: %s", statement.sql(dialect=query.dialect))
     logger.debug(repr(statement))
 
-    target_object = query.target_info.expression
+    target_object = query.get_target_info().expression
     pos_ctx = PositionContext(statement_index=query.statement_index)
     gen_ctx = GeneratorContext(
         graph=graph,
         query=query,
         expr=statement,
-        child_node=target_object,
-        scope=None,
+        # Dummy values to prevent None types
+        child_node=NodeAttributes(),
+        scope=Scope(exp.Expr()),
     )
     generator = BaseGenerator.from_dialect(query.dialect)
     generator.add_hooks(hooks)
@@ -96,7 +100,7 @@ def generate_lineage_for_query(query_holder: QueryHolder, graph: MultiDiGraph, h
 
     if isinstance(query, CopyQuery):
         # Check for a COPY without a SELECT source
-        source = query.source_info.expression
+        source = query.get_source_info().expression
         if isinstance(source, exp.Query):
             gen_ctx = gen_ctx.replace(expr=source)
         else:
@@ -117,10 +121,10 @@ def generate_lineage_for_columns(
     """
     Generate the lineage for a set of columns from a given table.
     """
-    scope = get_scope(statement=gen_ctx.query.source_info.expression.root())
+    scope = get_scope(statement=gen_ctx.query.get_source_info().expression.root())
     gen_ctx.scope_positions.calculate(scope)
 
-    target_cte = gen_ctx.query.find_cte_for_table(gen_ctx.query.target_info.expression)
+    target_cte = gen_ctx.query.find_cte_for_table(gen_ctx.query.get_target_info().expression)
     cte_scope = scope.sources.get(target_cte.alias_or_name) if target_cte else None
 
     # Process the selected columns
@@ -140,8 +144,8 @@ def generate_lineage_for_columns(
             child_pos_ctx = child_node.ctx
             walk_query_and_build_graph(generator, child_node, scope, gen_ctx, child_pos_ctx)
 
-            if cte_scope:
-                # The INSERT target is a CTE: walk its body from the same target node, with edges reversed
+            if isinstance(cte_scope, Scope):
+                # The target is a CTE (an updatable CTE): walk its body from the same target node, with edges reversed
                 walk_query_and_build_graph(
                     generator, child_node, cte_scope, gen_ctx.replace(reverse_edges=True), child_pos_ctx
                 )
@@ -157,7 +161,7 @@ def generate_lineage_for_copy_without_select(
     """
     query = gen_ctx.query
     source_columns = {c.name: c for c in query.get_sources()}
-    target_type = query.target_info.type
+    target_type = query.get_target_info().type
 
     target_slot = query.statement.this
     named_columns = {c.name for c in target_slot.expressions} if isinstance(target_slot, exp.Schema) else None
@@ -169,13 +173,13 @@ def generate_lineage_for_copy_without_select(
 
         target_node = generator.create_node_from_type(
             object_type=target_type,
-            expr=query.target_info.expression,
+            expr=query.get_target_info().expression,
             column_name=column_name,
             gen_ctx=gen_ctx.replace(expr=target_column),
             pos_ctx=pos_ctx.replace(select_index=select_idx),
         )
 
-        if target_type == SqlObjectType.TABLE:
+        if target_type == SqlObjectType.TABLE and isinstance(target_node, ColumnNode):
             walk_column_constraints(
                 generator, gen_ctx, pos_ctx, column_node=target_node, include_identity=not is_selected
             )
@@ -184,12 +188,11 @@ def generate_lineage_for_copy_without_select(
             continue
 
         source_column = source_columns[column_name]
-        source_expr = (
-            query.source_info.expression if query.source_info.type == SqlObjectType.DYNAMODB else source_column
-        )
+        source_info = query.get_source_info()
+        source_expr = source_info.expression if source_info.type == SqlObjectType.DYNAMODB else source_column
         source_node = generator.create_node_from_type(
-            object_type=query.source_info.type,
-            expr=query.source_info.expression,
+            object_type=source_info.type,
+            expr=source_info.expression,
             column_name=column_name,
             gen_ctx=gen_ctx.replace(
                 expr=source_expr,
@@ -276,7 +279,10 @@ def walk_query_scope(column: exp.Column | int, scope: Scope) -> t.Generator[Scop
         sources = scope.subquery_scopes
         if not sources:
             # Occurs during "INSERT .. (WITH cte .. ) SELECT FROM cte"
-            sources = [scope.sources[""]]
+            root_source = scope.sources[""]
+            if isinstance(root_source, Scope):
+                sources = [root_source]
+
         for source in sources:
             logger.debug("Yielding from first subquery scope")
             yield from walk_query_scope(
@@ -285,6 +291,7 @@ def walk_query_scope(column: exp.Column | int, scope: Scope) -> t.Generator[Scop
             )
         if sources:
             return
+
     elif isinstance(scope.expression, exp.SetOperation):
         # UNION, EXCEPT, etc
         index = get_column_index(column, scope.expression)
@@ -402,7 +409,7 @@ def _split_composite_column(
     mapping = gen_ctx.query.object_mapping
     declared = type_resolver.get_declared_column_type(node.as_table(), node.name, mapping)
     leaves = type_resolver.get_composite_leaves(declared, mapping)
-    result = [
+    result: list[tuple[NodeAttributes | None, tuple[FieldOp, ...]]] = [
         (node.with_field(names, str(leaf_type)), (FieldOp(kind, positions),)) for names, positions, leaf_type in leaves
     ]
 
@@ -426,7 +433,7 @@ def find_inherited_columns_for_parent(
     if not column_node.expr.parent_select:
         return []
 
-    inherited_columns = []
+    inherited_columns: list[ColumnNode] = []
     for table in column_node.expr.parent_select.find_all(exp.Table):
         if table.catalog == column_node.catalog and table.db == column_node.schema and table.name == column_node.table:
             parent_table = table
@@ -447,7 +454,7 @@ def find_inherited_columns_for_child(
     """
     Find the inherited columns for a particular column, but only for the form 'MERGE|UPDATE ONLY <table>'
     """
-    inherited_columns = []
+    inherited_columns: list[ColumnNode] = []
     if not isinstance(column_node, ColumnNode) or column_node.parent_kind == TableType.CTE:
         return inherited_columns
 
@@ -499,7 +506,7 @@ def add_nodes_with_edge_to_graph(
     Add two node and an edge between them to the graph.
     """
     # Read the position before the node is swapped for the re-used one, which carries the first-seen position
-    arg_index = parent_node.ctx.function_arg_index if parent_node and parent_node.ctx else None
+    arg_index = parent_node.ctx.function_arg_index if parent_node and parent_node.ctx.is_initialised else None
 
     p_attrs, p_created = add_node_if_not_exists(parent_node, graph)
     c_attrs, c_created = add_node_if_not_exists(child_node, graph)
@@ -529,7 +536,7 @@ def add_nodes_with_edge_to_graph(
             subtype=edge_subtype,
             field_ops=field_ops,
         )
-        if c_attrs.kind in (NodeKind.FUNCTION, NodeKind.UDF, NodeKind.SERIES, NodeKind.ARRAY, NodeKind.ROW):
+        if c_attrs.kind in NODE_KINDS_WITH_PARAMETERS:
             edge_attrs.arg_index = arg_index
 
         graph.add_edge(p_full_name, c_full_name, attrs=edge_attrs)
@@ -556,7 +563,7 @@ def get_field_ops_for_edge(
 
 
 def determine_edge_type_and_subtype(
-    child_node: NodeAttributes, arg_index: int | None, query: Query, parent_node: NodeAttributes | None = None
+    child_node: NodeAttributes, arg_index: int | None, query: Query, parent_node: NodeAttributes
 ) -> tuple[EdgeType, EdgeSubtype]:
     """
     Determine the type and subtype of an edge based on the kinds of their nodes.
@@ -593,6 +600,9 @@ def determine_edge_type_and_subtype(
         # Other dialects require their function lists first
         return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
 
+    if child_node.expr is None:
+        return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
+
     arity = len(list(child_node.expr.iter_expressions()))
     if child_node.kind == NodeKind.WINDOW:
         # A window expression contains the aggregate expression plus the conditions.
@@ -602,7 +612,7 @@ def determine_edge_type_and_subtype(
     if child_node.kind in [NodeKind.FUNCTION, NodeKind.UDF, NodeKind.WINDOW]:
         func = query.object_mapping.dialect_config.get_function_from_registry(name=child_node.name.lower(), arity=arity)
         logger.debug(f"Got function from registry: {func.name if func else func}")
-        if func is None:
+        if func is None or arg_index is None:
             return EdgeType.DIRECT, EdgeSubtype.UNKNOWN
         return EdgeType.DIRECT, func.get_arg(arg_index)
 
@@ -611,7 +621,7 @@ def determine_edge_type_and_subtype(
 
 def get_row_edge_subtype(
     child_node: NodeAttributes,
-    parent_node: NodeAttributes | None,
+    parent_node: NodeAttributes,
     arg_index: int | None,
     dialect: str,
 ) -> EdgeSubtype:
@@ -626,7 +636,7 @@ def get_row_edge_subtype(
         return EdgeSubtype.TRANSFORM
 
     row_fields = child_node.row_fields
-    item_type = parent_node._data_type
+    item_type = parent_node.get_data_type()
 
     if arg_index is None or arg_index >= len(row_fields) or not row_fields[arg_index][1]:
         return EdgeSubtype.IDENTITY
@@ -717,9 +727,7 @@ class ScopeTraversal:
 #     return False
 
 
-def check_for_trigger(
-    table: exp.Table | exp.Literal | exp.Identifier | exp.Schema, object_mapping: mappings.ObjectMapping
-) -> bool:
+def check_for_trigger(table: exp.Expr, object_mapping: mappings.ObjectMapping) -> bool:
     """
     Check if a trigger overrides the query's behaviour.
     """
@@ -787,6 +795,14 @@ QUERIES_WITH_LINEAGE = (
 )
 
 
+def is_pg_catalog_view(query: ViewQuery) -> bool:
+    """
+    Check if a view is created in the pg_catalog schema.
+    """
+    target = query.get_target_info().expression
+    return isinstance(target, exp.Table) and target.db == "pg_catalog"
+
+
 def query_has_lineage(query: Query) -> bool:
     """
     Check if a query has lineage within its expressions.
@@ -802,7 +818,7 @@ def query_has_lineage(query: Query) -> bool:
     has_lineage = True
     if not isinstance(query, QUERIES_WITH_LINEAGE):
         has_lineage = False
-    elif isinstance(query, CopyQuery) and query.source_info.type == SqlObjectType.VALUES:
+    elif isinstance(query, CopyQuery) and query.get_source_info().type == SqlObjectType.VALUES:
         # COPY TO STDOUT VALUES (..) # TODO: this should have lineage
         has_lineage = False
     elif isinstance(query, CopyQuery) and not query.is_query_active():
@@ -813,9 +829,7 @@ def query_has_lineage(query: Query) -> bool:
     elif isinstance(query, TableQuery) and query.property != "external":
         # CREATE EXTERNAL TABLE
         has_lineage = False
-    elif (
-        isinstance(query, ViewQuery) and query.dialect == "postgres" and query.target_info.expression.db == "pg_catalog"
-    ):
+    elif isinstance(query, ViewQuery) and query.dialect == "postgres" and is_pg_catalog_view(query):
         # CREATE VIEW in a system schema. The view is not user lineage.
         has_lineage = False
 

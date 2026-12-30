@@ -43,7 +43,7 @@ def _align_ctas_columns(stmt: exp.Create, dialect: str, object_mapping: mappings
         else:
             aligned.append(selects.pop(idx).as_(col.this))
 
-    appended = [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type.copy()) for s in selects]
+    appended = [exp.ColumnDef(this=exp.to_identifier(s.alias), kind=s.type.copy() if s.type else None) for s in selects]
     stmt.expression.set("expressions", aligned + selects)
     stmt.this.set("expressions", target_defs + appended)
 
@@ -96,7 +96,7 @@ def expand_output_star(query: Query, statement: exp.Expr) -> None:
     if not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
         return
 
-    returning = statement.args.get("returning")
+    returning: exp.Returning | None = statement.args.get("returning")
     if not returning or not returning.args.get("into"):
         return
 
@@ -105,7 +105,7 @@ def expand_output_star(query: Query, statement: exp.Expr) -> None:
         return
 
     column_names = [c.name for c in table_query.get_column_defs()]
-    expanded = []
+    expanded: list[exp.Expr] = []
     for expr in returning.expressions:
         if (
             isinstance(expr, exp.Column)
@@ -115,6 +115,7 @@ def expand_output_star(query: Query, statement: exp.Expr) -> None:
             expanded.extend(exp.column(name, table=expr.table) for name in column_names)
         else:
             expanded.append(expr)
+
     returning.set("expressions", expanded)
 
 
@@ -146,7 +147,7 @@ def expand_returning_stars(statement: exp.Expr, child_table: exp.Table, object_m
     target_names = {target_qualifier.lower(), child_table.name.lower(), "old", "new"}
 
     source_columns = None
-    source_qualifier = None
+    source_qualifier: str | None = None
     using = statement.args.get("using") if isinstance(statement, exp.Merge) else None
     if using is not None:
         source_columns = _get_table_column_names(using, object_mapping)
@@ -154,10 +155,9 @@ def expand_returning_stars(statement: exp.Expr, child_table: exp.Table, object_m
 
     expanded = []
     for expr in returning.expressions:
-        is_star = isinstance(expr, exp.Star) or (isinstance(expr, exp.Column) and isinstance(expr.this, exp.Star))
         qualifier = expr.table if isinstance(expr, exp.Column) else ""
 
-        if not is_star:
+        if not expr.is_star:
             expanded.append(expr)
         elif not qualifier:
             expanded.extend(exp.column(name, table=target_qualifier) for name in target_columns)
@@ -165,7 +165,11 @@ def expand_returning_stars(statement: exp.Expr, child_table: exp.Table, object_m
                 expanded.extend(exp.column(name, table=source_qualifier) for name in source_columns)
         elif qualifier.lower() in target_names:
             expanded.extend(exp.column(name, table=qualifier) for name in target_columns)
-        elif source_columns is not None and qualifier.lower() == source_qualifier.lower():
+        elif (
+            source_columns is not None
+            and source_qualifier is not None
+            and qualifier.lower() == source_qualifier.lower()
+        ):
             expanded.extend(exp.column(name, table=qualifier) for name in source_columns)
         else:
             expanded.append(expr)
@@ -232,7 +236,9 @@ def rewrite_returning_as_select(cte: exp.CTE, child_table: exp.Table, object_map
     return True
 
 
-def _get_table_column_names(source: exp.Expr, object_mapping: mappings.ObjectMapping) -> list[str] | None:
+def _get_table_column_names(
+    source: exp.Table | exp.Subquery, object_mapping: mappings.ObjectMapping
+) -> list[str] | None:
     """
     Get the column names of a table or a subquery, or None if they are not known.
 
@@ -240,6 +246,8 @@ def _get_table_column_names(source: exp.Expr, object_mapping: mappings.ObjectMap
     """
     if isinstance(source, exp.Subquery):
         query = source.unnest().copy()
+        if not isinstance(query, exp.Query):
+            return None
         if "*" in query.named_selects:
             query = qualify_columns.qualify_columns(query, schema=object_mapping, expand_alias_refs=False)
 
@@ -288,9 +296,9 @@ def expand_outer_table_stars_inside_lateral_subquery(
         if not isinstance(scope.expression, exp.Select):
             continue
 
-        projections = []
+        projections: list[exp.Expr] = []
         for projection in scope.expression.selects:
-            if owner := find_outer_star_owner(projection, scope):
+            if isinstance(projection, exp.Column) and (owner := find_outer_star_owner(projection, scope)):
                 columns = Resolver(owner, object_mapping).get_source_columns(projection.table, only_visible=True)
                 cols = [name for name in columns if name not in system_columns]
 

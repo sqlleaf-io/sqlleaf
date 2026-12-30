@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from typing import Any, Callable, Generic, cast
 
 import sqlglot
 from sqlglot import exp
@@ -36,7 +36,7 @@ from sqlleaf.processors.transformer.expressions.whole_row import (
 )
 from sqlleaf.processors.typing.type_annotator import annotate_statement
 from sqlleaf.registry.mappings import ObjectMapping
-from sqlleaf.typing import SqlObjectType
+from sqlleaf.typing import E, SqlObjectType
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
 from sqlleaf.util.log import transformation
@@ -82,38 +82,38 @@ def _optimizer_rules(exclude_rules: list[str]) -> list[Callable[..., exp.Expr]]:
     return [annotate_rule if getattr(r, "__name__", None) == "annotate_types" else r for r in rules]
 
 
-class BaseQueryTransformer:
+class BaseQueryTransformer(Generic[E]):
     """
     Base class holding shared transformation helpers.
     Subclasses call these helpers from their transform() method.
     """
 
-    _TRANSFORMERS = {}
-    QUERY = ""
+    _TRANSFORMERS: dict[type[Query], type[BaseQueryTransformer]] = {}
+    QUERY: type[Query]
 
     def __init__(self, query: Query) -> None:
         self.query = query
 
-    def __init_subclass__(cls, **kwargs) -> None:
+    def __init_subclass__(cls, **kwargs: Any) -> None:
         """Automatically registers subclasses when they are defined."""
         super().__init_subclass__(**kwargs)
         BaseQueryTransformer._TRANSFORMERS[cls.QUERY] = cls
 
     @classmethod
-    def from_query(cls, query: Query) -> BaseQueryTransformer:
+    def from_query(cls, query: Query) -> BaseQueryTransformer[Any]:
         """Instantiates a class from the registry by name."""
         target_class = cls._TRANSFORMERS.get(query.__class__)
         if not target_class:
             return BaseQueryTransformer(query)
         return target_class(query)
 
-    def transform(self, statement: exp.Expr) -> exp.Expr:
+    def transform(self, statement: E) -> E:
         """
         Default transformation function that subclasses override to add query-type-specific logic.
         """
         return statement
 
-    def preprocess(self, statement: exp.Expr) -> exp.Expr:
+    def preprocess(self, statement: E) -> E:
         """
         Run a set of transformations over every statement
         BEFORE the type-specific transformations.
@@ -158,10 +158,10 @@ class BaseQueryTransformer:
         if isinstance(statement, exp.Insert):
             self._replace_insert_defaults_with_values(statement)
 
-        statement = normalize_values(self.query, statement)
+        statement = cast(E, normalize_values(self.query, statement))
         return statement
 
-    def postprocess(self, statement: exp.Expr) -> exp.Expr:
+    def postprocess(self, statement: E) -> E:
         """
         Run a set of transformations over every statement
         AFTER the type-specific transformations.
@@ -181,7 +181,7 @@ class BaseQueryTransformer:
         qualifier.apply_qualify(statement, self.query.dialect, self.query.object_mapping, validate_columns)
         self._add_aliases_to_pseudocolumns(statement)
         self._add_column_names_to_insert(statement)
-        statement = self._apply_optimizations(statement, exclusion_rules)
+        statement = cast(E, self._apply_optimizations(statement, exclusion_rules))
         inline_scalar_subqueries(statement)
         # statement = self._add_missing_table_alias_columns(statement)
 
@@ -266,7 +266,7 @@ class BaseQueryTransformer:
                 inner_query = sqlglot.parse_one(sql_str, dialect=self.query.dialect)
 
                 # Wrap as subquery and replace the TableFromRows
-                subquery = inner_query.subquery()
+                subquery = exp.Subquery(this=inner_query)
                 table_from_rows.replace(subquery)
 
     @transformation
@@ -384,6 +384,8 @@ class BaseQueryTransformer:
                 continue
 
             select = table.find_ancestor(exp.Select)
+            if select is None:
+                continue
             for star in select.expressions:
                 if isinstance(star, exp.Star):
                     star.set("except_", [col.copy() for col in descriptor.expressions])
@@ -790,7 +792,10 @@ class BaseQueryTransformer:
 
         # Use the INSERT's own target, as it has been qualified by qualify(); target_info holds the original table
         child_table = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
-        table_query = query.object_mapping.get_table_or_stage(self.resolve_cte_target(child_table))
+        resolved_target = self.resolve_cte_target(child_table)
+        table_query = (
+            query.object_mapping.get_table_or_stage(resolved_target) if isinstance(resolved_target, exp.Table) else None
+        )
         if not table_query:
             raise exception.SqlLeafException(message=f"Unknown target table: {str(exp.table_name(child_table))}")
 
@@ -838,6 +843,8 @@ class BaseQueryTransformer:
             selects = [statement]
 
         for select in selects:
+            if not isinstance(select, (exp.Query, exp.Insert)):
+                continue
             for i, ins in enumerate(insert_columns):
                 # Overwrite the aliases because sqlglot may have added incorrect ones
                 projection = select.selects[i]
@@ -863,7 +870,10 @@ class BaseQueryTransformer:
             return columns
 
         # Fall back to the table's definition in the mapping
-        table_query = self.query.object_mapping.get_table_or_stage(self.resolve_cte_target(target))
+        resolved_target = self.resolve_cte_target(target)
+        table_query = (
+            self.query.object_mapping.get_table_or_stage(resolved_target) if isinstance(resolved_target, exp.Table) else None
+        )
         if not table_query:
             return []
 
@@ -922,7 +932,7 @@ class BaseQueryTransformer:
             `UPDATE x SET a = 1, (b, c) = (SELECT d, e FROM y)`
             -> names [a, b, c], expressions [1 AS a, d AS b, e AS c], FROM y
         """
-        alias_names = []
+        alias_names: list[exp.Identifier] = []
         new_expressions: list[exp.Expr] = []
         set_subquery = None
 

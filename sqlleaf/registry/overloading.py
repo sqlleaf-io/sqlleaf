@@ -164,10 +164,11 @@ def match_callable_arguments(args: list[exp.Expr], params: list[q.FunctionParam]
                 return False
 
         elif param.is_input and not isinstance(bound[i], exp.Null):
-            if param.is_output and isinstance(bound[i], exp.Column) and not bound[i].table:
+            value = bound[i]
+            if param.is_output and isinstance(value, exp.Column) and not value.table:
                 continue
 
-            if not _match_argument(bound[i], param.type):
+            if not _match_argument(value, param.type):
                 return False
 
     return True

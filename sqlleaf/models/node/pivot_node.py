@@ -18,7 +18,7 @@ class _PivotNode(NodeAttributes):
         # Keep empty strings as values to match expected test output
         f["source"] = self.source
         f["target"] = self.target
-        if self.ctx is not None:
+        if self.ctx.is_initialised:
             f["statement"] = str(self.ctx.statement_index)
         return f
 

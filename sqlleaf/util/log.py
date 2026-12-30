@@ -36,11 +36,13 @@ def transformation[F: t.Callable[..., t.Any]](func: F) -> F:
         result = func(*args, **kwargs)
         transformed = result if isinstance(result, exp.Expr) else statement
         after = _render_sql(transformed, dialect)
+
         if before != after:
             logger.debug(f"Transformed by [{func.__qualname__}]: {after}")
+
         return result
 
-    return wrapper
+    return t.cast(F, wrapper)
 
 
 def _get_statement(arguments: dict[str, t.Any]) -> exp.Expr | None:

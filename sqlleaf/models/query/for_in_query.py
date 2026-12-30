@@ -31,7 +31,8 @@ class ForInQuery(Query):
         return self.statement.expressions or []
 
     @property
-    def target(self) -> exp.Identifier | exp.Column | None:
+    def target(self) -> exp.Identifier | exp.Column:
+        assert self.statement.this is not None
         return self.statement.this
 
     @property

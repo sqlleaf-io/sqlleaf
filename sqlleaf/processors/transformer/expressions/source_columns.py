@@ -25,15 +25,15 @@ def resolve_source_columns(
 
     Pass a `cache` dict to reuse results for the same scope and alias.
     """
-    scope = find_source_scope(alias, scope)
-    if scope is None:
+    source_scope = find_source_scope(alias, scope)
+    if source_scope is None:
         return None
 
-    key = (id(scope.expression), alias)
+    key = (id(source_scope.expression), alias)
     if cache is not None and key in cache:
         return cache[key]
 
-    columns = _probe_source_columns(alias, scope, object_mapping)
+    columns = _probe_source_columns(alias, source_scope, object_mapping)
     if cache is not None:
         cache[key] = columns
 
@@ -85,11 +85,11 @@ def _build_probe(alias: str, node: exp.Expr, scope: Scope) -> exp.Select:
         elif value is not None:
             probe.set(key, value.copy())
 
-    ctes = [source.expression.parent for source in scope.cte_sources.values()]
-    ctes = _find_referenced_ctes(probe, [cte for cte in ctes if isinstance(cte, exp.CTE)])
+    parent_ctes = [source.expression.parent for source in scope.cte_sources.values()]
+    ctes = _find_referenced_ctes(probe, [cte for cte in parent_ctes if isinstance(cte, exp.CTE)])
 
     if ctes:
-        recursive = any(cte.parent.args.get("recursive") for cte in ctes)
+        recursive = any(isinstance(cte.parent, exp.With) and cte.parent.args.get("recursive") for cte in ctes)
         probe.set("with_", exp.With(expressions=[cte.copy() for cte in ctes], recursive=recursive))
 
     return probe
@@ -105,7 +105,7 @@ def _find_referenced_ctes(probe: exp.Select, ctes: list[exp.CTE]) -> list[exp.CT
     """
     by_name = {cte.alias_or_name.lower(): cte for cte in ctes}
     referenced = set()
-    pending = [probe]
+    pending: list[exp.Expr] = [probe]
 
     while pending:
         for table in pending.pop().find_all(exp.Table):

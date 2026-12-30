@@ -25,7 +25,7 @@ def unnest_values_inside_select(statement: exp.Expr) -> None:
         if alias and alias.name != VALUES_ALIAS:
             continue
 
-        wrapper = values_expr
+        wrapper: exp.Expr = values_expr
         while isinstance(wrapper.parent, exp.From):
             select = wrapper.parent.parent
             if not (isinstance(select, exp.Select) and select.parent and select.is_star):
@@ -98,7 +98,9 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
     if not isinstance(parent, (exp.Subquery, exp.From, exp.Merge)):
         return
 
-    converted = _values_to_select_expr(values, _resolve_column_names(values, dialect, parent))
+    converted: exp.Select | exp.Union | exp.Subquery = _values_to_select_expr(
+        values, _resolve_column_names(values, dialect, parent)
+    )
 
     # SELECT/UPDATE/DELETE FROM VALUES ... needs a subquery, which takes over the alias
     if isinstance(parent, (exp.From, exp.Merge)):
@@ -210,7 +212,7 @@ def rewrite_values_statement(query: Query, expression: exp.Values, statement: ex
     return statement
 
 
-def _values_to_select_expr(values: exp.Values, column_names: list[str]) -> exp.Select | exp.Union:
+def _values_to_select_expr(values: exp.Values, column_names: list[str]) -> exp.Select | exp.Union | exp.Subquery:
     """
     Convert an exp.Values into an unwrapped exp.Select or exp.Union, naming its columns with `column_names`.
 

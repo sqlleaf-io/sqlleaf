@@ -47,6 +47,9 @@ def qualify_function_columns(statement: exp.Expr, object_mapping: mappings.Objec
         ):
             function = function.expression
 
+        if function is None:
+            continue
+
         function_name = _get_alias_function_name(function)
         if function_name is None:
             continue
@@ -178,7 +181,7 @@ def _selects_whole_row(select: exp.Expr | None, name: str) -> bool:
 
 def _get_function_columns_by_type(
     source: exp.Expr,
-    function: exp.Func,
+    function: exp.Expr,
     alias: exp.Identifier,
     resolver: Resolver | None,
     annotator: CompositeTypeAnnotator | None,

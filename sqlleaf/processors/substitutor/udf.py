@@ -54,11 +54,10 @@ def inline_udf_calls(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
             Before: `SELECT hello()`
             After: `SELECT (SELECT 'Greetings!' AS greeting)`
     """
+    # TODO: improve this (without loop -> replace -> restart loop)
     visited_calls: dict[int, exp.Anonymous] = {}
-    while True:
-        node, matched_udf = _find_next_udf_call(query.statement, query.object_mapping, visited_calls)
-        if not node:
-            break
+    while found := _find_next_udf_call(query.statement, query.object_mapping, visited_calls):
+        node, matched_udf = found
 
         # Check for any DML inner statements (e.g. INSERT ... VALUES ... RETURNING)
         raw_inner = matched_udf.inner_statements
@@ -83,7 +82,7 @@ def inline_udf_calls(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
 
 def _find_next_udf_call(
     expr: exp.Expr, object_mapping: mappings.ObjectMapping, visited_calls: dict[int, exp.Anonymous]
-) -> tuple[exp.Anonymous, UserDefinedFunctionQuery] | tuple[None, None]:
+) -> tuple[exp.Anonymous, UserDefinedFunctionQuery] | None:
     """
     Searches the AST for the next UDF call that matches any of the provided UDF definitions.
     Returns the call node and the matched UDF definition.
@@ -91,22 +90,12 @@ def _find_next_udf_call(
     for node in expr.find_all(exp.Anonymous):
         if id(node) in visited_calls:
             continue
+
         best_match = object_mapping.lookup_udf_call(node, raise_on_missing=False)
         if best_match:
             return node, best_match
 
-    return None, None
-
-
-def _get_alias(call: exp.Anonymous) -> str:
-    """
-    Returns the name a UDF call used as a table is known by: its table alias, or else the function name.
-
-    Example:
-        `FROM hello() AS h` -> `h`
-        `FROM hello()` -> `hello`
-    """
-    return call.parent.alias or call.name
+    return None
 
 
 def _create_subquery_with_alias(
@@ -121,7 +110,7 @@ def _create_subquery_with_alias(
 
 
 def _transform_udf_to_subquery_if_table_reference(
-    node: exp.Anonymous, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery
+    node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery
 ) -> None:
     """
     Transforms a UDF call into a subquery when used in a FROM clause as a table.
@@ -130,6 +119,9 @@ def _transform_udf_to_subquery_if_table_reference(
         SELECT FROM hello() -> SELECT FROM (SELECT ...) AS t(name, age)
         where hello() returns (name, age)
     """
+    if not node.parent or not node.parent.parent:
+        return None
+
     outer_table = node.parent.parent
     if (
         node.parent.arg_key == "rows_from"
@@ -139,10 +131,10 @@ def _transform_udf_to_subquery_if_table_reference(
     ):
         # A single 'ROWS FROM' function is equivalent to a plain table function, so its body becomes the derived table
         outer_table.replace(exp.Subquery(this=replacement_expr, alias=outer_table.args["alias"].copy()))
-        return
+        return None
 
     if query.return_columns:
-        alias = _get_alias(node)
+        alias = node.parent.alias or node.name
         table_alias = node.parent.args.get("alias")
 
         if table_alias and table_alias.columns:
@@ -153,6 +145,7 @@ def _transform_udf_to_subquery_if_table_reference(
         replacement_expr = _create_subquery_with_alias(replacement_expr, columns, alias=alias)
 
     node.parent.replace(replacement_expr)
+    return None
 
 
 def _replace_scalar_call(target_node: exp.Expr, replacement_expr: exp.Expr) -> None:
@@ -171,7 +164,7 @@ def _replace_scalar_call(target_node: exp.Expr, replacement_expr: exp.Expr) -> N
     target_node.replace(copied)
 
 
-def _wrap_composite_return(replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> exp.Expr:
+def _wrap_composite_return(replacement_expr: exp.Select, query: UserDefinedFunctionQuery) -> exp.Select:
     """
     Wraps the projections of a scalar UDF body in `ROW(...)` so the call evaluates to a single value:
     `ROW(...)::<return type>` for a named composite type, or an uncast `ROW(...)` (an anonymous record)
@@ -184,7 +177,7 @@ def _wrap_composite_return(replacement_expr: exp.Expr, query: UserDefinedFunctio
             -> SELECT ROW('x', 'y')
     """
     return_type = query.return_type
-    if not isinstance(replacement_expr, exp.Select) or return_type is None or not query.return_columns:
+    if return_type is None or not query.return_columns:
         return replacement_expr
 
     is_record = not return_type.args.get("kind")
@@ -198,8 +191,10 @@ def _wrap_composite_return(replacement_expr: exp.Expr, query: UserDefinedFunctio
     row = exp.func("ROW", *projections, dialect=query.dialect)
     if not is_record:
         row = exp.Cast(this=row, to=return_type.copy())
+
     replacement_expr = replacement_expr.copy()
     replacement_expr.set("expressions", [row])
+
     return replacement_expr
 
 
@@ -216,10 +211,11 @@ def _get_target_node(node: exp.Anonymous) -> exp.Expr:
 
 def _resolve_returning_to_select(
     stmt: exp.Expr,
+    returning: exp.Returning,
     param_map: dict[str, exp.Expr],
     query: UserDefinedFunctionQuery,
     positional_map: dict[str, exp.Expr],
-) -> exp.Select:
+) -> exp.Expr:
     """
     Given a statement with a RETURNING clause (INSERT, UPDATE, DELETE, MERGE),
     resolve each RETURNING expression and return a SELECT expression.
@@ -234,16 +230,15 @@ def _resolve_returning_to_select(
         INSERT INTO people (age) VALUES (5), (2) RETURNING age
         → SELECT people.age FROM people
     """
-    returning_node = stmt.args.get("returning")
     if isinstance(stmt, exp.Insert) and isinstance(stmt.expression, exp.Values):
-        # TODO: this shouldn't be the select expr, but just direct lineage from the target column to the returning column
+        # TODO: is this still needed if the cols are qualified already?
         # For INSERT ... VALUES ... RETURNING, select the RETURNING columns from the target table.
-        table = stmt.find(exp.Table)
-        returning_select = exp.select(*[r.copy() for r in returning_node.expressions]).from_(table.copy())
+        table = ex.get_table(stmt)
+        returning_select = exp.select(*[r.copy() for r in returning.expressions]).from_(table.copy())
         return substitute_parameters(returning_select, query.object_mapping, param_map, positional_map)
 
     resolved = []
-    for ret_col in returning_node.expressions:
+    for ret_col in returning.expressions:
         # Apply parameter substitution on the returned expression
         resolved.append(substitute_parameters(ret_col.copy(), query.object_mapping, param_map, positional_map))
 
@@ -255,7 +250,7 @@ def _transform_inner_query(
     param_map: dict[str, exp.Expr],
     query: UserDefinedFunctionQuery,
     positional_map: dict[str, exp.Expr],
-) -> exp.Expr:
+) -> exp.Expr | exp.Select:
     """
     Performs replacement and transformations over a UDF's inner query.
 
@@ -267,8 +262,8 @@ def _transform_inner_query(
             → SELECT people.age FROM people
     """
     # handle INSERT/UPDATE/DELETE/MERGE ... RETURNING inside a UDF body
-    if isinstance(stmt, exp.DML) and stmt.args.get("returning"):
-        return _resolve_returning_to_select(stmt, param_map, query, positional_map)
+    if isinstance(stmt, exp.DML) and (returning := stmt.args.get("returning")):
+        return _resolve_returning_to_select(stmt, returning, param_map, query, positional_map)
 
     if isinstance(stmt, exp.Values):
         stmt = normalize_values(query, stmt)
@@ -305,10 +300,14 @@ def _apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query:
     if isinstance(target_node.parent, exp.Table):
         logger.debug("Applying Table reference replacement")
         _transform_udf_to_subquery_if_table_reference(target_node, replacement_expr, query)
+
     elif not (is_postgres and _inline_composite_udf_access(target_node, replacement_expr, query)):
         logger.debug("Applying Scalar call replacement")
         statement = target_node.root()
-        _replace_scalar_call(target_node, _wrap_composite_return(replacement_expr, query))
+        if isinstance(replacement_expr, exp.Select):
+            replacement_expr = _wrap_composite_return(replacement_expr, query)
+        _replace_scalar_call(target_node, replacement_expr)
+
         if is_postgres and query.return_type is not None and not query.return_type.args.get("kind"):
             rewrite_anonymous_row_field_access(statement, query)
 
@@ -335,6 +334,7 @@ def _replace_set_returning_access(
         row_select = _wrap_composite_return(body, query)
         row = row_select.expressions[0]
         row_select.set("expressions", [exp.alias_(row.this if isinstance(row, exp.Cast) else row, "r")])
+
     alias = ex.attach_derived_table(select, row_select, query.name.split(".")[-1].lower())
 
     accesses = [
@@ -346,6 +346,7 @@ def _replace_set_returning_access(
         )
         for field in fields
     ]
+
     _replace_field_access(item, accesses, fields)
 
 
@@ -396,7 +397,9 @@ def _get_accessed_fields(dot: exp.Dot, item: exp.Expr, query: UserDefinedFunctio
         return [field for field in fields if field.name == dot.expression.name]
 
     host = item.parent
-    if item.arg_key == "expressions" and (isinstance(host, (exp.Select, exp.Tuple)) or ex.is_row_function(host)):
+    if item.arg_key == "expressions" and (
+        isinstance(host, (exp.Select, exp.Tuple)) or (host is not None and ex.is_row_function(host))
+    ):
         return fields
     return []
 
@@ -456,7 +459,7 @@ def _build_field_value(
     return select.subquery(copy=False)
 
 
-def _replace_field_access(item: exp.Expr, values: list[exp.Dot | exp.Subquery], fields: list[exp.Identifier]) -> None:
+def _replace_field_access(item: exp.Expr, values: t.Sequence[exp.Expr], fields: list[exp.Identifier]) -> None:
     """
     Replaces a field access with the values read from the UDF body: one value per accessed field,
     aliased with the field name when directly in a select list so the output column keeps its name.
@@ -466,14 +469,17 @@ def _replace_field_access(item: exp.Expr, values: list[exp.Dot | exp.Subquery], 
         `SELECT (get_pairs()).a` -> `SELECT (SELECT 'x') AS a`
     """
     host = item.parent
+    if not host or not item.index:
+        return
 
+    replacements: list[exp.Expr] = list(values)
     if isinstance(host, exp.Select):
-        values = [exp.Alias(this=value, alias=field.copy()) for value, field in zip(values, fields)]
+        replacements = [exp.Alias(this=value, alias=field.copy()) for value, field in zip(values, fields)]
 
-    if len(values) == 1:
-        item.replace(values[0])
+    if len(replacements) == 1:
+        item.replace(replacements[0])
     else:
-        host.set("expressions", host.expressions[: item.index] + values + host.expressions[item.index + 1 :])
+        host.set("expressions", host.expressions[: item.index] + replacements + host.expressions[item.index + 1 :])
 
 
 def _inline_composite_udf_access(call: exp.Expr, body: exp.Expr, query: UserDefinedFunctionQuery) -> bool:

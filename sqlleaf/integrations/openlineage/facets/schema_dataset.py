@@ -6,8 +6,9 @@ from dataclasses import field as dataclass_field
 
 from sqlglot import exp
 
-from sqlleaf.integrations.openlineage.facets.constants import PRODUCER, SCHEMA_DATASET_SCHEMA_URL
+from sqlleaf import exception
 from sqlleaf.core import Lineage
+from sqlleaf.integrations.openlineage.facets.constants import PRODUCER, SCHEMA_DATASET_SCHEMA_URL
 from sqlleaf.models.query import CTASQuery, TableQuery
 
 
@@ -54,12 +55,17 @@ def schema_dataset_facets(lin: Lineage, namespace: str, producer: str = PRODUCER
         if not isinstance(query, (TableQuery, CTASQuery)):
             continue
 
-        table = query.target_info.expression
+        table = query.get_target_as_table()
         name = _table_name_from_expression(table)
-        fields = [
-            SchemaField(name=column.name, type=column.kind.sql(dialect=query.dialect), ordinal_position=position)
-            for position, column in enumerate(query.get_column_defs(), start=1)
-        ]
+
+        fields: list[SchemaField] = []
+        for position, column in enumerate(query.get_column_defs(), start=1):
+            if column.kind is None:
+                raise exception.InvalidQueryError(message=f"Column {column.name} cannot have a missing data type.")
+
+            fields.append(
+                SchemaField(name=column.name, type=column.kind.sql(dialect=query.dialect), ordinal_position=position)
+            )
         facets[name] = SchemaDatasetFacet(producer=producer, namespace=namespace, fields=fields)
     return facets
 

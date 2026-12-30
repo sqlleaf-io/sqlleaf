@@ -115,7 +115,7 @@ class RedshiftGenerator(BaseGenerator):
     def _process_column_other(
         self, expr: exp.Column, gen_ctx: GeneratorContext, pos_ctx: PositionContext
     ) -> t.Iterator[EdgeToCreate]:
-        source_info: SourceInfo = gen_ctx.query.source_info
+        source_info: SourceInfo = gen_ctx.query.get_source_info()
 
         if SqlObjectType.type_has_no_column_defs(source_info.type):
             # A filename from COPY/UNLOAD
