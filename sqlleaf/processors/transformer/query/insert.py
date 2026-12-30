@@ -63,7 +63,7 @@ class InsertTransformer(BaseQueryTransformer[exp.Insert]):
                 table_columns = table.get_column_defs()
 
                 for column, value in defaults:
-                    self._replace_default_with_value(value, column, table_columns)
+                    value.replace(self._get_default_value(value, column, table_columns))
 
                 values = statement.expression.expressions
 
