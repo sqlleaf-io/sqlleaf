@@ -53,7 +53,7 @@ def resolve_execute_statement(
         SELECT 1;
     """
     plan_table = exp.to_table(execute_name)
-    matched_prepare = object_mapping.lookup_prepare_query(plan_table, raise_on_missing=False)
+    matched_prepare = object_mapping.try_lookup_query(kind="prepare", obj=plan_table)
 
     if not matched_prepare:
         raise exception.MappingError(message=f"Could not find PREPARE statement for plan: {execute_name}")

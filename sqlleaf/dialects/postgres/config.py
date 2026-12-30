@@ -2,6 +2,7 @@ import logging
 
 from sqlglot import exp
 from sqlglot.dialects import postgres
+from sqlglot.dialects.dialect import Dialect
 
 from sqlleaf.dialects.config import DialectConfig
 from sqlleaf.dialects.postgres.functions import FUNCTIONS, TRANSFORM_ONLY, VARIADIC_FUNCTIONS
@@ -95,12 +96,12 @@ postgres.Postgres.PSEUDOCOLUMNS = {c.upper() for c in PostgresConfig.PSEUDOCOLUM
 postgres.Postgres.TABLE_PSEUDOCOLUMNS = {c.upper() for c in PostgresConfig.PSEUDOCOLUMNS.keys()}
 
 
-def _is_pseudocolumn_in_scope(self: postgres.Postgres, name: str, column: exp.Column, query: exp.Expr) -> bool:
+def _is_pseudocolumn_in_scope(self: Dialect, name: str, column: exp.Column, query: exp.Expr) -> bool:
     return bool(column.table)
 
 
 # Only columns with an explicit table become pseudocolumns. The star exclusion is preserved.
-postgres.Postgres.pseudocolumn_in_scope = _is_pseudocolumn_in_scope
+postgres.Postgres.pseudocolumn_in_scope = _is_pseudocolumn_in_scope  # type: ignore[method-assign]
 
 # Prevents pseudocolumns from being included in 'SELECT *' expansions
 postgres.Postgres.EXCLUDES_PSEUDOCOLUMNS_FROM_STAR = True

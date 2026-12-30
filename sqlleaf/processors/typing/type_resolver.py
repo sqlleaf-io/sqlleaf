@@ -17,7 +17,7 @@ def lookup_composite_fields(data_type: exp.DataType | None, mapping: ObjectMappi
     table = get_composite_table(data_type)
     if table is None:
         return None
-    query = mapping.lookup_composite_query(table)
+    query = mapping.try_lookup_composite_query(table)
     return query.get_column_defs() if query is not None else None
 
 

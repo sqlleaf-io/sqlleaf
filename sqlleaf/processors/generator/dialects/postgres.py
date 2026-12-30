@@ -7,7 +7,6 @@ import typing as t
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope
 
-from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import (
     ColumnNode,
@@ -20,7 +19,7 @@ from sqlleaf.models.row_constructor import RowConstructor
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.util import expression as ex
-from sqlleaf.util.scope import get_lateral_source, get_subquery_scope, is_null_extended
+from sqlleaf.util.scope import get_subquery_scope, is_null_extended
 
 logger = logging.getLogger("sqlleaf")
 
@@ -142,8 +141,6 @@ class PostgresGenerator(BaseGenerator):
         # Ensure the sequence exists
         seq_table = exp.table_(table=seq_name, db=seq_schema)
         seq_query = gen_ctx.query.object_mapping.lookup_sequence_query(table=seq_table)
-        if not seq_query:
-            raise exception.MappingError(f"Sequence '{seq_name_expr.name}' not found.")
 
         subkind = seq_query.property
         gen_ctx = gen_ctx.replace(new_data_type=exp.DataType.build("INT"))

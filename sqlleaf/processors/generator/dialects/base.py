@@ -766,7 +766,9 @@ class BaseGenerator:
         new_node: n.TargetNodeType
         match object_type:
             case SqlObjectType.FILE:
-                file_format = t.cast(CopyQuery | PutQuery | UnloadQuery, gen_ctx.query.get_original_self()).parameters.file_format
+                file_format = t.cast(
+                    CopyQuery | PutQuery | UnloadQuery, gen_ctx.query.get_original_self()
+                ).parameters.file_format
                 new_node = (
                     n
                     .FileColumnNode(
@@ -780,9 +782,7 @@ class BaseGenerator:
 
             case SqlObjectType.STAGE:
                 stage_expression = expr.this if isinstance(expr, exp.Table) else expr
-                stage_query = gen_ctx.query.object_mapping.lookup_stage_query(
-                    table=t.cast(exp.Table, expr), raise_on_missing=False
-                )
+                stage_query = gen_ctx.query.object_mapping.try_lookup_query(kind="stage", obj=t.cast(exp.Table, expr))
                 new_node = (
                     n
                     .StageColumnNode(

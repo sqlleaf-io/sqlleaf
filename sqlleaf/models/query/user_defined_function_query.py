@@ -180,10 +180,7 @@ def _extract_return_info(
                     return_type = exp.DataType.build("NULL")
                 else:
                     target_table = exp.to_table(return_type_sql)
-                    found_query: Query | None = object_mapping.lookup_type_query(target_table, raise_on_missing=False)
-                    if not found_query:
-                        found_query = object_mapping.lookup_table_query(target_table, raise_on_missing=False)
-
+                    found_query: Query | None = object_mapping.try_lookup_composite_query(target_table)
                     if found_query:
                         return_columns = found_query.get_column_defs()
 

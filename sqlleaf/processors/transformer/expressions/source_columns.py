@@ -158,7 +158,7 @@ def _is_known_empty(node: exp.Expr, relation: exp.Expr | Scope, object_mapping: 
         if node.alias_column_names:
             return False
 
-        query = object_mapping.lookup_table_query(relation, raise_on_missing=False)
+        query = object_mapping.try_lookup_table_query(relation)
         if query is not None and not query.get_column_defs():
             return True
 

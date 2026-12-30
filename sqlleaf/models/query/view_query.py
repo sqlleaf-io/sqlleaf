@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf import exception
-from sqlleaf.models.query import CTASQuery, TableQuery, Query
+from sqlleaf.models.query import CTASQuery, Query, TableQuery
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TargetInfo
@@ -76,7 +76,9 @@ class ViewQuery(Query[exp.Create]):
         """
         base = self._get_base_query()
         if base is None:
-            raise exception.InvalidQueryError(message=f"View {self.get_target_as_table().sql()} has no known base table")
+            raise exception.InvalidQueryError(
+                message=f"View {self.get_target_as_table().sql()} has no known base table"
+            )
         if isinstance(base, ViewQuery):
             return base.get_updatable_base_table()
         return base.get_target_as_table()
@@ -108,4 +110,4 @@ class ViewQuery(Query[exp.Create]):
 
     def _get_base_query(self) -> CTASQuery | TableQuery | ViewQuery:
         from_table = self.get_source_info().expression.args["from_"].this
-        return self.object_mapping.lookup_table_query(table=from_table, raise_on_missing=True)
+        return self.object_mapping.lookup_table_query(table=from_table)

@@ -12,6 +12,7 @@ from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.util import column
 from sqlleaf.util.log import transformation
+from sqlleaf.util.scope import resolve_cte_target_table
 
 EXCLUDED_PSEUDO_TABLE_NAME = "EXCLUDED"
 
@@ -149,7 +150,6 @@ class UpdateTransformer(BaseQueryTransformer[exp.Update | exp.Insert]):
             `note text DEFAULT 'dflt'` -> `'dflt'`
         """
         table_query = self.query.object_mapping.lookup_table_query(table=self.query.get_target_as_table())
-        assert table_query is not None
         col_def = next(c for c in table_query.get_column_defs() if c.name == column_name)
         return column.get_column_default_expression(col_def)
 
@@ -201,8 +201,8 @@ class UpdateTransformer(BaseQueryTransformer[exp.Update | exp.Insert]):
         according to the table's default column values.
         """
         query = self.query
-        child_table = query.get_target_as_table()
-        table_query = query.object_mapping.lookup_table_query(table=child_table)
+        child_table = resolve_cte_target_table(statement.this, statement) or statement.this
+        table_query = query.object_mapping.lookup_table_query(child_table)
         if not table_query:
             return
 

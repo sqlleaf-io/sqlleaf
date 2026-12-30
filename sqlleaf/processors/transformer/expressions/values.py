@@ -173,7 +173,8 @@ def _apply_mysql_insert_defaults(query: Query, values: exp.Values, statement: ex
     Returns the target column names when an empty VALUES() was expanded, otherwise an empty list.
     """
     columns: list[str] = []
-    table_query = query.object_mapping.lookup_table_query(table=query.get_target_as_table(), raise_on_missing=False)
+    target = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
+    table_query = query.object_mapping.lookup_table_query(target)
     if table_query:
         table_columns = table_query.get_column_defs()
 

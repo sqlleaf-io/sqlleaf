@@ -73,7 +73,9 @@ def _find_equalities(statement: exp.Expr) -> list[exp.EQ]:
     Example: `UPDATE t SET a = 1 FROM s JOIN u ON s.id = u.id` returns [EQ(a, 1), EQ(s.id, u.id)]
     """
     set_assignments = [e for u in statement.find_all(exp.Update) for e in u.expressions if isinstance(e, exp.EQ)]
-    join_conditions = [e for j in statement.find_all(exp.Join) if j.args.get("on") for e in j.args["on"].find_all(exp.EQ)]
+    join_conditions = [
+        e for j in statement.find_all(exp.Join) if j.args.get("on") for e in j.args["on"].find_all(exp.EQ)
+    ]
     return set_assignments + join_conditions
 
 
@@ -521,7 +523,7 @@ class BaseQueryTransformer(Generic[E]):
                     values_node = from_.this
 
                 if values_node is not None:
-                    rewrite_values_statement(self.query, expression=values_node, statement=cte_expr)
+                    rewrite_values_statement(self.query, expr=values_node, statement=cte_expr)
                 else:
                     normalize_values(self.query, cte_expr.this)
 
@@ -553,8 +555,10 @@ class BaseQueryTransformer(Generic[E]):
         if not (isinstance(values, exp.Values) or is_default_values):
             return
 
-        child_table = query.get_target_as_table()
-        table_query = query.object_mapping.lookup_table_query(table=child_table)
+        target = statement.this
+        child_table = target.this if isinstance(target, exp.Schema) else target
+        child_table = resolve_cte_target_table(child_table, statement) or child_table
+        table_query = query.object_mapping.lookup_table_query(child_table)
         if not table_query:
             return
 
@@ -1007,7 +1011,19 @@ class BaseQueryTransformer(Generic[E]):
         if not isinstance(view_table, exp.Table):
             return
 
-        view = self.query.object_mapping.lookup_table_query(table=view_table, raise_on_missing=False)
+        # A target that names a CTE is looked up through the base table that the CTE reads from
+        if base_table := resolve_cte_target_table(view_table, statement):
+            ctes = statement.args["with_"].expressions if statement.args.get("with_") else []
+            is_cte = not view_table.db and any(cte.alias_or_name == view_table.name for cte in ctes)
+            if is_cte:
+                if isinstance(statement, (exp.Insert, exp.Update)):
+                    # An INSERT or UPDATE keeps the CTE as its target so that the lineage flows through the CTE's columns
+                    return
+
+                view_table = base_table
+                statement.set("this", view_table)
+
+        view = self.query.object_mapping.try_lookup_table_query(view_table)
         if view is None:
             return
 

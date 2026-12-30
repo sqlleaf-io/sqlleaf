@@ -481,16 +481,17 @@ def find_inherited_columns(
     """
     inherited_column_nodes = []
     table = column_node.as_table()
-    table_query = gen_ctx.query.object_mapping.lookup_table_query(table=table)
 
-    # Collect any columns from inherited tables with the same name
-    for inh_table in getattr(table_query, "inherited_by", []):
-        col_def = [c for c in inh_table.get_column_defs() if c.name == column_node.name][0]
-        col = column_def_to_column(column_def=col_def, parent_table=inh_table.get_target_as_table())
-        col_ctx = gen_ctx.replace(expr=col, scope=None)  # Remove the node so that the column isn't renamed
-        for edge in generator.process_column(col, col_ctx, pos_ctx):
-            inh_node_attrs = edge.parent
-            inherited_column_nodes.append(inh_node_attrs)
+    if table_query := gen_ctx.query.object_mapping.try_lookup_table_query(table):
+        # Collect any columns from inherited tables with the same name
+        for inh_table in table_query.inherited_by:
+            col_def = [c for c in inh_table.get_column_defs() if c.name == column_node.name][0]
+            col = column_def_to_column(column_def=col_def, parent_table=inh_table.get_target_as_table())
+            col_ctx = gen_ctx.replace(expr=col, scope=None)  # Remove the node so that the column isn't renamed
+
+            for edge in generator.process_column(col, col_ctx, pos_ctx):
+                inh_node_attrs = edge.parent
+                inherited_column_nodes.append(inh_node_attrs)
 
     return inherited_column_nodes
 
@@ -734,7 +735,7 @@ def check_for_trigger(table: exp.Expr, object_mapping: mappings.ObjectMapping) -
     if not isinstance(table, exp.Table):
         return False
 
-    if trigger := object_mapping.lookup_trigger_query(table=table, raise_on_missing=False):
+    if trigger := object_mapping.try_lookup_query(kind="trigger", obj=table):
         if getattr(trigger, "timing", None) == "INSTEAD OF":
             logger.debug(
                 "Skipping lineage for all columns of table '%s' since trigger '%s' overrides it."

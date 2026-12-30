@@ -29,12 +29,12 @@ def qualify_sequence_names(statement: exp.Expr, object_mapping: mappings.ObjectM
 
         seq_name = args[0].name
         temporary_schema = object_mapping.temporary_schema
-        if temporary_schema and object_mapping.lookup_sequence_query(
-            table=exp.table_(seq_name, db=temporary_schema), raise_on_missing=False
+        if temporary_schema and object_mapping.try_lookup_query(
+            kind="sequence", obj=exp.table_(seq_name, db=temporary_schema)
         ):
             schema = temporary_schema
-        elif object_mapping.lookup_sequence_query(
-            table=exp.table_(seq_name, db=object_mapping.current_user_schema), raise_on_missing=False
+        elif object_mapping.try_lookup_query(
+            kind="sequence", obj=exp.table_(seq_name, db=object_mapping.current_user_schema)
         ):
             schema = object_mapping.current_user_schema
 
@@ -162,7 +162,7 @@ def _qualify(
             if (
                 isinstance(table.this, exp.Anonymous)
                 and table.alias_column_names
-                and object_mapping.lookup_udf_query(table, raise_on_missing=False)
+                and object_mapping.try_lookup_query(kind="udf", obj=table)
             ):
                 lateral = exp.Lateral(this=table.this, alias=table.args["alias"].copy())
                 table.replace(lateral)
@@ -277,7 +277,7 @@ def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_m
             if table.db or not table.name or table.name in cte_names:
                 break
 
-            if object_mapping.lookup_table_query(table=exp.table_(table.name, db=schema), raise_on_missing=False):
+            if object_mapping.try_lookup_table_query(exp.table_(table.name, db=schema)):
                 table.set("db", exp.to_identifier(schema))
 
 

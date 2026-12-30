@@ -22,12 +22,14 @@ def test__delete_output_into_fails(holder):
         assert h.paths == []
     assert e.value.args[0].startswith("Invalid expression / Unexpected token.")
 
+
 def test__delete_top(holder):
     sql = """
     CREATE TABLE t1 (id INT, val INT);
     DELETE TOP (1) FROM t1 WHERE id > 0;
     """
     h = holder(sql=sql, dialect=DIALECT)
+    assert h.holders[1].transformed.statement.sql(dialect=DIALECT) == "DELETE TOP(1) FROM master.dbo.t1"
 
     assert h.paths == []
 
@@ -69,6 +71,7 @@ def test__delete_output_into_without_where(holder):
         ["column[master.dbo.t1.id]", "column[master.dbo.t2.id]"],
         ["column[master.dbo.t1.val]", "column[master.dbo.t2.val]"],
     ]
+
 
 def test__delete_where_exists(holder):
     sql = """

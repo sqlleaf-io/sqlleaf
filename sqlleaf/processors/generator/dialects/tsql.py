@@ -5,7 +5,6 @@ import typing as t
 
 from sqlglot import exp
 
-from sqlleaf import exception
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.node import FunctionNode, SequenceNode
 from sqlleaf.processors.generator.dialects.base import BaseGenerator, EdgeToCreate, singledispatchmethodlogger
@@ -41,7 +40,6 @@ class TSQLGenerator(BaseGenerator):
         """
         seq_table = exp.table_(table=expr.this.name, db=expr.this.db)
         seq_query = gen_ctx.query.object_mapping.lookup_sequence_query(table=seq_table)
-        assert seq_query is not None
 
         # TODO: remove asserts
         seq_target = seq_query.get_target_info().expression

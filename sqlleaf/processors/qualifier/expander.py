@@ -100,7 +100,7 @@ def expand_output_star(query: Query, statement: exp.Expr) -> None:
     if not returning or not returning.args.get("into"):
         return
 
-    table_query = query.object_mapping.lookup_table_query(table=query.get_target_as_table())
+    table_query = query.object_mapping.lookup_table_query(query.get_target_as_table())
     if not table_query:
         return
 
@@ -255,7 +255,7 @@ def _get_table_column_names(
         names = query.named_selects
         return None if "*" in names else names
 
-    table_query = object_mapping.lookup_table_query(source, raise_on_missing=False)
+    table_query = object_mapping.lookup_table_query(source)
     if not table_query:
         return None
 

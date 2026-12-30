@@ -148,9 +148,7 @@ def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
         table_name = column.table
 
         if table_name:
-            table_query = query.object_mapping.lookup_table_query(
-                table=exp.to_table(table_name), raise_on_missing=False
-            )
+            table_query = query.object_mapping.try_lookup_table_query(exp.to_table(table_name))
             if not table_query:
                 variable = query.object_mapping.variables.get_variable(table_name, raise_on_missing=False)
                 if variable is not None and isinstance(variable, exp.Query):

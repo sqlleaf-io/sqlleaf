@@ -224,7 +224,7 @@ def test__system_function_ts_token_type(holder):
 def test__system_objects_unknown_table():
     om = mappings.ObjectMapping(dialect=DIALECT)
 
-    assert om.lookup_table_query(exp.to_table("pg_catalog.not_a_table"), raise_on_missing=False) is None
+    assert om.try_lookup_table_query(exp.to_table("pg_catalog.not_a_table")) is None
     assert om.find(exp.to_table("pg_catalog.not_a_table"), raise_on_missing=False) is None
 
 
