@@ -104,10 +104,10 @@ def replace_variables_in_expression(statement: exp.Expr, query: Query) -> None:
         Result: `SELECT 'abc'`
     """
 
-    def _as_subquery(expression: exp.Query) -> exp.Subquery:
-        if isinstance(expression, exp.Subquery):
-            return expression
-        return expression.subquery(copy=False)
+    def _as_subquery(expr: exp.Query) -> exp.Subquery:
+        if isinstance(expr, exp.Subquery):
+            return expr
+        return expr.subquery(copy=False)
 
     # Skip replacement of variables *inside* inner block statements; these are done for each individual statement later.
     if isinstance(

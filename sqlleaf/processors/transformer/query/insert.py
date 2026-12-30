@@ -139,13 +139,13 @@ class InsertTransformer(BaseQueryTransformer[exp.Insert]):
         }
 
     @staticmethod
-    def _extract_value_lists(expression: exp.Expression) -> list[list[exp.Expression]]:
+    def _extract_value_lists(expr: exp.Expr) -> list[list[exp.Expr]]:
         """
         Handles exp.Tuple, exp.Select, and exp.Union.
         """
         values_lists = []
-        if isinstance(expression, exp.Tuple):
-            values_lists = [expression.expressions]
-        elif isinstance(expression, exp.Select):
-            values_lists = [[s.unalias() for s in expression.expressions]]
+        if isinstance(expr, exp.Tuple):
+            values_lists = [expr.expressions]
+        elif isinstance(expr, exp.Select):
+            values_lists = [[s.unalias() for s in expr.expressions]]
         return values_lists
