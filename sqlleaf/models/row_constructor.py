@@ -5,10 +5,11 @@ from dataclasses import dataclass, field
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
+from sqlleaf import exception
+from sqlleaf.processors.typing import type_resolver as ts
+from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util import expression
 from sqlleaf.util.types import is_composite_type
-from sqlleaf.registry.mappings import ObjectMapping
-from sqlleaf.processors.typing import type_resolver as ts
 
 
 @dataclass
@@ -120,6 +121,13 @@ class RowConstructor:
         Example: given `ROW(a, b)::t` with `t(x, y)`: `"y"` -> 1, `"z"` -> None
         """
         names = self.field_names
+        if name not in names:
+            if self.cast is not None and not self.field_defs:
+                exception.raise_error(
+                    exception.MappingError,
+                    f"Could not find type '{self.cast.to.sql()}'. Did you forget to define a 'CREATE TYPE' statement?",
+                )
+            exception.raise_error(exception.MappingError, f"Field '{name}' not found in '{self.node.sql()}'.")
         return names.index(name)
 
     def extract_field(self, index: int) -> exp.Expr:

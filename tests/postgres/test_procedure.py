@@ -413,14 +413,14 @@ def test_call_missing_out_param_raises(holder):
     assert "No matching procedure signatures found" in str(exc_info.value)
 
 
-def test_call_unknown_procedure_does_not_raise(holder):
+def test_call_unknown_procedure_raises(holder):
     sql = """
     CREATE TABLE target (name TEXT);
     CALL missing(1);
     """
-    h = holder(sql=sql, dialect=DIALECT)
-
-    assert len(h.nodes) == 0
+    with pytest.raises(exception.MappingError) as exc_info:
+        holder(sql=sql, dialect=DIALECT)
+    assert "Could not find procedure 'missing'" in str(exc_info.value)
 
 
 def test_call_arg_type_mismatch_raises(holder):

@@ -3,6 +3,7 @@ import sys
 
 import pytest
 
+from sqlleaf.exception import MappingError
 from sqlleaf.models.query import TypeQuery
 from tests.new_fixtures import holder as holder
 
@@ -102,8 +103,10 @@ def test_type_range(holder):
 
     -- INSERT INTO my_time (t) SELECT '[11:10, 23:00]'::timerange;
     """
-    h = holder(sql=sql, dialect=DIALECT)
-    assert len(h.collected_queries.unsupported) == 1
+    with pytest.raises(MappingError) as e:
+        h = holder(sql=sql, dialect=DIALECT)
+        assert e.value.args[0] == "Could not find type 'timerange'. Did you forget to define a 'CREATE TYPE' statement?"
+        assert len(h.collected_queries.unsupported) == 1
 
 
 # Unsupported syntax

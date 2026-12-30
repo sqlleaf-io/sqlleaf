@@ -22,6 +22,7 @@ from sqlleaf.registry.overloading import (
 from sqlleaf.registry.variables import Variables
 from sqlleaf.typing import TableFormat
 from sqlleaf.util import expression
+from sqlleaf.util.types import get_composite_table
 
 ColumnMapping = dict | str | list
 
@@ -78,7 +79,55 @@ class ObjectMapping(MappingSchema):
         if isinstance(query, (q.CTASQuery | q.TableQuery | q.ViewQuery)):
             self._add_table_query(query=query, column_mapping=column_mapping)
         else:
+            if self._is_duplicate_definition(query):
+                return
+
             self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect)
+
+    def _is_duplicate_definition(self, query: q.Query) -> bool:
+        """
+        Check whether a schema, sequence, type, function or procedure is already defined, raising unless
+        'IF NOT EXISTS' or 'OR REPLACE' is used.
+        """
+        if query.kind not in ("schema", "sequence", "type", "udf", "procedure"):
+            return False
+
+        existing = self.try_lookup_query(kind=query.kind, obj=query.get_target_as_table())
+        if existing is None:
+            return False
+
+        if query.kind in ("udf", "procedure"):
+            if not any(_has_same_parameter_types(e, query) for e in existing):
+                return False
+
+        statement = query.statement
+        if statement.args.get("replace"):
+            return False
+
+        if not statement.args.get("exists"):
+            exception.raise_error(
+                exception.MappingError,
+                f"{query.kind.capitalize()} '{query.get_target_as_table().sql()}' already exists.",
+            )
+
+        return True
+
+    def _check_column_types_exist(self, query: q.TableQuery) -> None:
+        """
+        Raise if a column uses a user-defined type that has not been defined.
+
+        Example: `CREATE TABLE t (b missing_type)` raises a MappingError.
+        """
+        for column_def in query.get_column_defs():
+            type_table = get_composite_table(column_def.args.get("kind"))
+            if type_table is not None and type_table.name.lower() == "record":
+                continue
+
+            if type_table is not None and self.try_lookup_composite_query(type_table) is None:
+                exception.raise_error(
+                    exception.MappingError,
+                    f"Could not find type '{type_table.sql()}'. Did you forget to define a 'CREATE TYPE' statement?",
+                )
 
     def _add_table_query(
         self, query: q.CTASQuery | q.TableQuery | q.ViewQuery, column_mapping: ColumnMapping | None = None
@@ -87,6 +136,9 @@ class ObjectMapping(MappingSchema):
         Add a table, view or CTAS query to the mapping.
         """
         table = query.get_target_as_table()
+
+        if isinstance(query, q.TableQuery):
+            self._check_column_types_exist(query)
 
         if isinstance(query, (q.CTASQuery, q.TableQuery)):
             if self.try_lookup_query(kind="table", obj=table) is not None:

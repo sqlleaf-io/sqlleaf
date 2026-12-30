@@ -374,6 +374,10 @@ def resolve_call_statements(query: CallQuery) -> tuple[list[exp.Expr], dict[str,
     resolved_args = _resolve_call_args(query)
     matched_proc = query.object_mapping.lookup_procedure_call(query, args=resolved_args)
     if not matched_proc:
+        exception.raise_error(
+            exception.MappingError,
+            f"Could not find procedure '{query.name}'. Did you forget to define a 'CREATE PROCEDURE' statement?",
+        )
         return [], {}
 
     logger.debug(f"Substituting CALL query '{query.name}' with procedure body")
