@@ -40,6 +40,7 @@ from sqlleaf.typing import E, SqlObjectType
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
 from sqlleaf.util.log import transformation
+from sqlleaf.util.scope import resolve_cte_target_table
 
 logger = logging.getLogger("sqlleaf")
 
@@ -386,6 +387,7 @@ class BaseQueryTransformer(Generic[E]):
             select = table.find_ancestor(exp.Select)
             if select is None:
                 continue
+
             for star in select.expressions:
                 if isinstance(star, exp.Star):
                     star.set("except_", [col.copy() for col in descriptor.expressions])
@@ -522,32 +524,8 @@ class BaseQueryTransformer(Generic[E]):
                     normalize_values(self.query, cte_expr.this)
 
             # Replace the DML statement with a SELECT of its RETURNING expressions
-            self._convert_writable_cte_to_select(statement=cte_expr, child_table=cte_expr.find(exp.Table))
-
-    @transformation
-    def _convert_writable_cte_to_select(self, statement: exp.CTE, child_table: exp.Table) -> None:
-        """
-        Given a writable CTE (INSERT/UPDATE/DELETE/MERGE .. RETURNING ..), replace the whole DML statement with a
-        SELECT of its RETURNING expressions from the target table. The stars are first expanded in place by the
-        expander, as sqlglot's qualify() cannot expand them.
-        See _transform_inner_ctes for details.
-
-        For example, the query:
-            INSERT INTO fruit.raw (name)
-            SELECT 'orange' AS name
-            RETURNING UPPER(name) AS name
-
-        is rewritten to:
-            SELECT UPPER(name) AS name
-            FROM fruit.raw
-
-        Note that:
-        MERGE RETURNING * returns all columns from source and target
-        UPDATE RETURNING * returns all columns from target
-        INSERT RETURNING * returns all columns from target
-        DELETE RETURNING * returns all columns from target
-        """
-        expander.rewrite_returning_as_select(statement, child_table, self.query.object_mapping)
+            table = cte_expr.find(exp.Table)
+            expander.rewrite_returning_as_select(cte_expr, table, self.query.object_mapping)
 
     @transformation
     def _replace_insert_defaults_with_values(self, statement: exp.Insert) -> None:
@@ -591,28 +569,30 @@ class BaseQueryTransformer(Generic[E]):
             # Use the associated column names from the mapping
             named_columns = [col.name for col in list(table_columns)[: len(values.expressions[0].expressions)]]
 
-        for value_expr in values.expressions:
-            if isinstance(value_expr, exp.Tuple):
-                for i, tuple_expr in enumerate(value_expr.expressions):
-                    if isinstance(tuple_expr, exp.Var) and tuple_expr.name.upper() == "DEFAULT":
-                        self._replace_default_with_value(
-                            expr=tuple_expr,
+        for row in values.expressions:
+            for i, cell in enumerate(row.expressions):
+                if isinstance(cell, exp.Var) and cell.name.upper() == "DEFAULT":
+                    cell.replace(
+                        self._get_default_value(
+                            expr=cell,
                             column_name=named_columns[i],
                             table_columns=table_columns,
                         )
+                    )
 
-    def _replace_default_with_value(
+    def _get_default_value(
         self,
         expr: exp.Expr,
         column_name: str,
         table_columns: list[exp.ColumnDef],
-    ) -> None:
+    ) -> exp.Expr:
         """
-        Replace a 'DEFAULT' expression with the column's default value or NULL.
+        Get the column's default value or NULL to replace a 'DEFAULT' expression with, or the expression itself if the column is unknown.
         """
         col_def = [col for col in table_columns if col.name == column_name]
         if col_def:
-            expr.replace(column.get_column_default_expression(col_def[0]))
+            return column.get_column_default_expression(col_def[0])
+        return expr
 
     def _get_validation_and_exclusion_rules(self, statement: exp.Expr) -> tuple[bool, list[str]]:
         """
@@ -754,24 +734,6 @@ class BaseQueryTransformer(Generic[E]):
             "ctes": ctes,
         }
 
-    def resolve_cte_target(self, target: exp.Table | exp.Schema) -> exp.Table | exp.Schema:
-        """
-        Resolve an INSERT target that names a CTE in the statement's WITH clause to the table the CTE selects from.
-        The CTE itself stays in the statement; any other target is returned unchanged.
-        """
-        table = target.this if isinstance(target, exp.Schema) else target
-        if not isinstance(table, exp.Table):
-            return target
-
-        cte = next((c for c in self.query.get_ctes() if c.alias_or_name == table.name), None)
-        if cte is None or not isinstance(cte.this, exp.Select):
-            return target
-
-        from_ = cte.this.args.get("from_")
-        if from_ and isinstance(from_.this, exp.Table):
-            return self.resolve_cte_target(from_.this)
-        return target
-
     @transformation
     def _add_column_names_to_insert(self, statement: exp.Expr) -> None:
         """
@@ -792,10 +754,10 @@ class BaseQueryTransformer(Generic[E]):
 
         # Use the INSERT's own target, as it has been qualified by qualify(); target_info holds the original table
         child_table = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
-        resolved_target = self.resolve_cte_target(child_table)
-        table_query = (
-            query.object_mapping.get_table_or_stage(resolved_target) if isinstance(resolved_target, exp.Table) else None
+        resolved_target = (
+            resolve_cte_target_table(child_table, statement) if isinstance(child_table, exp.Table) else None
         )
+        table_query = query.object_mapping.get_table_or_stage(resolved_target) if resolved_target else None
         if not table_query:
             raise exception.SqlLeafException(message=f"Unknown target table: {str(exp.table_name(child_table))}")
 
@@ -870,10 +832,8 @@ class BaseQueryTransformer(Generic[E]):
             return columns
 
         # Fall back to the table's definition in the mapping
-        resolved_target = self.resolve_cte_target(target)
-        table_query = (
-            self.query.object_mapping.get_table_or_stage(resolved_target) if isinstance(resolved_target, exp.Table) else None
-        )
+        resolved_target = resolve_cte_target_table(target, statement) if isinstance(target, exp.Table) else None
+        table_query = self.query.object_mapping.get_table_or_stage(resolved_target) if resolved_target else None
         if not table_query:
             return []
 
@@ -1032,6 +992,7 @@ class BaseQueryTransformer(Generic[E]):
         view = self.query.object_mapping.lookup_table_query(table=view_table, raise_on_missing=False)
         if view is None:
             return
+
         if self.query.object_mapping.is_system_view(view.get_target_as_table()):
             exception.raise_error(
                 exception.InvalidQueryError,
@@ -1039,6 +1000,7 @@ class BaseQueryTransformer(Generic[E]):
             )
         if not isinstance(view, ViewQuery):
             return
+
         if not view.is_automatically_updatable_view():
             exception.raise_error(
                 exception.InvalidQueryError,
@@ -1058,6 +1020,7 @@ class BaseQueryTransformer(Generic[E]):
             ]
             statement.set("this", exp.Schema(this=base_table, expressions=base_columns))
             statement.set("conflict", None)
+
         elif isinstance(statement, exp.Update):
             for eq in statement.expressions:
                 if isinstance(eq.left, exp.Column):

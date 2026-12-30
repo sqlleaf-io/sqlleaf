@@ -202,3 +202,37 @@ def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
     if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
         return build_composite_type(source)
     return None
+
+
+def resolve_cte_target_table(table: exp.Table, statement: exp.Expr) -> exp.Table | None:
+    """
+    Resolve a table named by a statement to the base table that a CTE of the statement's WITH clause reads from.
+
+    A name that is not a CTE is returned unchanged, while a CTE that does not read from a single base table resolves to None.
+    The probe SELECT lets sqlglot decide whether the name refers to a CTE, so a schema-qualified name never matches a CTE.
+
+    Example: for `WITH x AS (SELECT * FROM t) INSERT INTO x SELECT 1`, `x` resolves to the table `t`.
+    """
+    probe = exp.select("*").from_(table.copy(), copy=False)
+    if with_ := statement.args.get("with_"):
+        probe.set("with_", with_.copy())
+
+    _, source = traverse_scope(probe)[-1].selected_sources[table.alias_or_name]
+    return _find_base_table(source)
+
+
+def _find_base_table(source: exp.Table | Scope) -> exp.Table | None:
+    """
+    Find the base table behind a source, following CTE bodies and derived tables until a real table is reached.
+
+    Example: for the CTE body `SELECT * FROM c1`, where `c1` is `SELECT * FROM t`, returns the table `t`.
+    """
+    if isinstance(source, exp.Table):
+        return source
+
+    selects = get_select_scopes(source)
+    if len(selects) != 1 or not (from_ := selects[0].expression.args.get("from_")):
+        return None
+    if (entry := selects[0].selected_sources.get(from_.this.alias_or_name)) is None:
+        return None
+    return _find_base_table(entry[1])

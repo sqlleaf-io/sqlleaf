@@ -211,10 +211,12 @@ class UpdateTransformer(BaseQueryTransformer[exp.Update | exp.Insert]):
         for left, right in self._extract_assignment_pairs(statement):
             if isinstance(right, (exp.Var, exp.Column)) and right.name.upper() == "DEFAULT":
                 # Replace 'DEFAULT' with the associated column's default expression
-                self._replace_default_with_value(
-                    expr=right,
-                    column_name=left.name,
-                    table_columns=table_columns,
+                right.replace(
+                    self._get_default_value(
+                        expr=right,
+                        column_name=left.name,
+                        table_columns=table_columns,
+                    )
                 )
 
     def _extract_assignment_pairs(self, statement: exp.Update) -> t.Iterator[tuple[exp.Expr, exp.Expr]]:
