@@ -7,6 +7,8 @@ from sqlglot.parsers.postgres import PostgresParser
 from sqlleaf.dialects.plpgsql.p_classes import *
 from sqlleaf.dialects.plpgsql.p_tokenizer import TokenType
 
+ExitT = t.TypeVar("ExitT", bound=exp.Expr)
+
 
 class PlPgSQLParser(PostgresParser):
     STATEMENT_PARSERS = {
@@ -72,6 +74,16 @@ class PlPgSQLParser(PostgresParser):
         if not self._match_texts((text,), advance=advance):
             self.raise_error(f"Expected token: {text.upper()}")
 
+    def _expect_node(self, node: exp.Expr | None, message: str) -> exp.Expr:
+        """
+        Return a parsed node, reporting a parse error when it is missing.
+
+        Example: `name = self._expect_node(self._parse_id_var(), "Expected name")`
+        """
+        if node is None:
+            self.raise_error(message)
+        return t.cast(exp.Expr, node)
+
     def _parse_statement(self) -> exp.Expr | None:
         if not self._match(TokenType.LABEL_BEGIN):
             return super()._parse_statement()
@@ -85,6 +97,7 @@ class PlPgSQLParser(PostgresParser):
         statement = super()._parse_statement()
         if statement is None or not isinstance(statement, (PGBlock, PGLoop, PGForIn, PGForEach, exp.WhileBlock)):
             self.raise_error("Label can only prefix BEGIN/DECLARE blocks and LOOP/FOR/FOREACH/WHILE statements")
+            return None
 
         statement.set("label", label)
         return statement
@@ -103,28 +116,23 @@ class PlPgSQLParser(PostgresParser):
 
         def parse_item() -> exp.Expr:
             # Items are represented as identifier-like expressions
-            ident = self._parse_id_var(any_token=True)
-            if ident is None:
-                self.raise_error("Expected diagnostics item after operator")
-            return ident
+            return self._expect_node(self._parse_id_var(any_token=True), "Expected diagnostics item after operator")
 
         # Parse one-or-more pairs: <var> {:=|=} <item> [, ...]
         while True:
-            var = self._parse_id_var(any_token=True)
-            if var is None:
-                self.raise_error(
-                    "Expected variable after DIAGNOSTICS"
-                    if not pairs
-                    else "Expected variable after comma in GET DIAGNOSTICS"
-                )
-
-            pair = self._parse_named_pair(
-                var,
-                allowed_ops={TokenType.EQ, TokenType.COLON_EQ},
-                rhs_parser=parse_item,
+            var = self._expect_node(
+                self._parse_id_var(any_token=True),
+                "Expected variable after DIAGNOSTICS" if not pairs else "Expected variable after comma in GET DIAGNOSTICS",
             )
-            if pair is None:
-                self.raise_error("Expected assignment operator (= or :=) after variable")
+
+            pair = self._expect_node(
+                self._parse_named_pair(
+                    var,
+                    allowed_ops={TokenType.EQ, TokenType.COLON_EQ},
+                    rhs_parser=parse_item,
+                ),
+                "Expected assignment operator (= or :=) after variable",
+            )
             pairs.append(pair)
 
             if not self._match(TokenType.COMMA):
@@ -136,8 +144,8 @@ class PlPgSQLParser(PostgresParser):
         self,
         name_expr: exp.Expr,
         allowed_ops: set[TokenType],
-        rhs_parser: t.Callable[[], exp.Expr] | None = None,
-    ) -> exp.PropertyEQ | exp.EQ | exp.Kwarg | None:
+        rhs_parser: t.Callable[[], exp.Expr | None] | None = None,
+    ) -> exp.Expr | None:
         """
         Parse a named-argument style pair following a name expression.
         """
@@ -227,7 +235,7 @@ class PlPgSQLParser(PostgresParser):
 
         exception = None
         # If EXCEPTION section follows, parse it now (helper didn't consume it)
-        if self._match_texts("EXCEPTION"):
+        if self._match_texts(("EXCEPTION",)):
             exception = self._parse_pgexception()
 
         # Require END to close the block
@@ -241,7 +249,7 @@ class PlPgSQLParser(PostgresParser):
             PGBlock(expressions=expressions, declare=declare, exception=exception, begin=True, label=label)
         )
 
-    def _parse_pg_assignment(self) -> exp.PropertyEQ | None:
+    def _parse_pg_assignment(self) -> exp.Expr | None:
         """Parse a simple PL/pgSQL assignment statement inside a block.
 
         Pattern: <identifier> := <expression>
@@ -296,10 +304,7 @@ class PlPgSQLParser(PostgresParser):
 
         # Parse one or more condition identifiers separated by OR; AND is not allowed
         while self._match(TokenType.OR):
-            more = self._parse_pgwhen_condition()
-            if more is None:
-                self.raise_error("Expected condition after OR")
-            conditions.append(more)
+            conditions.append(self._expect_node(self._parse_pgwhen_condition(), "Expected condition after OR"))
 
         if not conditions:
             self.raise_error("WHEN requires at least one condition")
@@ -340,6 +345,7 @@ class PlPgSQLParser(PostgresParser):
             if isinstance(lit, exp.Literal) and lit.is_string:
                 return self.expression(PGSqlState(this=lit))
         self.raise_error("SQLSTATE must be followed by a quoted literal")
+        return None
 
     def _parse_pgif(self) -> PGIf:
         # First branch starts immediately after IF
@@ -730,7 +736,7 @@ class PlPgSQLParser(PostgresParser):
 
         return self.expression(exp.WhileBlock(this=cond, body=body, label=label))
 
-    def _parse_pgperform(self) -> PGPerform:
+    def _parse_pgperform(self) -> PGPerform | None:
         if self._match(TokenType.SENTINEL, advance=False):
             self.raise_error("Expected query body after PERFORM")
 
@@ -747,6 +753,7 @@ class PlPgSQLParser(PostgresParser):
 
         if not isinstance(query, exp.Select):
             self.raise_error("Expected query body after PERFORM")
+            return None
 
         return self.expression(PGPerform(**query.args))
 
@@ -784,10 +791,11 @@ class PlPgSQLParser(PostgresParser):
         self._retreat(start_index)
         return self._parse_pgfor_query(target)
 
-    def _parse_pgfor_query(self, target: exp.Expr) -> PGForIn:
+    def _parse_pgfor_query(self, target: exp.Expr | None) -> PGForIn:
         # If the header begins with EXECUTE, parse via _parse_pgexecute and
         # reject INTO / INTO STRICT in this context, mirroring
         # RETURN QUERY EXECUTE semantics.
+        query: exp.Expr | None = None
         if self._match(TokenType.EXECUTE):
             query = self._parse_pgexecute()
             if query.args.get("expressions") or query.args.get("strict"):
@@ -900,13 +908,14 @@ class PlPgSQLParser(PostgresParser):
                         self.raise_error("Expected option name after USING")
                     break
 
-                pair = self._parse_named_pair(
-                    name,
-                    allowed_ops={TokenType.COLON_EQ, TokenType.EQ},
-                    rhs_parser=self._parse_expression,
+                pair = self._expect_node(
+                    self._parse_named_pair(
+                        name,
+                        allowed_ops={TokenType.COLON_EQ, TokenType.EQ},
+                        rhs_parser=self._parse_expression,
+                    ),
+                    "Expected ':=' or '=' in USING option",
                 )
-                if pair is None:
-                    self.raise_error("Expected ':=' or '=' in USING option")
                 opts.append(pair)
 
                 first = False
@@ -919,7 +928,7 @@ class PlPgSQLParser(PostgresParser):
         if self._curr is None or self._index >= self._tokens_size:
             # Bare re-raise
             pass
-        elif self._match_texts("SQLSTATE"):
+        elif self._match_texts(("SQLSTATE",)):
             sqlstate = self._parse_sqlstate()
         elif self._match(TokenType.STRING, advance=False):
             # Message/format expression (typically a string)
@@ -927,7 +936,7 @@ class PlPgSQLParser(PostgresParser):
             # Optional CSV of expressions
             args: list[exp.Expr] = []
             while self._match(TokenType.COMMA):
-                args.append(self._parse_expression())
+                args.append(self._expect_node(self._parse_expression(), "Expected expression after comma in RAISE"))
             if args:
                 fmt_args = args
         elif self._match(TokenType.USING, advance=False):
@@ -954,7 +963,7 @@ class PlPgSQLParser(PostgresParser):
 
     def _parse_pgreturn(self) -> PGReturn:
         # Support RETURN QUERY <query>; and RETURN QUERY EXECUTE ... [USING ...];
-        if self._match_texts("QUERY"):
+        if self._match_texts(("QUERY",)):
             # Fast-path for dynamic EXECUTE variant
             if self._match(TokenType.EXECUTE):
                 exec_node = self._parse_pgexecute()
@@ -972,12 +981,12 @@ class PlPgSQLParser(PostgresParser):
             return self.expression(PGReturn(this=query, query=True))
 
         # Support RETURN NEXT <expression>;
-        if self._match_texts("NEXT"):
+        if self._match_texts(("NEXT",)):
             # NEXT must be followed by an expression on the same chunk
             if self._curr is None or self._index >= self._tokens_size:
                 self.raise_error("Expected expression after RETURN NEXT")
-            expr = self._parse_expression()
-            return self.expression(PGReturn(this=expr, next=True))
+            next_expr = self._parse_expression()
+            return self.expression(PGReturn(this=next_expr, next=True))
 
         # Otherwise, optional expression on the same chunk before semicolon.
         # If end of chunk reached immediately, it's a bare RETURN.
@@ -1003,7 +1012,7 @@ class PlPgSQLParser(PostgresParser):
 
         return self.expression(PGLoop(body=body, end_label=label))
 
-    def _parse_pgexit_or_continue(self, *, token_type: TokenType, expr_cls: type[exp.Expr]) -> exp.Expr:
+    def _parse_pgexit_or_continue(self, *, token_type: TokenType, expr_cls: type[ExitT]) -> ExitT:
         """Parse EXIT/CONTINUE constructs which share the same grammar.
 
         Syntax: <KEYWORD> [label] [WHEN <expr>]
@@ -1036,7 +1045,7 @@ class PlPgSQLParser(PostgresParser):
         args: list[exp.Expr] = []
         if not self._match(TokenType.R_PAREN, advance=False):
             while True:
-                first = self._parse_expression()
+                first = self._expect_node(self._parse_expression(), "Expected expression in cursor argument list")
                 pair = self._parse_named_pair(
                     first,
                     allowed_ops={TokenType.COLON_EQ, TokenType.FARROW},
@@ -1066,10 +1075,10 @@ class PlPgSQLParser(PostgresParser):
 
         # Optional [[NO] SCROLL]
         scroll: bool | None = None
-        if self._match_texts("NO"):
+        if self._match_texts(("NO",)):
             self._match_text_expect("SCROLL")
             scroll = False
-        elif self._match_texts("SCROLL"):
+        elif self._match_texts(("SCROLL",)):
             scroll = True
 
         # If there's no FOR and no SCROLL/NO SCROLL, treat as bound cursor with zero args: OPEN c;
@@ -1079,6 +1088,7 @@ class PlPgSQLParser(PostgresParser):
             # If SCROLL/NO SCROLL was provided, FOR is required
             self._match_expect(TokenType.FOR)
 
+        query: exp.Expr | None = None
         if self._match(TokenType.EXECUTE):
             query = self._parse_pgexecute()
             if query.args["expressions"]:
@@ -1152,15 +1162,10 @@ class PlPgSQLParser(PostgresParser):
         # Optional USING expression [, ...]
         if self._match(TokenType.USING):
             # Require at least one expression and disallow trailing commas
-            first = self._parse_expression()
-            if first is None:
-                self.raise_error("Expected expression list after USING in EXECUTE")
+            first = self._expect_node(self._parse_expression(), "Expected expression list after USING in EXECUTE")
             using = [first]
             while self._match(TokenType.COMMA):
-                nxt = self._parse_expression()
-                if nxt is None:
-                    self.raise_error("Expected expression after comma in USING list")
-                using.append(nxt)
+                using.append(self._expect_node(self._parse_expression(), "Expected expression after comma in USING list"))
 
         return self.expression(
             PGExecute(
@@ -1173,7 +1178,7 @@ class PlPgSQLParser(PostgresParser):
 
     def _parse_pg_direction_and_cursor(
         self, *, after_kw: str
-    ) -> tuple[exp.Expr | None, str | None, exp.Expr]:
+    ) -> tuple[exp.Expr | None, str | None, exp.Expr | None]:
         """
         Parse optional direction and required preposition (if direction present), then cursor name.
         """
@@ -1191,7 +1196,7 @@ class PlPgSQLParser(PostgresParser):
             which = (self._prev.text or "").upper()
             cls = PGForward if which == "FORWARD" else PGBackward
             # Optional ALL or count after FORWARD/BACKWARD
-            if self._match_texts("ALL"):
+            if self._match_texts(("ALL",)):
                 direction = self.expression(cls(all=True))
             else:
                 # A number
@@ -1225,7 +1230,7 @@ class PlPgSQLParser(PostgresParser):
 
         else:
             # Standalone ALL or standalone count (equivalent to FORWARD ALL / FORWARD count)
-            if self._match_texts("ALL"):
+            if self._match_texts(("ALL",)):
                 direction = self.expression(PGAll())
                 preposition = _parse_required_preposition(
                     f"Expected FROM or IN after {after_kw} ALL"
