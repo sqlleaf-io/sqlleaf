@@ -12,7 +12,6 @@ DIALECT = "redshift"
 def test__select_into(holder):
     sql = """
     CREATE TABLE source (name VARCHAR, age INT);
-    CREATE TABLE target (name VARCHAR, age INT);
 
     SELECT name, age INTO target FROM source;
     SELECT name, age INTO TEMPORARY other FROM source;

@@ -107,6 +107,7 @@ class ObjectMapping(MappingSchema):
                 )
                 return
 
+        self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect, kind="table")
 
     def _add_query(
         self,
