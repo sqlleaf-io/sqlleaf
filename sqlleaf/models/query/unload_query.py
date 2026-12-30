@@ -18,7 +18,7 @@ class UnloadQueryProperties:
     file_format: str
 
 
-class UnloadQuery(Query):
+class UnloadQuery(Query[exp.Command]):
     KIND = "unload"
 
     def __init__(

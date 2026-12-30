@@ -4,14 +4,14 @@ from sqlglot import exp
 
 from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.typing import SourceInfo
+from sqlleaf.typing import E, SourceInfo
 
 
-class SelectQuery(Query):
+class SelectQuery(Query[E]):
     KIND = "select"
 
     def __init__(
-        self, statement: exp.Select, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
+        self, statement: E, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
     ) -> None:
         source = statement
         source_type = self._determine_expression_type(source, dialect)

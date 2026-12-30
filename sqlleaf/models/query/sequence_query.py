@@ -9,7 +9,7 @@ from sqlleaf.typing import TargetInfo
 from sqlleaf.util import expression
 
 
-class SequenceQuery(Query):
+class SequenceQuery(Query[exp.Create]):
     KIND = "sequence"
 
     def __init__(

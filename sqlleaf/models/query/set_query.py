@@ -7,7 +7,7 @@ from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 
 
-class SetQuery(Query):
+class SetQuery(Query[exp.Set | exp.Command]):
     """
     Represents a SQL SET statement, which defines session variables.
 

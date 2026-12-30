@@ -9,7 +9,7 @@ from sqlleaf.models.query import MultitableInsertQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
-class MultitableInsertTransformer(BaseQueryTransformer):
+class MultitableInsertTransformer(BaseQueryTransformer[exp.MultitableInserts]):
     """Transformer for MultitableInserts statements."""
     QUERY = MultitableInsertQuery
 

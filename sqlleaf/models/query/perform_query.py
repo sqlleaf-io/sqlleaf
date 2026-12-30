@@ -5,7 +5,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.select_query import SelectQuery
 
 
-class PerformQuery(SelectQuery):
+class PerformQuery(SelectQuery[pgexp.PGPerform]):
     KIND = "perform"
 
     def __init__(

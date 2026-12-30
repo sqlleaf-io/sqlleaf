@@ -7,7 +7,7 @@ from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SqlObjectType, TargetInfo
 
 
-class TriggerQuery(Query):
+class TriggerQuery(Query[exp.Create]):
     KIND = "trigger"
 
     def __init__(

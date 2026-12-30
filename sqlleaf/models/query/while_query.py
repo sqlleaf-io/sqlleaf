@@ -6,7 +6,7 @@ from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 
 
-class WhileQuery(Query):
+class WhileQuery(Query[exp.WhileBlock]):
     KIND = "while"
 
     def __init__(

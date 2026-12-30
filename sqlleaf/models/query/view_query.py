@@ -10,7 +10,7 @@ from sqlleaf.typing import SourceInfo, TargetInfo
 from sqlleaf.util import expression
 
 
-class ViewQuery(Query):
+class ViewQuery(Query[exp.Create]):
     KIND = "view"
 
     def __init__(

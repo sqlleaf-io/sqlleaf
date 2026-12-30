@@ -6,7 +6,7 @@ from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 
 
-class UseQuery(Query):
+class UseQuery(Query[exp.Use]):
     """
     Represents a USE statement, which selects the current catalog or database.
     """

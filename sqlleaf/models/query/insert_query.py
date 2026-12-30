@@ -9,7 +9,7 @@ from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
 
 
-class InsertQuery(Query):
+class InsertQuery(Query[exp.Insert]):
     KIND = "insert"
 
     def __init__(

@@ -71,7 +71,7 @@ def _convert_return_statements(statements: t.Sequence[exp.Expr]) -> list[exp.Exp
     return converted
 
 
-class UserDefinedFunctionQuery(Query):
+class UserDefinedFunctionQuery(Query[exp.Create]):
     KIND = "udf"
 
     def __init__(

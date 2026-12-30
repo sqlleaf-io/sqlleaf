@@ -9,7 +9,7 @@ from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import TargetInfo
 
 
-class TypeQuery(Query):
+class TypeQuery(Query[exp.Create]):
     KIND = "type"
 
     def __init__(

@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class LoopQuery(Query):
+class LoopQuery(Query[pgexp.PGLoop]):
     KIND = "loop"
 
     def __init__(

@@ -21,7 +21,7 @@ class SchemaQueryProperties:
         return cls(location=location)
 
 
-class SchemaQuery(Query):
+class SchemaQuery(Query[exp.Create]):
     KIND = "schema"
 
     def __init__(

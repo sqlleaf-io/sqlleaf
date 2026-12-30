@@ -77,7 +77,7 @@ class DoQueryProperties:
         )
 
 
-class DoQuery(Query):
+class DoQuery(Query[exp.Command]):
     KIND = "do"
 
     def __init__(

@@ -13,7 +13,7 @@ from sqlleaf.util import expression
 if t.TYPE_CHECKING:
     from sqlleaf.models.query.table_query import TableQuery
 
-class CTASQuery(Query):
+class CTASQuery(Query[exp.Create]):
     KIND = "ctas"
 
     def __init__(

@@ -11,11 +11,11 @@ from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 logger = logging.getLogger("sqlleaf")
 
 
-class ForInTransformer(BaseQueryTransformer):
+class ForInTransformer(BaseQueryTransformer[pgexp.PGForIn]):
     QUERY = ForInQuery
 
     @transformation
-    def transform(self, statement: exp.Expr) -> exp.Expr:
+    def transform(self, statement: pgexp.PGForIn) -> pgexp.PGForIn:
         """
         Simplify range bounds (start, end, and step expressions) in a FOR ... IN loop statement.
 

@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class IfQuery(Query):
+class IfQuery(Query[pgexp.PGIf]):
     KIND = "if"
 
     def __init__(

@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class ForInQuery(Query):
+class ForInQuery(Query[pgexp.PGForIn]):
     KIND = "for_in"
 
     def __init__(

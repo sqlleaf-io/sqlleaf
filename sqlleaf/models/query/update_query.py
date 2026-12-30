@@ -8,7 +8,7 @@ from sqlleaf.typing import SourceInfo, TargetInfo
 from sqlleaf.util import expression
 
 
-class UpdateQuery(Query):
+class UpdateQuery(Query[exp.Update]):
     KIND = "update"
 
     def __init__(

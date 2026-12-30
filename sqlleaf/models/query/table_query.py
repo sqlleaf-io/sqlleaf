@@ -31,7 +31,7 @@ class TableQueryProperties:
         return cls(location=location, table_format=table_format)
 
 
-class TableQuery(Query):
+class TableQuery(Query[exp.Create]):
     KIND = "table"
 
     def __init__(

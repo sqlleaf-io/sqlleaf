@@ -16,13 +16,13 @@ from sqlleaf.util.log import transformation
 EXCLUDED_PSEUDO_TABLE_NAME = "EXCLUDED"
 
 
-class UpdateTransformer(BaseQueryTransformer):
+class UpdateTransformer(BaseQueryTransformer[exp.Update | exp.Insert]):
     """Transformer for UPDATE statements."""
 
     QUERY = UpdateQuery
 
     @transformation
-    def transform(self, statement: exp.Expr) -> exp.Expr:
+    def transform(self, statement: exp.Expr) -> exp.Update | exp.Insert:
         if isinstance(statement, exp.OnConflict):
             if isinstance(statement.parent, exp.Insert):
                 self._replace_insert_defaults_with_values(statement.parent)

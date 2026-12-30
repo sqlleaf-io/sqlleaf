@@ -10,19 +10,19 @@ from sqlglot.optimizer.annotate_types import annotate_types
 from sqlleaf import exception
 from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.registry import mappings
-from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
+from sqlleaf.typing import E, SourceInfo, SqlObjectType, TargetInfo
 from sqlleaf.util import helpers
 
 logger = logging.getLogger("sqlleaf")
 
 
-class Query:
+class Query(t.Generic[E]):
     KIND: str = ""
 
     def __init__(
         self,
         dialect: str,
-        statement: exp.Expr,
+        statement: E,
         statement_index: int,
         object_mapping: mappings.ObjectMapping,
         source_info: SourceInfo | None,
@@ -43,7 +43,7 @@ class Query:
         # The position of this query within its parent's list of queries
         self._index = statement_index
 
-        self.statement: exp.Expr = statement
+        self.statement: E = statement
         self.holder: QueryHolder | None = None
 
         self.source_info, self.target_info = self._resolve_source_and_target_info(source_info, target_info)

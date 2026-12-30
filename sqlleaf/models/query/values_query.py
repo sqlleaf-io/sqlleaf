@@ -5,7 +5,7 @@ from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, SqlObjectType
 
 
-class ValuesQuery(Query):
+class ValuesQuery(Query[exp.Values]):
     KIND = "values"
 
     def __init__(

@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class BlockQuery(Query):
+class BlockQuery(Query[pgexp.PGBlock]):
     KIND = "block"
 
     def __init__(

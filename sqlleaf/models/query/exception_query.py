@@ -5,7 +5,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class ExceptionQuery(Query):
+class ExceptionQuery(Query[pgexp.PGException]):
     KIND = "exception"
 
     def __init__(
