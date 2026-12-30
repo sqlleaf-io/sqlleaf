@@ -8,7 +8,7 @@ from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TargetInfo
 
 
-class SelectIntoQuery(Query):
+class SelectIntoQuery(Query[exp.Select]):
     KIND = "select_into"
 
     def __init__(

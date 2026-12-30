@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class CaseQuery(Query):
+class CaseQuery(Query[pgexp.PGCase]):
     KIND = "case"
 
     def __init__(

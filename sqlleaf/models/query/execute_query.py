@@ -40,7 +40,7 @@ class ExecuteQueryProperties:
         return cls(name=name, arguments=arguments)
 
 
-class ExecuteQuery(Query):
+class ExecuteQuery(Query[exp.Command]):
     KIND = "execute"
 
     def __init__(

@@ -29,7 +29,7 @@ class StageQueryProperties:
         return cls(is_temporary=is_temporary, path=path)
 
 
-class StageQuery(Query):
+class StageQuery(Query[exp.Create]):
     KIND = "stage"
 
     def __init__(

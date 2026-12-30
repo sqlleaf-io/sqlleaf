@@ -7,7 +7,7 @@ from sqlleaf.registry import mappings
 from sqlleaf.typing import SqlObjectType, TargetInfo
 
 
-class DeleteQuery(Query):
+class DeleteQuery(Query[exp.Delete]):
     KIND = "delete"
 
     def __init__(

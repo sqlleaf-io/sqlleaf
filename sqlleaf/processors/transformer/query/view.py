@@ -10,7 +10,7 @@ from sqlleaf.processors.qualifier import expander
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
-class ViewTransformer(BaseQueryTransformer):
+class ViewTransformer(BaseQueryTransformer[exp.Create]):
     """Transformer for CREATE VIEW statements."""
     QUERY = ViewQuery
 

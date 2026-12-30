@@ -15,7 +15,7 @@ class PutQueryProperties:
     file_format: str
 
 
-class PutQuery(Query):
+class PutQuery(Query[exp.Put]):
     KIND = "put"
 
     def __init__(

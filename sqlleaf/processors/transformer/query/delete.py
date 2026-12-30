@@ -9,10 +9,10 @@ from sqlleaf.models.query import DeleteQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
-class DeleteTransformer(BaseQueryTransformer):
+class DeleteTransformer(BaseQueryTransformer[exp.Delete]):
     """Transformer for DELETE statements."""
     QUERY = DeleteQuery
 
     @transformation
-    def transform(self, statement: exp.Expr) -> exp.Expr:
+    def transform(self, statement: exp.Delete) -> exp.Delete:
         return statement

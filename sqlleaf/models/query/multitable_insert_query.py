@@ -7,7 +7,7 @@ from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
 
 
-class MultitableInsertQuery(Query):
+class MultitableInsertQuery(Query[exp.MultitableInserts]):
     KIND = "multitableinserts"
 
     def __init__(

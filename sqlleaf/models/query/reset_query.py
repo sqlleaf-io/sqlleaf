@@ -6,7 +6,7 @@ from sqlleaf.registry import mappings
 from sqlleaf.models.query.base_query import Query
 
 
-class ResetQuery(Query):
+class ResetQuery(Query[exp.Command]):
     """
     Represents RESET statement.
     """

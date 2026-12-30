@@ -31,7 +31,7 @@ class ExecuteDynamicQueryProperties:
         return cls(command=command, expressions=expressions, using=using, into=into)
 
 
-class ExecuteDynamicQuery(Query):
+class ExecuteDynamicQuery(Query[pgexp.PGExecute]):
     KIND = "execute_dynamic"
 
     def __init__(

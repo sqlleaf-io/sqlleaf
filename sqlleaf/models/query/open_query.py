@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class OpenQuery(Query):
+class OpenQuery(Query[pgexp.PGOpen]):
     KIND = "open"
 
     def __init__(

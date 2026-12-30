@@ -50,7 +50,7 @@ class CallQueryProperties:
         return cls(schema=schema, procedure=procedure_name, args=args)
 
 
-class CallQuery(Query):
+class CallQuery(Query[exp.Command]):
     """
     Holds metadata related to procedure calls (CALL statement).
     """

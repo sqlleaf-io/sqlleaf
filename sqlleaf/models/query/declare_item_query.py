@@ -7,7 +7,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class AssignmentQuery(Query):
+class AssignmentQuery(Query[pgexp.PGDeclareItem | exp.PropertyEQ | exp.Declare]):
     KIND = "assignment"
 
     def __init__(

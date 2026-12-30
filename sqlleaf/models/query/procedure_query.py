@@ -62,7 +62,7 @@ class ProcedureQueryProperties:
         )
 
 
-class ProcedureQuery(Query):
+class ProcedureQuery(Query[exp.Create]):
     """
     Holds metadata related to stored procedures.
     """

@@ -9,7 +9,7 @@ from sqlleaf.models.query import MergeQuery
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 
 
-class MergeTransformer(BaseQueryTransformer):
+class MergeTransformer(BaseQueryTransformer[exp.Merge]):
     """Transformer for MERGE statements."""
     QUERY = MergeQuery
 

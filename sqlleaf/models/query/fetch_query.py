@@ -5,7 +5,7 @@ from sqlleaf.dialects.plpgsql import pgexp
 from sqlleaf.models.query.base_query import Query
 
 
-class FetchQuery(Query):
+class FetchQuery(Query[pgexp.PGFetch]):
     KIND = "fetch"
 
     def __init__(

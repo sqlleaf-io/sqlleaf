@@ -7,7 +7,7 @@ from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import TargetInfo
 
 
-class MergeQuery(Query):
+class MergeQuery(Query[exp.Merge]):
     KIND = "merge"
 
     def __init__(

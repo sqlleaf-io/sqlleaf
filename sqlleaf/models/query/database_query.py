@@ -21,7 +21,7 @@ class DatabaseQueryProperties:
         return cls(location=location)
 
 
-class DatabaseQuery(Query):
+class DatabaseQuery(Query[exp.Create]):
     KIND = "database"
 
     def __init__(

@@ -82,7 +82,7 @@ class CopyQueryProperties:
         return False
 
 
-class CopyQuery(Query):
+class CopyQuery(Query[exp.Copy]):
     KIND = "copy"
 
     source_info: SourceInfo

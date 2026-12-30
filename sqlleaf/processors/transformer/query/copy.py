@@ -12,13 +12,13 @@ from sqlleaf.util.column import column_def_to_column
 from sqlleaf.util.log import transformation
 
 
-class CopyTransformer(BaseQueryTransformer):
+class CopyTransformer(BaseQueryTransformer[exp.Copy]):
     """Transformer for COPY statements."""
 
     QUERY = CopyQuery
 
     @transformation
-    def transform(self, statement: exp.Expr) -> exp.Expr:
+    def transform(self, statement: exp.Copy) -> exp.Copy:
         if isinstance(statement, exp.Copy):
             self._replace_table_source_with_select(statement)
         return statement

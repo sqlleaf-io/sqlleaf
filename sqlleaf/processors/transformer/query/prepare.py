@@ -9,11 +9,11 @@ from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 logger = logging.getLogger("sqlleaf")
 
 
-class PrepareTransformer(BaseQueryTransformer):
+class PrepareTransformer(BaseQueryTransformer[exp.Command]):
     QUERY = PrepareQuery
 
     @transformation
-    def preprocess(self, statement: exp.Command) -> exp.Expr:
+    def preprocess(self, statement: exp.Command) -> exp.Command:
         """
         Override the preprocess() function because we need to select and transform OPEN's cursor expression.
         We do the transformation here, which just lifts the referenced cursor query, transforms it, and assigns
