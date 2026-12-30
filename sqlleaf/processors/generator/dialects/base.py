@@ -12,7 +12,7 @@ from sqlleaf import exception
 from sqlleaf.models import node as n
 from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
-from sqlleaf.models.query import CopyQuery, PutQuery, TableQuery, UnloadQuery
+from sqlleaf.models.query import CopyQuery, PutQuery, QueryKind, TableQuery, UnloadQuery
 from sqlleaf.processors.typing import type_resolver
 from sqlleaf.typing import SqlObjectType
 from sqlleaf.util import column
@@ -782,7 +782,9 @@ class BaseGenerator:
 
             case SqlObjectType.STAGE:
                 stage_expression = expr.this if isinstance(expr, exp.Table) else expr
-                stage_query = gen_ctx.query.object_mapping.try_lookup_query(kind="stage", obj=t.cast(exp.Table, expr))
+                stage_query = gen_ctx.query.object_mapping.try_lookup_query(
+                    kind=QueryKind.STAGE, obj=t.cast(exp.Table, expr)
+                )
                 new_node = (
                     n
                     .StageColumnNode(

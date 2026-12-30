@@ -6,6 +6,7 @@ from sqlglot import exp
 
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, TargetInfo
 
@@ -16,7 +17,7 @@ class PutQueryProperties:
 
 
 class PutQuery(Query[exp.Put]):
-    KIND = "put"
+    KIND = QueryKind.PUT
 
     def __init__(
         self, statement: exp.Put, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

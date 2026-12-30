@@ -6,6 +6,7 @@ from sqlglot import exp
 from sqlglot.optimizer.simplify import simplify
 
 from sqlleaf import exception
+from sqlleaf.models.query import QueryKind
 from sqlleaf.processors.substitutor.parameters import substitute_parameters
 from sqlleaf.processors.substitutor.variables import substitute_session_variables
 from sqlleaf.processors.transformer.expressions import simplify_format
@@ -53,7 +54,7 @@ def resolve_execute_statement(
         SELECT 1;
     """
     plan_table = exp.to_table(execute_name)
-    matched_prepare = object_mapping.try_lookup_query(kind="prepare", obj=plan_table)
+    matched_prepare = object_mapping.try_lookup_query(kind=QueryKind.PREPARE, obj=plan_table)
 
     if not matched_prepare:
         raise exception.MappingError(message=f"Could not find PREPARE statement for plan: {execute_name}")

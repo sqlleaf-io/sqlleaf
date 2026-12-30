@@ -1,3 +1,52 @@
+from enum import StrEnum, auto
+
+
+class QueryKind(StrEnum):
+    ASSIGNMENT = auto()
+    BLOCK = auto()
+    CALL = auto()
+    CASE = auto()
+    COPY = auto()
+    CTAS = auto()
+    DATABASE = auto()
+    DELETE = auto()
+    DO = auto()
+    EXCEPTION = auto()
+    EXECUTE = auto()
+    EXECUTE_DYNAMIC = auto()
+    FETCH = auto()
+    FOR_IN = auto()
+    IF = auto()
+    INSERT = auto()
+    LOOP = auto()
+    MERGE = auto()
+    MULTITABLEINSERTS = auto()
+    OPEN = auto()
+    PERFORM = auto()
+    PREPARE = auto()
+    PROCEDURE = auto()
+    PUT = auto()
+    REPLACE = auto()
+    RESET = auto()
+    SCHEMA = auto()
+    SELECT = auto()
+    SELECT_INTO = auto()
+    SEQUENCE = auto()
+    SET = auto()
+    STAGE = auto()
+    TABLE = auto()
+    TRIGGER = auto()
+    TYPE = auto()
+    UDF = auto()
+    UNLOAD = auto()
+    UPDATE = auto()
+    USE = auto()
+    VALUES = auto()
+    VIEW = auto()
+    WHILE = auto()
+
+
+# Query classes
 from sqlleaf.models.query.base_query import Query as Query
 from sqlleaf.models.query.block_query import BlockQuery as BlockQuery
 from sqlleaf.models.query.call_query import CallQuery as CallQuery
@@ -70,6 +119,7 @@ __all__ = [
     "PutQuery",
     "Query",
     "QueryHolder",
+    "QueryKind",
     "ReplaceQuery",
     "ResetQuery",
     "SchemaQuery",

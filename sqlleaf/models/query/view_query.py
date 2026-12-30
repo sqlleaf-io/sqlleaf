@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf import exception
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query import CTASQuery, Query, TableQuery
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.registry import mappings
@@ -11,7 +12,7 @@ from sqlleaf.util import expression
 
 
 class ViewQuery(Query[exp.Create]):
-    KIND = "view"
+    KIND = QueryKind.VIEW
 
     def __init__(
         self,

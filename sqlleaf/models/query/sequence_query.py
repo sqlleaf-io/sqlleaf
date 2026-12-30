@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlglot import exp
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.registry import mappings
@@ -10,7 +11,7 @@ from sqlleaf.util import expression
 
 
 class SequenceQuery(Query[exp.Create]):
-    KIND = "sequence"
+    KIND = QueryKind.SEQUENCE
 
     def __init__(
         self,

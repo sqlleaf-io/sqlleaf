@@ -7,6 +7,7 @@ from typing import Self
 from sqlglot import exp
 
 from sqlleaf import exception
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.registry import mappings
@@ -32,7 +33,7 @@ class TableQueryProperties:
 
 
 class TableQuery(Query[exp.Create]):
-    KIND = "table"
+    KIND = QueryKind.TABLE
 
     def __init__(
         self,

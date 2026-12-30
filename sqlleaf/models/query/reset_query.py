@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
@@ -11,7 +12,7 @@ class ResetQuery(Query[exp.Command]):
     Represents RESET statement.
     """
 
-    KIND = "reset"
+    KIND = QueryKind.RESET
 
     def __init__(
         self, statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

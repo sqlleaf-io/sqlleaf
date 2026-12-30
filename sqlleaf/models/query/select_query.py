@@ -3,12 +3,13 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import E, SourceInfo
 
 
 class SelectQuery(Query[E]):
-    KIND = "select"
+    KIND = QueryKind.SELECT
 
     def __init__(
         self, statement: E, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

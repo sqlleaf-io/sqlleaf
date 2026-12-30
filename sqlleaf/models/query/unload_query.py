@@ -8,6 +8,7 @@ from sqlglot import TokenType, exp
 
 from sqlleaf import exception
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, TargetInfo
@@ -19,7 +20,7 @@ class UnloadQueryProperties:
 
 
 class UnloadQuery(Query[exp.Command]):
-    KIND = "unload"
+    KIND = QueryKind.UNLOAD
 
     def __init__(
         self, statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

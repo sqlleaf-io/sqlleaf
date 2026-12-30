@@ -7,6 +7,7 @@ from sqlglot import exp
 
 from sqlleaf.registry import mappings
 from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
@@ -32,7 +33,7 @@ class ExecuteDynamicQueryProperties:
 
 
 class ExecuteDynamicQuery(Query[pgexp.PGExecute]):
-    KIND = "execute_dynamic"
+    KIND = QueryKind.EXECUTE_DYNAMIC
 
     def __init__(
         self,

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.registry import mappings
 from sqlleaf.typing import TargetInfo
@@ -30,7 +31,7 @@ class StageQueryProperties:
 
 
 class StageQuery(Query[exp.Create]):
-    KIND = "stage"
+    KIND = QueryKind.STAGE
 
     def __init__(
         self,

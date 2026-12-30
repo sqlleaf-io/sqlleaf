@@ -80,25 +80,32 @@ def collect_queries(text: str, dialect: str, object_mapping: mappings.ObjectMapp
     return CollectQueryResult(queries=queries, unknown=unknown, unsupported=unsupported)
 
 
-_NAMED_QUERY_CLASSES: dict[str, type[q.Query]] = {
-    "database": q.DatabaseQuery,
-    "prepare": q.PrepareQuery,
-    "procedure": q.ProcedureQuery,
-    "schema": q.SchemaQuery,
-    "select_into": q.SelectIntoQuery,
-    "stage": q.StageQuery,
-    "trigger": q.TriggerQuery,
-    "type": q.TypeQuery,
-}
+def build_kind_mapping(query_classes: t.Iterable[type[q.Query]]) -> dict[q.QueryKind, type[q.Query]]:
+    """
+    Map each Query class to its kind.
+    """
+    return {query_class.KIND: query_class for query_class in query_classes}
 
-_UNREGISTERED_QUERY_CLASSES: dict[str, type[q.Query]] = {
-    "execute": q.ExecuteQuery,
-    "replace": q.ReplaceQuery,
-    "unload": q.UnloadQuery,
-}
+
+_NAMED_QUERY_CLASSES = build_kind_mapping([
+    q.DatabaseQuery,
+    q.PrepareQuery,
+    q.ProcedureQuery,
+    q.SchemaQuery,
+    q.SelectIntoQuery,
+    q.StageQuery,
+    q.TriggerQuery,
+    q.TypeQuery,
+])
+
+_UNREGISTERED_QUERY_CLASSES = build_kind_mapping([
+    q.ExecuteQuery,
+    q.ReplaceQuery,
+    q.UnloadQuery,
+])
 
 # The q.Query class of the statement of a plan or command that has been substituted into an EXECUTE
-_EXECUTE_PLAN_QUERY_CLASSES: dict[type, type[q.Query]] = {
+_EXECUTE_PLAN_QUERY_CLASSES: t.Mapping[type, type[q.Query]] = {
     exp.Insert: q.InsertQuery,
     exp.Update: q.UpdateQuery,
     exp.Delete: q.DeleteQuery,
@@ -129,7 +136,7 @@ def process_statement(
 
     stmt = normalize_identifiers(statement, dialect=dialect, store_original_column_identifiers=True)
 
-    if kind != "set" and object_mapping.variables.get_variables():
+    if kind != q.QueryKind.SET and object_mapping.variables.get_variables():
         stmt = substitute_session_variables(stmt, object_mapping.variables.get_variables())
 
     query: q.Query | None
@@ -871,18 +878,16 @@ def _determine_column_defs(statement: exp.Create, dialect: str) -> list[exp.Colu
 
 
 _QUERY_PROCESSORS: dict[str, t.Callable] = {
-    "table": _process_table,
-    "ctas": _process_views_and_ctas,
-    "view": _process_views_and_ctas,
-    "sequence": _process_sequence,
+    q.QueryKind.TABLE: _process_table,
+    q.QueryKind.CTAS: _process_views_and_ctas,
+    q.QueryKind.VIEW: _process_views_and_ctas,
+    q.QueryKind.SEQUENCE: _process_sequence,
     "function": _process_functions,
 }
 
 
 def _is_unnamed_kind(kind: str) -> bool:
-    return (
-        kind not in _QUERY_PROCESSORS and kind not in _NAMED_QUERY_CLASSES and kind not in _UNREGISTERED_QUERY_CLASSES
-    )
+    return kind not in _QUERY_PROCESSORS and kind not in _NAMED_QUERY_CLASSES and kind not in _UNREGISTERED_QUERY_CLASSES
 
 
 def _parse_statements(text: str, dialect: str) -> list[exp.Expr | None]:

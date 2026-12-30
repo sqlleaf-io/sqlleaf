@@ -4,6 +4,7 @@ import typing as t
 
 from sqlglot import exp
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.registry import mappings
@@ -14,7 +15,7 @@ if t.TYPE_CHECKING:
     from sqlleaf.models.query.table_query import TableQuery
 
 class CTASQuery(Query[exp.Create]):
-    KIND = "ctas"
+    KIND = QueryKind.CTAS
 
     def __init__(
         self,

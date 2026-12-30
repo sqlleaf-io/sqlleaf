@@ -3,11 +3,12 @@ from __future__ import annotations
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
 class WhileQuery(Query[exp.WhileBlock]):
-    KIND = "while"
+    KIND = QueryKind.WHILE
 
     def __init__(
         self,

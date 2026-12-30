@@ -8,6 +8,7 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.util import iterators
 
@@ -78,7 +79,7 @@ class DoQueryProperties:
 
 
 class DoQuery(Query[exp.Command]):
-    KIND = "do"
+    KIND = QueryKind.DO
 
     def __init__(
         self,

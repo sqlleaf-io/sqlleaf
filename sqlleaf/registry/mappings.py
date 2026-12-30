@@ -44,7 +44,7 @@ class ObjectMapping(MappingSchema):
         super().__init__(
             dialect=dialect, normalize=False
         )  # Set `normalize=False` to prevent an unnecessary second parse.
-        self.kind_mapping: dict[str, dict] = {}
+        self.kind_mapping: dict[q.QueryKind, dict] = {}
         self.kind_mapping_trie: dict = {}
         self.dialect_name: str = dialect
         # The catalog that user objects belong to, the schema that unqualified user objects are created in, and the schema holding system objects
@@ -89,14 +89,22 @@ class ObjectMapping(MappingSchema):
         Check whether a schema, sequence, type, function or procedure is already defined, raising unless
         'IF NOT EXISTS' or 'OR REPLACE' is used.
         """
-        if query.kind not in ("schema", "sequence", "type", "udf", "procedure"):
+        if query.kind not in (
+            q.QueryKind.SCHEMA,
+            q.QueryKind.SEQUENCE,
+            q.QueryKind.TYPE,
+            q.QueryKind.UDF,
+            q.QueryKind.PROCEDURE,
+        ):
             return False
 
         existing = self.try_lookup_query(kind=query.kind, obj=query.get_target_as_table())
         if existing is None:
             return False
 
-        if query.kind in ("udf", "procedure"):
+        if query.kind in (q.QueryKind.UDF, q.QueryKind.PROCEDURE) and isinstance(
+            query, (q.UserDefinedFunctionQuery, q.ProcedureQuery)
+        ):
             if not any(_has_same_parameter_types(e, query) for e in existing):
                 return False
 
@@ -141,7 +149,7 @@ class ObjectMapping(MappingSchema):
             self._check_column_types_exist(query)
 
         if isinstance(query, (q.CTASQuery, q.TableQuery)):
-            if self.try_lookup_query(kind="table", obj=table) is not None:
+            if self.try_lookup_query(kind=q.QueryKind.TABLE, obj=table) is not None:
                 # A repeated 'CREATE TABLE' keeps the original definition; 'IF NOT EXISTS' prevents an error
                 if not query.statement.args.get("exists"):
                     exception.raise_error(
@@ -151,7 +159,7 @@ class ObjectMapping(MappingSchema):
                 return
 
         elif isinstance(query, q.ViewQuery) and not query.statement.args.get("replace"):
-            if self.try_lookup_query(kind="table", obj=table) is not None:
+            if self.try_lookup_query(kind=q.QueryKind.TABLE, obj=table) is not None:
                 # A repeated 'CREATE VIEW' keeps the original definition; 'CREATE OR REPLACE VIEW' overwrites it
                 exception.raise_error(
                     exception.MappingError,
@@ -159,7 +167,7 @@ class ObjectMapping(MappingSchema):
                 )
                 return
 
-        self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect, kind="table")
+        self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect, kind=q.QueryKind.TABLE)
 
     def _add_query(
         self,
@@ -168,7 +176,7 @@ class ObjectMapping(MappingSchema):
         dialect: DialectType = None,
         normalize: bool | None = None,
         match_depth: bool = False,
-        kind: str = "",
+        kind: q.QueryKind | None = None,
     ) -> None:
         """
         Register or update a table. Updates are only performed if a new column mapping is provided.
@@ -195,13 +203,13 @@ class ObjectMapping(MappingSchema):
         parts = list(self._normalize_table_parts(table, dialect=dialect, normalize=normalize))
 
         to_store: q.Query | t.Sequence[q.Query] = query
-        if kind == "udf" and isinstance(query, q.UserDefinedFunctionQuery):
+        if kind == q.QueryKind.UDF and isinstance(query, q.UserDefinedFunctionQuery):
             # Store the UDF with other UDFs of the same name
-            udfs_with_same_name = self.try_lookup_query(kind="udf", obj=table) or []
+            udfs_with_same_name = self.try_lookup_query(kind=q.QueryKind.UDF, obj=table) or []
             to_store = [query] + udfs_with_same_name
-        elif kind == "procedure" and isinstance(query, q.ProcedureQuery):
+        elif kind == q.QueryKind.PROCEDURE and isinstance(query, q.ProcedureQuery):
             # Store the procedure with other overloads of the same name, replacing an identical signature
-            procedures_with_same_name = self.try_lookup_query(kind="procedure", obj=table) or []
+            procedures_with_same_name = self.try_lookup_query(kind=q.QueryKind.PROCEDURE, obj=table) or []
             other_overloads = [p for p in procedures_with_same_name if not _has_same_parameter_types(p, query)]
             to_store = [query] + other_overloads
 
@@ -209,7 +217,7 @@ class ObjectMapping(MappingSchema):
         nested_set(self.kind_mapping[kind], tuple(reversed(parts)), to_store)
         new_trie([parts], self.kind_mapping_trie[kind])
 
-        if kind in ["table", "udf"] and column_mapping is not None:
+        if kind in [q.QueryKind.TABLE, q.QueryKind.UDF] and column_mapping is not None:
             # Track the table's columns. UDFs are supported by sqlglot when qualifying columns
             # TODO: there is a bug here where multiple UDFs with the same name that have different return columns
             #  will have their column names overwritten (non-merged)
@@ -220,7 +228,7 @@ class ObjectMapping(MappingSchema):
                 normalize=normalize,
                 match_depth=match_depth,
             )
-            if kind == "table":
+            if kind == q.QueryKind.TABLE:
                 # Invisible columns are excluded from a bare star, but can still be referenced by name
                 visible_columns = {col.name for col in query.get_column_defs(include_system=True)}
                 nested_set(self.visible, tuple(reversed(parts)), visible_columns)
@@ -345,7 +353,7 @@ class ObjectMapping(MappingSchema):
                 continue
             qualified = table.copy()
             qualified.set("db", exp.to_identifier(schema))
-            if self.try_lookup_query(kind="table", obj=qualified) is not None:
+            if self.try_lookup_query(kind=q.QueryKind.TABLE, obj=qualified) is not None:
                 return qualified
         return table
 
@@ -377,23 +385,23 @@ class ObjectMapping(MappingSchema):
         return self.find_columns_for_table(table, raise_on_missing=False, ensure_data_types=True) or {}
 
     def lookup_database_query(self, database: exp.Table) -> q.DatabaseQuery:
-        return self._lookup_query(kind="database", obj=database)
+        return self._lookup_query(kind=q.QueryKind.DATABASE, obj=database)
 
     def lookup_prepare_query(self, table: exp.Table) -> q.PrepareQuery:
-        return self._lookup_query(kind="prepare", obj=table)
+        return self._lookup_query(kind=q.QueryKind.PREPARE, obj=table)
 
     def lookup_procedure_query(self, table: exp.Table) -> list[q.ProcedureQuery]:
         # A procedure can be overloaded with different parameters, thus we return a list
-        return self._lookup_query(kind="procedure", obj=table)
+        return self._lookup_query(kind=q.QueryKind.PROCEDURE, obj=table)
 
     def lookup_schema_query(self, schema: exp.Table) -> q.SchemaQuery:
-        return self._lookup_query(kind="schema", obj=schema)
+        return self._lookup_query(kind=q.QueryKind.SCHEMA, obj=schema)
 
     def lookup_sequence_query(self, table: exp.Table) -> q.SequenceQuery:
-        return self._lookup_query(kind="sequence", obj=table)
+        return self._lookup_query(kind=q.QueryKind.SEQUENCE, obj=table)
 
     def lookup_stage_query(self, table: exp.Table) -> q.StageQuery:
-        return self._lookup_query(kind="stage", obj=table)
+        return self._lookup_query(kind=q.QueryKind.STAGE, obj=table)
 
     def lookup_table_query(self, table: exp.Table) -> q.CTASQuery | q.TableQuery | q.ViewQuery:
         """
@@ -402,7 +410,7 @@ class ObjectMapping(MappingSchema):
         query = self.try_lookup_table_query(table)
         if query is None:
             # Raises the missing-object error
-            return self._lookup_query(kind="table", obj=table)
+            return self._lookup_query(kind=q.QueryKind.TABLE, obj=table)
         return query
 
     def try_lookup_table_query(self, table: exp.Table) -> q.CTASQuery | q.TableQuery | q.ViewQuery | None:
@@ -411,16 +419,16 @@ class ObjectMapping(MappingSchema):
 
         Example: `public.users` gives its `CREATE TABLE` query, or None if it was never defined.
         """
-        query = self.try_lookup_query(kind="table", obj=table)
+        query = self.try_lookup_query(kind=q.QueryKind.TABLE, obj=table)
         if query is None:
             query = self._fallback_table_query(table)
         return query
 
     def lookup_trigger_query(self, table: exp.Table) -> q.TriggerQuery:
-        return self._lookup_query(kind="trigger", obj=table)
+        return self._lookup_query(kind=q.QueryKind.TRIGGER, obj=table)
 
     def lookup_type_query(self, table: exp.Table) -> q.TypeQuery:
-        return self._lookup_query(kind="type", obj=table)
+        return self._lookup_query(kind=q.QueryKind.TYPE, obj=table)
 
     def try_lookup_composite_query(
         self, table: exp.Table
@@ -431,13 +439,13 @@ class ObjectMapping(MappingSchema):
 
         Example: `pair` gives the `CREATE TYPE pair` query, or else the `CREATE TABLE pair` query.
         """
-        return self.try_lookup_query(kind="type", obj=table) or self.try_lookup_table_query(table)
+        return self.try_lookup_query(kind=q.QueryKind.TYPE, obj=table) or self.try_lookup_table_query(table)
 
     def lookup_udf_query(self, table: exp.Table) -> list[q.UserDefinedFunctionQuery]:
         # A UDF can have multiple names but different types, thus we return a list
-        return self._lookup_query(kind="udf", obj=table)
+        return self._lookup_query(kind=q.QueryKind.UDF, obj=table)
 
-    def _lookup_query(self, kind: str, obj: exp.Table) -> t.Any:
+    def _lookup_query(self, kind: q.QueryKind, obj: exp.Table) -> t.Any:
         """
         Returns the q.Query for a given object kind and exp.Table. Raises if the object is missing.
 
@@ -447,17 +455,17 @@ class ObjectMapping(MappingSchema):
         """
         result = self.try_lookup_query(kind=kind, obj=obj)
         if result is None:
-            if kind == "prepare":
+            if kind == q.QueryKind.PREPARE:
                 knd = "PREPARE"
             else:
-                knd = "CREATE " + {"udf": "FUNCTION"}.get(kind, kind).upper()
+                knd = "CREATE " + {q.QueryKind.UDF: "FUNCTION"}.get(kind, kind).upper()
 
             raise exception.MappingError(
                 f"Could not find {kind} '{obj.this}'. Did you forget to define a '{knd}' statement?"
             )
         return result
 
-    def try_lookup_query(self, kind: str, obj: exp.Table) -> t.Any | None:
+    def try_lookup_query(self, kind: q.QueryKind, obj: exp.Table) -> t.Any | None:
         """
         Returns the q.Query for a given object kind and exp.Table, or None if the object is missing. Never raises.
 
@@ -499,7 +507,7 @@ class ObjectMapping(MappingSchema):
 
         child_object_query: q.CTASQuery | q.TableQuery | q.ViewQuery | q.StageQuery | None
         if str(table_expr).startswith("@"):
-            child_object_query = self.try_lookup_query(kind="stage", obj=table_expr)
+            child_object_query = self.try_lookup_query(kind=q.QueryKind.STAGE, obj=table_expr)
         else:
             child_object_query = (
                 self.lookup_table_query(table=table_expr)
@@ -530,7 +538,7 @@ class ObjectMapping(MappingSchema):
 
         function_schema, function_name = expression.get_udf_name(node)
         udf_object = exp.table_(table=function_name, db=function_schema)
-        candidates = self.try_lookup_query(kind="udf", obj=udf_object)
+        candidates = self.try_lookup_query(kind=q.QueryKind.UDF, obj=udf_object)
         if not candidates:
             return None
 
@@ -545,7 +553,7 @@ class ObjectMapping(MappingSchema):
         Returns the matched procedure definition, or None if no procedure with that name exists.
         """
         procedure_table = exp.table_(table=node.procedure, db=node.schema)
-        candidates = self.try_lookup_query(kind="procedure", obj=procedure_table)
+        candidates = self.try_lookup_query(kind=q.QueryKind.PROCEDURE, obj=procedure_table)
         if not candidates:
             return None
 

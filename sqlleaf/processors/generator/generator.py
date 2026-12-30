@@ -34,6 +34,7 @@ from sqlleaf.models.query import (
     PutQuery,
     Query,
     QueryHolder,
+    QueryKind,
     TableQuery,
     UnloadQuery,
     UpdateQuery,
@@ -735,7 +736,7 @@ def check_for_trigger(table: exp.Expr, object_mapping: mappings.ObjectMapping) -
     if not isinstance(table, exp.Table):
         return False
 
-    if trigger := object_mapping.try_lookup_query(kind="trigger", obj=table):
+    if trigger := object_mapping.try_lookup_query(kind=QueryKind.TRIGGER, obj=table):
         if getattr(trigger, "timing", None) == "INSTEAD OF":
             logger.debug(
                 "Skipping lineage for all columns of table '%s' since trigger '%s' overrides it."

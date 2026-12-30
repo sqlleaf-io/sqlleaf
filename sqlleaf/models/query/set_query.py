@@ -4,6 +4,7 @@ import sqlglot
 from sqlglot import TokenType, exp
 
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
@@ -23,7 +24,7 @@ class SetQuery(Query[exp.Set | exp.Command]):
     instead of storing a session variable.
     """
 
-    KIND = "set"
+    KIND = QueryKind.SET
 
     def __init__(
         self,

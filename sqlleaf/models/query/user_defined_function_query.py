@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.registry import mappings
 from sqlleaf.typing import TargetInfo
@@ -74,7 +75,7 @@ def _convert_return_statements(statements: t.Sequence[exp.Expr]) -> list[exp.Exp
 
 
 class UserDefinedFunctionQuery(Query[exp.Create]):
-    KIND = "udf"
+    KIND = QueryKind.UDF
 
     def __init__(
         self,

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlleaf import exception
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.registry import mappings
@@ -83,7 +84,7 @@ class CopyQueryProperties:
 
 
 class CopyQuery(Query[exp.Copy]):
-    KIND = "copy"
+    KIND = QueryKind.COPY
 
     source_info: SourceInfo
     target_info: TargetInfo

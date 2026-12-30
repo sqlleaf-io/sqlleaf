@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from sqlleaf.registry import mappings
 from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
 class ExceptionQuery(Query[pgexp.PGException]):
-    KIND = "exception"
+    KIND = QueryKind.EXCEPTION
 
     def __init__(
         self,

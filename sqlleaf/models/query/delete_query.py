@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from sqlglot import exp
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.registry import mappings
 from sqlleaf.typing import SqlObjectType, TargetInfo
 
 
 class DeleteQuery(Query[exp.Delete]):
-    KIND = "delete"
+    KIND = QueryKind.DELETE
 
     def __init__(
         self, statement: exp.Delete, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

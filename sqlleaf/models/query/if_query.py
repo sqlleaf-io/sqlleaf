@@ -4,11 +4,12 @@ from sqlglot import exp
 
 from sqlleaf.registry import mappings
 from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
 class IfQuery(Query[pgexp.PGIf]):
-    KIND = "if"
+    KIND = QueryKind.IF
 
     def __init__(
         self,

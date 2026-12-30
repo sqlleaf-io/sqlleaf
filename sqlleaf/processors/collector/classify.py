@@ -5,6 +5,7 @@ from sqlglot import TokenType, exp
 
 from sqlleaf import exception
 from sqlleaf.dialects.config import get_dialect_config
+from sqlleaf.models.query import QueryKind
 from sqlleaf.util import expression as ex
 
 logger = logging.getLogger("sqlleaf")
@@ -18,18 +19,19 @@ def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, s
         # A parenthesised top-level query, e.g. '(SELECT ...)', '(TABLE t)' or '(VALUES ...)'
         statement = statement.unnest()
 
+    kind: str
     if statement.key == "create" and isinstance(statement, exp.Create):
         if statement.kind == "TABLE":
             if is_ctas_expression(statement.expression) or statement.find(exp.ExecuteAsProperty):
-                kind = "ctas"
+                kind = QueryKind.CTAS
             else:
-                kind = "table"
+                kind = QueryKind.TABLE
         else:
             kind = (statement.kind or "").lower()
     elif _is_select_into_statement(statement, dialect):
         # 'SELECT ... INTO ...'
         if dialect == "mysql":
-            kind = "select_into" if is_select_into_variable(statement) else "select"
+            kind = QueryKind.SELECT_INTO if is_select_into_variable(statement) else QueryKind.SELECT
         elif get_dialect_config(dialect).SUPPORTS_SELECT_INTO_TABLE:
             # Convert the statement into a CTAS for simplicity TODO: find a way to do in transformer?
             if dialect == "tsql":
@@ -40,7 +42,7 @@ def determine_query_kind(statement: exp.Expr, dialect: str) -> tuple[exp.Expr, s
             into_select.set("into", None)
             properties = exp.Properties(expressions=[exp.TemporaryProperty()]) if into.args.get("temporary") else None
             statement = exp.Create(this=into.this.copy(), kind="TABLE", expression=select, properties=properties)
-            kind = "ctas"
+            kind = QueryKind.CTAS
         else:
             message = f"Expression 'SELECT INTO' has not been implemented yet for dialect: {dialect}"
             raise exception.UnsupportedFeatureError(message=message)
@@ -56,25 +58,25 @@ def classify_command(stmt: exp.Command, dialect: str) -> tuple[str, bool]:
     kind='' means the command is not recognised and should be treated as unsupported.
     """
     if dialect in ["athena", "redshift"] and stmt.name == "UNLOAD":
-        return "unload", True
+        return QueryKind.UNLOAD, True
     if dialect == "postgres" and stmt.name == "PREPARE":
-        return "prepare", _is_postgres_prepare_supported(stmt)
+        return QueryKind.PREPARE, _is_postgres_prepare_supported(stmt)
     if dialect == "mysql" and stmt.name == "PREPARE":
-        return "prepare", _is_mysql_prepare_supported(stmt)
+        return QueryKind.PREPARE, _is_mysql_prepare_supported(stmt)
     if dialect == "postgres" and stmt.name == "EXECUTE":
-        return "execute", _is_postgres_execute_supported(stmt)
+        return QueryKind.EXECUTE, _is_postgres_execute_supported(stmt)
     if dialect == "mysql" and stmt.name == "EXECUTE":
-        return "execute", _is_mysql_execute_supported(stmt)
+        return QueryKind.EXECUTE, _is_mysql_execute_supported(stmt)
     if dialect == "postgres" and stmt.this.upper() == "SET" and _is_search_path_command(stmt):
-        return "set", True
+        return QueryKind.SET, True
     if dialect == "postgres" and stmt.this.upper() == "RESET" and _is_reset_search_path_command(stmt):
-        return "reset", True
+        return QueryKind.RESET, True
     if dialect == "mysql" and stmt.name == "REPLACE":
-        return "replace", _is_replace_supported(stmt, dialect)
+        return QueryKind.REPLACE, _is_replace_supported(stmt, dialect)
     if stmt.this.upper() == "CALL":
-        return "call", True
+        return QueryKind.CALL, True
     if stmt.this.upper() == "DO" or stmt.name.upper() == "DO":
-        return "do", True
+        return QueryKind.DO, True
     return "", False
 
 

@@ -59,7 +59,9 @@ def resolve_overloaded_function(
     return matches[0]
 
 
-def _has_same_parameter_types(left: q.ProcedureQuery, right: q.ProcedureQuery) -> bool:
+def _has_same_parameter_types(
+    left: q.ProcedureQuery | q.UserDefinedFunctionQuery, right: q.ProcedureQuery | q.UserDefinedFunctionQuery
+) -> bool:
     """
     Compare the parameter types of two procedures.
     """

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlglot import exp
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TargetInfo
@@ -9,7 +10,7 @@ from sqlleaf.util import expression
 
 
 class UpdateQuery(Query[exp.Update]):
-    KIND = "update"
+    KIND = QueryKind.UPDATE
 
     def __init__(
         self,

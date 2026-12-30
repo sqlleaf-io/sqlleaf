@@ -1,12 +1,13 @@
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, SqlObjectType
 
 
 class ValuesQuery(Query[exp.Values]):
-    KIND = "values"
+    KIND = QueryKind.VALUES
 
     def __init__(
         self, statement: exp.Values, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

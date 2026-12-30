@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from sqlleaf.registry import mappings
 from sqlleaf.dialects.plpgsql import pgexp
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 
 
 class FetchQuery(Query[pgexp.PGFetch]):
-    KIND = "fetch"
+    KIND = QueryKind.FETCH
 
     def __init__(
         self,

@@ -5,12 +5,13 @@ from sqlglot import exp
 
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
 
 
 class InsertQuery(Query[exp.Insert]):
-    KIND = "insert"
+    KIND = QueryKind.INSERT
 
     def __init__(
         self,

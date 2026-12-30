@@ -4,11 +4,12 @@ import sqlglot
 from sqlglot import exp
 
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.insert_query import InsertQuery
 
 
 class ReplaceQuery(InsertQuery):
-    KIND = "replace"
+    KIND = QueryKind.REPLACE
 
     def __init__(
         self,

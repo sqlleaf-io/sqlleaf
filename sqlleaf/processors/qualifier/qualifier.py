@@ -5,6 +5,7 @@ import logging
 from sqlglot import exp
 from sqlglot.optimizer import annotate_types, qualify
 
+from sqlleaf.models.query import QueryKind
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression
 from sqlleaf.util.log import transformation
@@ -30,11 +31,11 @@ def qualify_sequence_names(statement: exp.Expr, object_mapping: mappings.ObjectM
         seq_name = args[0].name
         temporary_schema = object_mapping.temporary_schema
         if temporary_schema and object_mapping.try_lookup_query(
-            kind="sequence", obj=exp.table_(seq_name, db=temporary_schema)
+            kind=QueryKind.SEQUENCE, obj=exp.table_(seq_name, db=temporary_schema)
         ):
             schema = temporary_schema
         elif object_mapping.try_lookup_query(
-            kind="sequence", obj=exp.table_(seq_name, db=object_mapping.current_user_schema)
+            kind=QueryKind.SEQUENCE, obj=exp.table_(seq_name, db=object_mapping.current_user_schema)
         ):
             schema = object_mapping.current_user_schema
 
@@ -162,7 +163,7 @@ def _qualify(
             if (
                 isinstance(table.this, exp.Anonymous)
                 and table.alias_column_names
-                and object_mapping.try_lookup_query(kind="udf", obj=table)
+                and object_mapping.try_lookup_query(kind=QueryKind.UDF, obj=table)
             ):
                 lateral = exp.Lateral(this=table.this, alias=table.args["alias"].copy())
                 table.replace(lateral)

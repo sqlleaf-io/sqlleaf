@@ -8,6 +8,7 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.registry import mappings
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
 from sqlleaf.typing import SourceInfo, SqlObjectType, TargetInfo
@@ -16,7 +17,7 @@ logger = logging.getLogger("sqlleaf")
 
 
 class PrepareQuery(Query):
-    KIND = "prepare"
+    KIND = QueryKind.PREPARE
 
     def __init__(
         self, statement: exp.Command, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int

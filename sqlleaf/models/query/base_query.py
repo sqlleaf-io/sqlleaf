@@ -8,6 +8,7 @@ from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception
+from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.holder import QueryHolder
 from sqlleaf.registry import mappings
 from sqlleaf.typing import E, SourceInfo, SqlObjectType, TargetInfo
@@ -17,7 +18,7 @@ logger = logging.getLogger("sqlleaf")
 
 
 class Query(t.Generic[E]):
-    KIND: str = ""
+    KIND: QueryKind
 
     def __init__(
         self,
@@ -28,7 +29,7 @@ class Query(t.Generic[E]):
         source_info: SourceInfo | None,
         target_info: TargetInfo | None,
     ) -> None:
-        self.kind = self.KIND
+        self.kind: QueryKind = self.KIND
         self.dialect = dialect
         self.object_mapping = object_mapping
         self.child_queries: list[Query] = []
