@@ -469,7 +469,7 @@ def _replace_field_access(item: exp.Expr, values: t.Sequence[exp.Expr], fields: 
         `SELECT (get_pairs()).a` -> `SELECT (SELECT 'x') AS a`
     """
     host = item.parent
-    if not host or not item.index:
+    if not host or item.index is None:
         return
 
     replacements: list[exp.Expr] = list(values)

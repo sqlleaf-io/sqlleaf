@@ -147,6 +147,9 @@ def apply_qualify(
 def _qualify(
     expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, db: str, validate_columns: bool = False
 ) -> exp.Expr:
+    """
+    Run sqlglot's qualify() on the expression, adding catalog and schema qualifiers and binding columns.
+    """
     functions = []
     if dialect == "postgres":
         # A table-shaped UDF can be looked up as a regular table before sqlglot reads
@@ -175,7 +178,7 @@ def _qualify(
             validate_qualify_columns=validate_columns,
             quote_identifiers=False,
         )
-        unbind_self_referencing_columns(qualified)
+        _unbind_self_referencing_columns(qualified)
         return qualified
     finally:
         for table, lateral in reversed(functions):
@@ -203,7 +206,7 @@ def _unnest_whole_row_references(expr: exp.Expr) -> None:
             dot.replace(exp.Column(this=exp.Star(), table=exp.to_identifier(column.name)))
 
 
-def unbind_self_referencing_columns(expr: exp.Expr) -> None:
+def _unbind_self_referencing_columns(expr: exp.Expr) -> None:
     """
     Remove the qualifier that sqlglot adds when it binds a column to the alias of the derived table or
     LATERAL it sits in, which that subquery cannot see. A name that is a source of an enclosing query is
@@ -272,6 +275,9 @@ def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_m
 
 
 def qualify_and_annotate(expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Qualify the expression with its catalogs and schemas, bind its columns, then annotate the types of its output.
+    """
     qualify_temporary_tables_in_catalog(expr, object_mapping)
 
     # Only the target lives in the temporary schema; the sources are qualified with the user schema below

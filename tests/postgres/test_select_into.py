@@ -13,13 +13,12 @@ DIALECT = "postgres"
 
 def test__select_into_table(holder):
     sql = """
-    CREATE TABLE fruit.copied (name VARCHAR, kind VARCHAR);
     SELECT name, kind INTO fruit.copied FROM fruit.raw;
     """
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
     assert (
-        h.queries_transformed[1].statement.sql(dialect=DIALECT)
+        h.queries_transformed[0].statement.sql(dialect=DIALECT)
         == "CREATE TABLE fruit.copied AS SELECT raw.name AS name, raw.kind AS kind FROM fruit.raw AS raw"
     )
     assert h.paths == [

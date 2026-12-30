@@ -309,3 +309,44 @@ def expand_outer_table_stars_inside_lateral_subquery(
             projections.append(projection)
 
         scope.expression.set("expressions", projections)
+
+
+def replace_output_pseudocolumns(
+    expressions: list[exp.Expr],
+    statement: exp.Insert | exp.Update | exp.Delete,
+    target_alias: str,
+    columns: list[exp.Expr],
+) -> list[exp.Expr]:
+    """
+    Replace the 'inserted'/'deleted' pseudocolumns in OUTPUT expressions with the target table's columns,
+    aliasing each expression to the corresponding INTO column when given.
+
+    For example, 'OUTPUT inserted.name INTO audit (n)' on target 't' gives: [t.name AS n]
+    """
+    values = []
+    for i, expr in enumerate(expressions):
+        expr = expr.transform(_replace_output_pseudocolumn, statement=statement, target_alias=target_alias)
+        if columns:
+            expr = exp.alias_(expr, columns[i].name)
+        values.append(expr)
+
+    return values
+
+
+def _replace_output_pseudocolumn(
+    node: exp.Column,
+    statement: exp.Insert | exp.Update | exp.Delete,
+    target_alias: str,
+) -> exp.Column | exp.Null:
+    """
+    Replace an 'inserted' or 'deleted' pseudocolumn in an OUTPUT clause with an expression on the target table.
+    """
+    if not isinstance(node, exp.Column) or node.table.lower() not in ("inserted", "deleted"):
+        return node
+
+    if node.table.lower() == "inserted" and isinstance(statement, exp.Delete):
+        return exp.null()
+    if node.table.lower() == "deleted" and isinstance(statement, exp.Insert):
+        return exp.null()
+
+    return exp.column(node.name, table=target_alias)

@@ -490,7 +490,6 @@ def _collect_writable_cte_queries(
 
         cte_expr = _attach_sibling_ctes(cte_expr, parent_query.get_ctes()[:i], object_mapping)
         query = _process_unnamed(cte_expr, dialect, object_mapping, i)
-        # Detach the query in the AST so that certain transformations work later
         _attach_child_to_holder(parent_holder, query)
 
 
@@ -564,9 +563,6 @@ def _collect_output_into_children(
         SELECT name FROM target;
     """
     statement = query.statement
-    if query.dialect != "tsql" and not isinstance(statement, (exp.Insert, exp.Update, exp.Delete)):
-        return
-
     returning = statement.args.get("returning")
     into = returning.args.get("into") if returning else None
     if not returning or not into:
@@ -583,16 +579,9 @@ def _collect_output_into_children(
     parent_target = query.get_target_as_table()
     expander.expand_output_star(query, statement)
 
-    values = []
-    for i, expr in enumerate(returning.expressions):
-        expr = expr.transform(
-            _map_output_pseudocolumn,
-            statement=statement,
-            target_alias=parent_target.alias_or_name,
-        )
-        if columns:
-            expr = exp.alias_(expr, columns[i].name)
-        values.append(expr)
+    values = expander.replace_output_pseudocolumns(
+        returning.expressions, statement, parent_target.alias_or_name, columns
+    )
 
     select_expr = exp.select(*values).from_(parent_target.copy())
     if isinstance(statement, exp.Update) and (from_clause := statement.args.get("from_")):
@@ -605,25 +594,6 @@ def _collect_output_into_children(
         dialect=query.dialect,
     )
     _attach_child_to_holder(parent_holder, _make_query(q.InsertQuery, insert_expr, from_query=query, statement_index=0))
-
-
-def _map_output_pseudocolumn(
-    node: exp.Expr,
-    statement: exp.Insert | exp.Update | exp.Delete,
-    target_alias: str,
-) -> exp.Expr:
-    """
-    Map an 'inserted' or 'deleted' pseudocolumn in an OUTPUT clause to an expression on the target table.
-    """
-    if not isinstance(node, exp.Column) or node.table.lower() not in ("inserted", "deleted"):
-        return node
-
-    if node.table.lower() == "inserted" and isinstance(statement, exp.Delete):
-        return exp.null()
-    if node.table.lower() == "deleted" and isinstance(statement, exp.Insert):
-        return exp.null()
-
-    return exp.column(node.name, table=target_alias)
 
 
 def _collect_merge_children(parent_query: q.MergeQuery, parent_holder: q.QueryHolder) -> None:
