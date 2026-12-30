@@ -4,11 +4,11 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression, iterators, routines
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.models.query.user_defined_function_query import FunctionParam, _extract_function_info
+from sqlleaf.registry import mappings
 from sqlleaf.typing import TargetInfo
+from sqlleaf.util import expression, iterators, routines
+from sqlleaf.util.routines import RoutineParam, extract_routine_info
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,7 @@ class ProcedureQueryProperties:
     signature: str
     language: str | None
     column_defs: list[exp.ColumnDef]
-    parameters: list[FunctionParam]
+    parameters: list[RoutineParam]
     args: list[dict]
     inner_statements: list[exp.Expr]
 
@@ -32,7 +32,7 @@ class ProcedureQueryProperties:
         signature = str(expr.this)
 
         language = expression.get_language_property(expr) or object_mapping.dialect_config.DEFAULT_PROCEDURE_LANGUAGE
-        _, _, parameters = _extract_function_info(expr)
+        _, _, parameters = extract_routine_info(expr, object_mapping.dialect_name)
 
         args = [{"name": p.name, "type": str(p.type)} for p in parameters]
         column_defs: list[exp.ColumnDef] = expr.this.expressions
@@ -103,7 +103,7 @@ class ProcedureQuery(Query[exp.Create]):
         return self.properties.signature
 
     @property
-    def parameters(self) -> list[FunctionParam]:
+    def parameters(self) -> list[RoutineParam]:
         return self.properties.parameters
 
     @property

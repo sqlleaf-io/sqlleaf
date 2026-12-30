@@ -3,10 +3,10 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
-from sqlglot.optimizer.annotate_types import annotate_types
 
 from sqlleaf import exception
 from sqlleaf.models import query as q
+from sqlleaf.util import routines
 from sqlleaf.util.types import is_composite_type, same_composite_name
 
 
@@ -124,7 +124,7 @@ def get_call_argument_value(arg: exp.Expr) -> exp.Expr:
     return arg
 
 
-def match_callable_arguments(args: list[exp.Expr], params: list[q.FunctionParam]) -> bool:
+def match_callable_arguments(args: list[exp.Expr], params: list[routines.RoutineParam]) -> bool:
     """
     Checks if the call arguments bind to the parameters of a UDF or procedure.
     Positional arguments bind in order, named arguments bind by name, and any unbound parameter must have a default.
@@ -235,4 +235,3 @@ def match_type(arg: exp.Expr, target_type: exp.DataType) -> bool:
     if is_composite_type(arg_type) and is_composite_type(target_type):
         return same_composite_name(arg_type, target_type)
     return exp.DataType.is_type(arg_type, target_type)
-

@@ -38,7 +38,6 @@ from sqlleaf.models.query.type_query import TypeQuery as TypeQuery
 from sqlleaf.models.query.unload_query import UnloadQuery as UnloadQuery
 from sqlleaf.models.query.update_query import UpdateQuery as UpdateQuery
 from sqlleaf.models.query.use_query import UseQuery as UseQuery
-from sqlleaf.models.query.user_defined_function_query import FunctionParam as FunctionParam
 from sqlleaf.models.query.user_defined_function_query import UserDefinedFunctionQuery as UserDefinedFunctionQuery
 from sqlleaf.models.query.values_query import ValuesQuery as ValuesQuery
 from sqlleaf.models.query.view_query import ViewQuery as ViewQuery
@@ -59,7 +58,6 @@ __all__ = [
     "ExecuteQuery",
     "FetchQuery",
     "ForInQuery",
-    "FunctionParam",
     "IfQuery",
     "InsertQuery",
     "LoopQuery",

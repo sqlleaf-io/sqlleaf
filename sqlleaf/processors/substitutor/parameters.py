@@ -5,17 +5,18 @@ from sqlglot import exp
 
 from sqlleaf import exception
 from sqlleaf.dialects.plpgsql import pgexp
-from sqlleaf.models.query import CallQuery, FunctionParam
+from sqlleaf.models.query import CallQuery
 from sqlleaf.processors.substitutor.variables import replace_variables_in_expression, substitute_session_variables
 from sqlleaf.registry import mappings
 from sqlleaf.registry.variables import ParamBinding
 from sqlleaf.util import expression as ex
+from sqlleaf.util.routines import RoutineParam
 from sqlleaf.util.types import is_composite_type
 
 logger = logging.getLogger("sqlleaf")
 
 
-def _resolve_variadic_value(expr: exp.Expr, param: FunctionParam, is_variadic_call: bool) -> exp.Expr:
+def _resolve_variadic_value(expr: exp.Expr, param: RoutineParam, is_variadic_call: bool) -> exp.Expr:
     """
     Unwraps a value supplied to a variadic parameter. An array may only be passed with the VARIADIC keyword.
 
@@ -34,7 +35,7 @@ def _resolve_variadic_value(expr: exp.Expr, param: FunctionParam, is_variadic_ca
     return expr
 
 
-def find_argument_for_parameter(args: list[exp.Expr], param: FunctionParam, index: int) -> exp.Expr | None:
+def find_argument_for_parameter(args: list[exp.Expr], param: RoutineParam, index: int) -> exp.Expr | None:
     """
     Finds the argument corresponding to a parameter by its name or position.
 
@@ -82,7 +83,7 @@ def find_argument_for_parameter(args: list[exp.Expr], param: FunctionParam, inde
     return None
 
 
-def normalize_argument(arg_expr: exp.Expr, param: FunctionParam) -> exp.Expr:
+def normalize_argument(arg_expr: exp.Expr, param: RoutineParam) -> exp.Expr:
     """
     Normalizes an argument so it can be substituted into the body of a routine for the given parameter.
 
@@ -109,7 +110,7 @@ def normalize_argument(arg_expr: exp.Expr, param: FunctionParam) -> exp.Expr:
 
 def resolve_argument_value(
     arg_expr: exp.Expr | None,
-    param: FunctionParam,
+    param: RoutineParam,
     variable_value: exp.Expr | None,
 ) -> exp.Expr | None:
     """
@@ -131,7 +132,7 @@ def resolve_argument_value(
 
 def build_parameter_maps(
     args: list[exp.Expr],
-    params: list[FunctionParam],
+    params: list[RoutineParam],
     params_from_variables: dict[str, exp.Expr | None],
 ) -> tuple[dict[str, exp.Expr], dict[str, exp.Expr]]:
     """
@@ -177,7 +178,7 @@ def substitute_cursor_parameters(
     params = []
     for arg in cursor_args:
         kind = arg.args.get("kind")
-        params.append(FunctionParam(name=arg.this.name, type=kind))
+        params.append(RoutineParam(name=arg.this.name, type=kind))
 
     params_from_variables = {
         param.name: object_mapping.variables.get_variable(param.name, raise_on_missing=False) for param in params

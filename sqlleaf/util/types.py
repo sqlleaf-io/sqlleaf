@@ -62,3 +62,16 @@ def is_record_type(data_type: exp.DataType | None) -> bool:
     Example: `val` (user-defined) -> True, `text` -> False, `jsonb` -> False
     """
     return isinstance(data_type, exp.DataType) and data_type.this in (exp.DType.USERDEFINED, exp.DType.UNKNOWN)
+
+
+def get_user_defined_data_type(dialect: str, kind: str | exp.Identifier | exp.Dot | None = None) -> exp.DataType:
+    """Returns a user-defined DataType for `kind` (e.g. "s.mytype"), or a generic USER-DEFINED type if None."""
+    if kind:
+        if isinstance(kind, str):
+            if "." in kind:
+                parts = kind.split(".")
+                kind = exp.Dot.build([exp.Identifier(this=p, quoted=False) for p in parts])
+            else:
+                kind = exp.Identifier(this=kind, quoted=False)
+        return exp.DataType.build(kind, udt=True, dialect=dialect)
+    return exp.DataType.build("USER-DEFINED", dialect=dialect)
