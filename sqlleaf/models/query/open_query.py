@@ -49,6 +49,6 @@ class OpenQuery(Query):
         """
         cursor_name = self.target()
         cursor_expr = self.object_mapping.variables.get_variable(name=cursor_name.name)
-        if cursor_expr.parent:
-            return cursor_expr.parent.args.get("cursor_args")
-        return []
+        if cursor_expr is None or cursor_expr.parent is None:
+            return []
+        return cursor_expr.parent.args.get("cursor_args") or []

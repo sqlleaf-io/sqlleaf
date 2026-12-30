@@ -10,7 +10,7 @@ DIALECT = "postgres"
 COMMON_SQL = """
 CREATE TYPE my_type AS (a INT, b TEXT, c FLOAT);
 CREATE TABLE t1 (a INT, b TEXT, c FLOAT);
-CREATE TABLE dest (a INT, b TEXT, c FLOAT);
+CREATE TABLE dest AS SELECT * FROM t1 WITH NO DATA;
 """
 
 

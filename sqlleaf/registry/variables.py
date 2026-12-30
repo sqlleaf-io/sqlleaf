@@ -117,11 +117,14 @@ class Variables:
         for block in reversed(self._active_blocks):
             if name in block:
                 return block[name]
+
         binding = self._active_bindings.get(name)
         if binding is not None:
             return binding.value
+
         if raise_on_missing:
             raise exception.MappingError(f"Could not find value for variable: {name}")
+
         return None
 
     def get_variables(self) -> dict[str, exp.Expr]:
@@ -142,9 +145,11 @@ class Variables:
         for expr in expressions:
             if isinstance(expr, exp.Column) and not expr.table:
                 variable = self.get_variable(expr.name, raise_on_missing=False)
+
                 if variable is not None:
                     resolved.append(variable.copy())
                     continue
+
             resolved.append(expr)
         return resolved
 
@@ -162,13 +167,14 @@ def set_variables_in_scope(query: q.Query) -> None:
         # `my_var := 42`
         name = query.get_key()
         value = query.get_value()
+
         if query.is_declaration:
             query.object_mapping.variables.declare_variable(name=name, value=value)
         else:
             query.object_mapping.variables.set_variable(name=name, value=value)
 
     elif isinstance(query, q.SelectQuery):
-        original_stmt = query.holder.original.statement
+        original_stmt = query.get_original_self().statement
         original_parent = original_stmt.parent
 
         if isinstance(original_parent, pgexp.PGForIn) and original_parent.args["query"] == original_stmt:
@@ -185,7 +191,7 @@ def set_variables_in_scope(query: q.Query) -> None:
 
     elif isinstance(query, q.SelectIntoQuery):
         # `SELECT expr INTO @var`
-        original_stmt = query.holder.original.statement
+        original_stmt = query.get_original_self().statement
         name = original_stmt.args["into"].this.this.this.name
         value = query.statement.expressions[0].unalias()
         query.object_mapping.variables.set_variable(name=name, value=value, declare=True)
@@ -196,21 +202,26 @@ def set_variables_in_scope(query: q.Query) -> None:
         # TODO: should we just substitute the query as the variable?
         var_key: exp.Identifier = query.statement.this
         var_val = query.object_mapping.variables.get_variable(name=var_key.name)
+        assert var_val is not None
         targets = query.statement.args["expressions"]
 
         if len(targets) == 1:
             query.object_mapping.variables.set_variable(name=targets[0].name, value=var_val)
         else:
             source_columns = var_val.selects if isinstance(var_val, exp.Query) else []
+
             for i, target in enumerate(targets):
-                if i < len(source_columns):
+                if isinstance(var_val, exp.Query) and i < len(source_columns):
                     value = exp.Dot(
                         this=var_val.subquery(),
                         expression=exp.to_identifier(source_columns[i].alias_or_name),
                     )
                 else:
                     value = var_val
+
                 query.object_mapping.variables.set_variable(name=target.name, value=value)
 
     elif isinstance(query, q.OpenQuery):
-        query.object_mapping.variables.set_variable(name=query.target().name, value=query.source())
+        source = query.source()
+        assert source is not None
+        query.object_mapping.variables.set_variable(name=query.target().name, value=source)

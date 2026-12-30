@@ -22,17 +22,17 @@ class UpdateTransformer(BaseQueryTransformer):
     QUERY = UpdateQuery
 
     @transformation
-    def transform(self, statement: exp.OnConflict | exp.Update) -> exp.Insert:
+    def transform(self, statement: exp.Expr) -> exp.Expr:
         if isinstance(statement, exp.OnConflict):
             if isinstance(statement.parent, exp.Insert):
                 self._replace_insert_defaults_with_values(statement.parent)
             statement = self._convert_on_conflict_to_update(statement)
 
+        assert isinstance(statement, exp.Update)
         statement = self._add_information_from_merge(statement)
         self._replace_update_defaults_with_values(statement)
         self._rewrite_write_to_assignment(statement)
         statement = self._convert_update_to_insert(statement)
-
 
         return statement
 
@@ -49,8 +49,9 @@ class UpdateTransformer(BaseQueryTransformer):
         so that the expression has the correct columns/values.
         """
         parent = statement.parent
+        assert isinstance(parent, exp.Insert)
         source = parent.expression
-        target = self.query.target_info.expression
+        target = self.query.get_target_as_table()
 
         insert_columns = self._extract_insert_columns(parent, target, include_system=False)
         insert_columns = insert_columns[: self._get_source_width(source) or len(insert_columns)]
@@ -148,6 +149,7 @@ class UpdateTransformer(BaseQueryTransformer):
             `note text DEFAULT 'dflt'` -> `'dflt'`
         """
         table_query = self.query.object_mapping.lookup_table_query(table=self.query.get_target_as_table())
+        assert table_query is not None
         col_def = next(c for c in table_query.get_column_defs() if c.name == column_name)
         return column.get_column_default_expression(col_def)
 
@@ -266,11 +268,11 @@ class UpdateTransformer(BaseQueryTransformer):
             return statement
 
         # Add the missing information to the UPDATE statement
-        target = self.query.target_info.expression
+        target = self.query.get_target_info().expression
         if isinstance(target, exp.Table):
             self.query.only = target.args.get("only", False)  # type: ignore
 
-        update_expr = statement.table(self.query.target_info.expression).from_(ctx["using"]).where(ctx["on"])
+        update_expr = statement.table(self.query.get_target_info().expression).from_(ctx["using"]).where(ctx["on"])
         update_expr.set("returning", ctx["returning"])
 
         for cte in ctx["ctes"]:

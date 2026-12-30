@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import logging
 import typing as t
 from functools import cached_property
@@ -32,7 +31,7 @@ class Query:
         self.kind = self.KIND
         self.dialect = dialect
         self.object_mapping = object_mapping
-        self.child_queries = []
+        self.child_queries: list[Query] = []
         self.column_defs: list[exp.ColumnDef] = []
 
         # Remove comments at initialization
@@ -52,6 +51,14 @@ class Query:
         logger.debug(
             f"Created new query. Query => {self.__class__.__name__} | SourceType => {self.source_info and self.source_info.type.name} | TargetType => {self.target_info and self.target_info.type.name}"
         )
+
+    def get_source_info(self) -> SourceInfo:
+        assert self.source_info is not None
+        return self.source_info
+
+    def get_target_info(self) -> TargetInfo:
+        assert self.target_info is not None
+        return self.target_info
 
     def set_holder(self, holder: QueryHolder) -> None:
         self.holder = holder
@@ -195,11 +202,11 @@ class Query:
                     for col in source_exprs
                 ]
 
-        source_info = dataclasses.replace(source_info, expressions=source_exprs) if source_info else None
-        target_info = dataclasses.replace(target_info, expressions=target_exprs) if target_info else None
+        source_info = source_info.replace(expressions=list(source_exprs)) if source_info else None
+        target_info = target_info.replace(expressions=list(target_exprs)) if target_info else None
         return source_info, target_info
 
-    def _get_table_column_copies(self, table: exp.Table | exp.Var | exp.Schema) -> list[exp.ColumnDef]:
+    def _get_table_column_copies(self, table: exp.Expr) -> list[exp.ColumnDef]:
         """
         Return copies of a table's columns, so that the object mapping is never aliased.
         # TODO: is this needed?
@@ -207,12 +214,17 @@ class Query:
         if isinstance(table, exp.Schema):
             # INSERT INTO <table>(<columns>)
             table = table.this
+
+        if not isinstance(table, (exp.Table, exp.Var)):
+            return []
+
         table_query = self.object_mapping.get_table_or_stage(table, raise_on_missing=False)
         if not table_query:
             return []
+
         return [col.copy() for col in table_query.get_column_defs(include_invisible=True)]
 
-    def _get_cte_column_defs(self, table: exp.Table | exp.Var | exp.Schema) -> list[exp.ColumnDef]:
+    def _get_cte_column_defs(self, table: exp.Expr) -> list[exp.ColumnDef]:
         """
         Return the columns of a CTE's expression for a given table.
         """
@@ -234,8 +246,10 @@ class Query:
         """
         if isinstance(table, exp.Schema):
             table = table.this
+
         if not isinstance(table, exp.Table) or table.db:
             return None
+
         return next(
             (cte for cte in self.get_ctes() if cte.alias_or_name == table.name and isinstance(cte, exp.CTE)), None
         )
@@ -253,20 +267,23 @@ class Query:
         return self.target_info.expressions if self.target_info else []
 
     def get_original_self(self) -> Query:
+        assert self.holder is not None
         return self.holder.original
 
-    def get_transformed_self(self) -> Query | None:
+    def get_transformed_self(self) -> Query:
+        assert self.holder is not None and self.holder.transformed is not None
         return self.holder.transformed
 
     def get_target_as_table(self) -> exp.Table:
         """
         For functions that only accept tables.
         """
-        if not isinstance(self.target_info.expression, exp.Table):
+        target_info = self.get_target_info()
+        if not isinstance(target_info.expression, exp.Table):
             raise exception.InvalidQueryError(
-                message=f"Expected the target object to be a table but it is a {repr(self.target_info.type)}"
+                message=f"Expected the target object to be a table but it is a {repr(target_info.type)}"
             )
-        return self.target_info.expression
+        return target_info.expression
 
     @property
     def statement_index(self) -> str:

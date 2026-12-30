@@ -28,14 +28,13 @@ def unwrap_relation(source: exp.Expr | Scope | None) -> exp.Expr | None:
 
     Example: the Scope of `LATERAL UNNEST(t.arr) AS u(x)` -> `UNNEST(t.arr)`
     """
-    if isinstance(source, Scope):
-        source = source.expression
-    if isinstance(source, exp.Lateral):
-        source = source.this
-    return source
+    relation: exp.Expr | None = source.expression if isinstance(source, Scope) else source
+    if isinstance(relation, exp.Lateral):
+        relation = relation.this
+    return relation
 
 
-def get_unnest(source: exp.Expr | Scope | None, include_rows_from: bool = False) -> exp.Unnest | None:
+def get_unnest(source: exp.Expr | None, include_rows_from: bool = False) -> exp.Unnest | None:
     """
     Get the UNNEST behind a relation, looking through a Scope and a LATERAL, or None if it isn't one.
 
@@ -71,7 +70,7 @@ def is_table_position(node: exp.Expr) -> bool:
     return False
 
 
-def copy_expression[E: exp.Expr](expr: E) -> E:
+def copy_expression[E: exp.Expr](expr: E) -> E | exp.Expr:
     """
     Copy an expression.
 
@@ -105,7 +104,9 @@ def calculate_function_name(expr: exp.Expr, dialect: str) -> str:
             name = expr.__class__().sql()
         except AttributeError:
             # Occurs if expressions require arguments to be set
-            return expr.sql_name()
+            if isinstance(expr, exp.Func):
+                return expr.sql_name()
+            raise
         if not name:
             name = expr.sql(dialect=dialect)
 
@@ -182,7 +183,7 @@ def get_table(expr: exp.Expr) -> exp.Table:
     return table
 
 
-def get_udf_name(expr: exp.Anonymous) -> tuple[str, str]:
+def get_udf_name(expr: exp.Expr) -> tuple[str, str]:
     """
     Get the schema and function name of a UDF (e.g. from SELECT my.func())
     """

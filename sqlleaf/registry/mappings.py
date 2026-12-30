@@ -10,19 +10,22 @@ from sqlglot.schema import nested_set
 from sqlglot.trie import new_trie
 
 from sqlleaf import exception
-from sqlleaf.util import expression
 from sqlleaf.dialects.config import get_dialect_config
 from sqlleaf.dialects.loader import get_system_objects
 from sqlleaf.models import query as q
+from sqlleaf.registry.overloading import (
+    _has_same_parameter_types,
+    get_call_argument_value,
+    resolve_overloaded_function,
+    resolve_overloaded_procedure,
+)
+from sqlleaf.registry.variables import Variables
 from sqlleaf.typing import TableFormat
+from sqlleaf.util import expression
 
 ColumnMapping = dict | str | list
 
 logger = logging.getLogger("sqlleaf")
-
-
-from sqlleaf.registry.overloading import get_call_argument_value, _has_same_parameter_types, resolve_overloaded_function, resolve_overloaded_procedure
-from sqlleaf.registry.variables import Variables
 
 
 class ObjectMapping(MappingSchema):
@@ -72,16 +75,20 @@ class ObjectMapping(MappingSchema):
         return self.current_catalog
 
     def add_query(self, query: q.Query, column_mapping: ColumnMapping | None = None) -> None:
-        if isinstance(query, (q.TableQuery, q.ViewQuery, q.CTASQuery)):
+        if isinstance(query, (q.CTASQuery | q.TableQuery  | q.ViewQuery)):
             self._add_table_query(query=query, column_mapping=column_mapping)
         else:
             self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect)
 
     def _add_table_query(
-        self, query: q.TableQuery | q.ViewQuery | q.CTASQuery, column_mapping: ColumnMapping | None = None
+        self, query: q.CTASQuery | q.TableQuery  | q.ViewQuery, column_mapping: ColumnMapping | None = None
     ) -> None:
-        if isinstance(query, q.TableQuery):
-            table = query.get_target_as_table()
+        """
+        Add a table, view or CTAS query to the mapping.
+        """
+        table = query.get_target_as_table()
+
+        if isinstance(query, (q.CTASQuery, q.TableQuery)):
             if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
                 # A repeated 'CREATE TABLE' keeps the original definition; 'IF NOT EXISTS' prevents an error
                 if not query.statement.args.get("exists"):
@@ -90,8 +97,8 @@ class ObjectMapping(MappingSchema):
                         f"Table '{table.sql()}' already exists.",
                     )
                 return
+
         elif isinstance(query, q.ViewQuery) and not query.statement.args.get("replace"):
-            table = query.get_target_as_table()
             if self._lookup_query(kind="table", obj=table, raise_on_missing=False) is not None:
                 # A repeated 'CREATE VIEW' keeps the original definition; 'CREATE OR REPLACE VIEW' overwrites it
                 exception.raise_error(
@@ -100,7 +107,6 @@ class ObjectMapping(MappingSchema):
                 )
                 return
 
-        self._add_query(query=query, column_mapping=column_mapping, dialect=query.dialect, kind="table")
 
     def _add_query(
         self,
@@ -190,7 +196,12 @@ class ObjectMapping(MappingSchema):
 
         for schema in system_objects["schemas"]:
             create = parse_one(f"CREATE SCHEMA {schema}", dialect=self.dialect)
-            self.add_query(q.SchemaQuery(statement=create, dialect=self.dialect, object_mapping=self, statement_index=0))
+            if not isinstance(create, exp.Create):
+                raise exception.MappingError(message=f"Could not create system schema: {schema}")
+
+            self.add_query(
+                q.SchemaQuery(statement=create, dialect=self.dialect_name, object_mapping=self, statement_index=0)
+            )
 
         for qualified_name, obj in system_objects["objects"].items():
             schema, name = qualified_name.split(".")
@@ -220,9 +231,11 @@ class ObjectMapping(MappingSchema):
         if not columns:
             return None
 
-        column_defs = [exp.ColumnDef(this=exp.to_identifier(name), kind=data_type) for name, data_type in columns.items()]
+        column_defs = [
+            exp.ColumnDef(this=exp.to_identifier(name), kind=data_type) for name, data_type in columns.items()
+        ]
         create = exp.Create(this=exp.Schema(this=table.copy(), expressions=column_defs), kind="TABLE")
-        query = q.TableQuery(statement=create, dialect=self.dialect, object_mapping=self, statement_index=0)
+        query = q.TableQuery(statement=create, dialect=self.dialect_name, object_mapping=self, statement_index=0)
         query.set_column_defs()
         self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
         query.refresh_source_and_target_info()
@@ -245,7 +258,7 @@ class ObjectMapping(MappingSchema):
         schema = exp.Schema(this=table.copy(), expressions=config.get_metadata_field_column_defs(field))
         create = exp.Create(this=schema, kind="TABLE")
         query = q.TableQuery(
-            statement=create, dialect=self.dialect, object_mapping=self, statement_index=0, metadata_field=field
+            statement=create, dialect=self.dialect_name, object_mapping=self, statement_index=0, metadata_field=field
         )
         query.set_column_defs()
         self.add_query(query=query, column_mapping=query.get_column_names_with_types(include_system=True))
@@ -328,7 +341,7 @@ class ObjectMapping(MappingSchema):
     def lookup_stage_query(self, table: exp.Table, raise_on_missing: bool = True) -> q.StageQuery | None:
         return self._lookup_query(kind="stage", obj=table, raise_on_missing=raise_on_missing)
 
-    def lookup_table_query(self, table: exp.Table, raise_on_missing: bool = True) -> q.TableQuery | None:
+    def lookup_table_query(self, table: exp.Table, raise_on_missing: bool = True) -> q.CTASQuery | q.TableQuery  | q.ViewQuery | None:
         query = self._lookup_query(kind="table", obj=table, raise_on_missing=False)
         if query is None:
             query = self._fallback_table_query(table)
@@ -342,7 +355,7 @@ class ObjectMapping(MappingSchema):
     def lookup_type_query(self, table: exp.Table, raise_on_missing: bool = True) -> q.TypeQuery | None:
         return self._lookup_query(kind="type", obj=table, raise_on_missing=raise_on_missing)
 
-    def lookup_composite_query(self, table: exp.Table) -> q.TypeQuery | q.TableQuery | None:
+    def lookup_composite_query(self, table: exp.Table) -> q.CTASQuery | q.TableQuery  | q.ViewQuery | q.TypeQuery | None:
         """
         Looks up the query defining a composite, preferring a type over a table of the same name.
         Returns None if neither exists.
@@ -386,7 +399,7 @@ class ObjectMapping(MappingSchema):
                 else:
                     knd = "CREATE " + {"udf": "FUNCTION"}.get(kind, kind).upper()
 
-                raise exception.raise_error(
+                exception.raise_error(
                     exception.MappingError,
                     f"Could not find {kind} '{obj.this}'. Did you forget to define a '{knd}' statement?",
                 )
@@ -418,7 +431,7 @@ class ObjectMapping(MappingSchema):
 
     def get_table_or_stage(
         self, table: exp.Table | exp.Var, raise_on_missing: bool = True
-    ) -> q.TableQuery | q.StageQuery | None:
+    ) -> q.CTASQuery | q.TableQuery  | q.ViewQuery | q.StageQuery | None:
         """
         Get the 'CREATE' query for a table or stage.
         """
@@ -426,6 +439,7 @@ class ObjectMapping(MappingSchema):
         if isinstance(table_expr, exp.Var):
             table_expr = exp.Table(this=table)
 
+        child_object_query: q.CTASQuery | q.TableQuery  | q.ViewQuery | q.StageQuery | None
         if str(table_expr).startswith("@"):
             child_object_query = self.lookup_stage_query(table=table_expr, raise_on_missing=False)
         else:
@@ -451,6 +465,7 @@ class ObjectMapping(MappingSchema):
         """
         if not isinstance(node, exp.Anonymous):
             return None
+
         function_schema, function_name = expression.get_udf_name(node)
         udf_object = exp.table_(table=function_name, db=function_schema)
         candidates = self.lookup_udf_query(table=udf_object, raise_on_missing=False)
@@ -479,4 +494,3 @@ class ObjectMapping(MappingSchema):
             annotate_types(get_call_argument_value(arg), dialect=self.dialect, schema=self)
 
         return resolve_overloaded_procedure(call_args, candidates)
-

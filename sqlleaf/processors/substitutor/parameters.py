@@ -1,4 +1,5 @@
 import logging
+import typing as t
 
 from sqlglot import exp
 
@@ -173,7 +174,11 @@ def substitute_cursor_parameters(
         Call arguments: `('abc')`
         Result: `SELECT UPPER('abc') AS name`
     """
-    params = [FunctionParam(name=arg.this.name, type=arg.args.get("kind")) for arg in cursor_args]
+    params = []
+    for arg in cursor_args:
+        kind = arg.args.get("kind")
+        params.append(FunctionParam(name=arg.this.name, type=kind))
+
     params_from_variables = {
         param.name: object_mapping.variables.get_variable(param.name, raise_on_missing=False) for param in params
     }
@@ -204,12 +209,12 @@ def find_parameter_replacement(
     return None
 
 
-def substitute_parameters(
-    expr: exp.Expr,
+def substitute_parameters[E: exp.Expr](
+    expr: E,
     object_mapping: mappings.ObjectMapping,
     param_map: dict[str, exp.Expr],
     positional_map: dict[str, exp.Expr],
-) -> exp.Expr:
+) -> E | exp.Expr:
     """
     Replaces parameter references within an expression and its child expressions with their corresponding arguments.
 
@@ -385,12 +390,12 @@ def resolve_call_statements(query: CallQuery) -> tuple[list[exp.Expr], dict[str,
         raw_arg_expr = find_argument_for_parameter(query.args, param, i)
 
         if param.is_output:
-            initial_value = exp.Null()
+            initial_value: exp.Expr = exp.Null()
             if param.is_input and arg_expr is not None:
                 initial_value = arg_expr.copy()
 
             arg_name = raw_arg_expr.name if isinstance(raw_arg_expr, exp.Column) and not raw_arg_expr.table else None
-            mode = "INOUT" if param.is_input else "OUT"
+            mode: t.Literal["INOUT", "OUT"] = "INOUT" if param.is_input else "OUT"
             bindings[param.name.lower()] = ParamBinding(value=initial_value, mode=mode, arg_name=arg_name)
         else:
             value = resolve_argument_value(arg_expr, param, None) or exp.Null()

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 from sqlglot.optimizer.resolver import Resolver
@@ -259,7 +261,7 @@ def is_inside_source(expr: exp.Expr, resolver: Resolver, table: str) -> bool:
     return isinstance(source, Scope) and find_enclosing(expr, {id(source.expression): source}) is not None
 
 
-def find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.Expr | None:
+def find_scope_projection(source: Scope, outputs: Sequence[str], name: str) -> exp.Expr | None:
     """Find a scope's unaliased projection matching an unambiguous output name.
 
     An alias column list renames the outputs positionally.
@@ -269,8 +271,11 @@ def find_scope_projection(source: Scope, outputs: list[str], name: str) -> exp.E
     """
     renamed = source.expression.parent.args.get("alias") if source.expression.parent else None
     if isinstance(renamed, exp.TableAlias) and renamed.columns:
-        outputs = [column.name for column in renamed.columns] + outputs[len(renamed.columns) :]
-    relation = unwrap_relation(source).unnest()
+        outputs = [column.name for column in renamed.columns] + list(outputs[len(renamed.columns) :])
+    unwrapped = unwrap_relation(source)
+    if unwrapped is None:
+        return None
+    relation = unwrapped.unnest()
     if not isinstance(relation, exp.Query):
         return None
     selects = relation.selects

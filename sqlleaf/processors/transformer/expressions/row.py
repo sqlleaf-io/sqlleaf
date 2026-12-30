@@ -193,11 +193,12 @@ def _is_whole_item(dot: exp.Dot) -> tuple[exp.Expr, exp.Expr, bool, bool]:
 
     Example: `SELECT ((p.payload).x) FROM items p` -> the item is the outer parentheses, hosted by the SELECT
     """
-    item = dot
+    item: exp.Expr = dot
     while isinstance(item.parent, exp.Paren):
         item = item.parent
 
     host = item.parent
+    assert host is not None
     is_projection = isinstance(host, (exp.Select, exp.Returning)) and item.arg_key == "expressions"
     is_row_item = RowConstructor.is_row(host) and item.arg_key == "expressions"
     return item, host, is_projection, is_projection or is_row_item
@@ -300,6 +301,9 @@ def _expand_dot_star(
         values = [exp.Alias(this=value, alias=field.copy()) for value, field in zip(values, fields)]
 
     index = item.index
+    if index is None:
+        return
+
     items = host.expressions[:index] + values + host.expressions[index + 1 :]
 
     if host_row := RowConstructor.from_expression(host, mapping):
@@ -320,7 +324,7 @@ def _resolve_row_alias(expr: exp.Expr, resolver: Resolver | None) -> tuple[exp.I
         if alias := get_row_alias(expr, candidate):
             return alias, candidate.scope
 
-        if expr.table or is_ambiguous_column(expr.name, candidate):
+        if expr.args.get("table") or is_ambiguous_column(expr.name, candidate):
             break
 
     return None
@@ -425,7 +429,7 @@ def _unwrap_column_field_access(dot: exp.Dot, column: exp.Column, field: exp.Ide
     table = column.args.get("table")
     if table is not None:
         # col already has a table qualifier: keep as Dot(column, field)
-        new_col = exp.Dot(this=column.copy(), expression=field.copy())
+        new_col: exp.Expr = exp.Dot(this=column.copy(), expression=field.copy())
     else:
         new_col = exp.column(field.name, table=column.name)
     dot.replace(new_col)
@@ -605,7 +609,11 @@ def _expand_row_star_alias(dot: exp.Dot, names: list[str]) -> None:
         for index, name in enumerate(names, start=1)
     ]
     select = dot.parent
-    select.set("expressions", select.expressions[: dot.index] + fields + select.expressions[dot.index + 1 :])
+    index = dot.index
+    if select is None or index is None:
+        return
+
+    select.set("expressions", select.expressions[:index] + fields + select.expressions[index + 1 :])
 
 
 def _find_row_projection(statement: exp.Expr, operand: exp.Expr) -> exp.Expr | None:

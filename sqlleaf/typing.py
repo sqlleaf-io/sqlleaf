@@ -1,6 +1,10 @@
+from __future__ import annotations
+
+import dataclasses
 import typing as t
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
+from typing import TypeVar
 
 from sqlglot import exp
 from sqlglot.optimizer import Scope
@@ -56,12 +60,24 @@ class SourceInfo:
     type: SqlObjectType
     expressions: list[exp.Expr] = field(default_factory=list)
 
+    def replace(self, **args: t.Any) -> SourceInfo:
+        """
+        Convenience method to take us to this class definition.
+        """
+        return dataclasses.replace(self, **args)
+
 
 @dataclass(frozen=True)
 class TargetInfo:
     expression: exp.Expr
     type: SqlObjectType
     expressions: list[exp.Expr] = field(default_factory=list)
+
+    def replace(self, **args: t.Any) -> TargetInfo:
+        """
+        Convenience method to take us to this class definition.
+        """
+        return dataclasses.replace(self, **args)
 
 
 # TODO: merge this with SqlObjectType?
@@ -86,3 +102,6 @@ class TableSubtype(StrEnum):
 class TableFormat(StrEnum):
     REGULAR = auto()
     ICEBERG = auto()
+
+
+E = TypeVar("E", bound=exp.Expr)

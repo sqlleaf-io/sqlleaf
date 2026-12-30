@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlglot import exp
 from sqlglot.optimizer import Scope
 from sqlglot.optimizer.resolver import Resolver
-from sqlglot.optimizer.scope import ScopeType, build_scope, traverse_scope
+from sqlglot.optimizer.scope import ScopeType, traverse_scope
 
 from sqlleaf.util.types import build_composite_type
 
@@ -18,7 +18,7 @@ def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
     For example, in `FROM (SELECT 1 AS a) AS x, LATERAL (SELECT x.a) AS s`, the scope of the
     inner `SELECT x.a` has no sources, but the enclosing lateral scope has `x` as a lateral source.
     """
-    parent = scope
+    parent: Scope | None = scope
     while parent:
         if isinstance(source := dict(parent.lateral_sources).get(table), Scope):
             return source
@@ -74,7 +74,7 @@ def find_column_source(table: str, scope: Scope | None) -> exp.Expr | None:
         # Lateral queries are processed differently
         return get_lateral_source(scope, table)
 
-    source_table = dict(scope.references).get(table)
+    source_table: exp.Expr | None = dict(scope.references).get(table)
 
     if not source_table and scope.scope_type in NESTED_SCOPE_TYPES:
         # Check the scope's parents recursively for the actual source, e.g. in a subquery,
@@ -97,6 +97,7 @@ def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
     """
     scopes = {id(scope.expression): scope for scope in traverse_scope(statement)}
     merge = statement if isinstance(statement, exp.Merge) else statement.find_ancestor(exp.Merge)
+    dml: exp.Expr | None
 
     if merge is not None:
         dml, source = merge, merge.args["using"]
@@ -115,7 +116,7 @@ def build_row_scopes(statement: exp.Expr) -> dict[int, Scope]:
         if with_ := dml.args.get("with_"):
             probe.set("with_", with_.copy())
 
-        scopes[id(dml)] = build_scope(probe)
+        scopes[id(dml)] = traverse_scope(probe)[-1]
 
     return scopes
 
@@ -147,11 +148,11 @@ def is_null_extended(alias: str, scope: Scope) -> bool:
         In `FROM t q, t p LEFT JOIN t r ON TRUE`, only `r` is null-extended; the comma binds looser than the LEFT join, so `q` and `p` are not.
         In `FROM t q LEFT JOIN (t p FULL JOIN t r ON TRUE) ON FALSE`, `p` and `r` are null-extended, while `q` is not.
     """
-    scope = find_source_scope(alias, scope)
-    if scope is None:
+    source_scope = find_source_scope(alias, scope)
+    if source_scope is None:
         return False
 
-    _, nullable = _get_join_sources(scope.expression)
+    _, nullable = _get_join_sources(source_scope.expression)
     return alias in nullable
 
 
@@ -161,7 +162,8 @@ def _get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
     Example:
         `a LEFT JOIN (b FULL JOIN c ON TRUE) ON FALSE` null-extends `b` and `c`.
     """
-    aliases, nullable = set(), set()
+    aliases: set[str] = set()
+    nullable: set[str] = set()
     if isinstance(expr, exp.Select):
         if from_ := expr.args.get("from_"):
             aliases, nullable = _get_join_sources(from_.this)

@@ -9,5 +9,5 @@ class ValuesTransformer(BaseQueryTransformer):
     QUERY = ValuesQuery
 
     @transformation
-    def transform(self, statement: exp.Values) -> exp.Values:
+    def transform(self, statement: exp.Expr) -> exp.Expr:
         return statement

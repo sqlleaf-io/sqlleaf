@@ -11,12 +11,15 @@ def column_def_to_column(column_def: exp.ColumnDef, parent_table: exp.Table | No
     """
     Convert an exp.ColumnDef to an exp.Column
     """
+    table: exp.Table | None
     if parent_table:
         table = parent_table
     elif isinstance(column_def.parent, exp.Schema):
-        table: exp.Table = column_def.parent.this
-    else:
+        table = column_def.parent.this
+    elif isinstance(column_def.parent, exp.Table):
         table = column_def.parent
+    else:
+        table = None
 
     col = exp.column(
         column_def.name,
@@ -38,7 +41,7 @@ def str_to_column_def(name: str) -> exp.ColumnDef:
 def get_selected_column_names(statement: exp.Expr) -> list[str]:
     if isinstance(statement.expression, exp.Values):
         return [s.name for s in statement.this.expressions]
-    return [s.alias_or_name for s in statement.selects]
+    return [s.alias_or_name for s in getattr(statement, "selects")]
 
 
 def get_expression_for_column(column: exp.Column | int, expr: exp.Expr) -> tuple[exp.Expr, int]:

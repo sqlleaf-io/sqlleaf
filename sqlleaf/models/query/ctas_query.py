@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import typing as t
+
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.models.query.table_query import TableQuery
 from sqlleaf.processors.qualifier import qualifier
-from sqlleaf.typing import SourceInfo, TargetInfo
+from sqlleaf.registry import mappings
+from sqlleaf.typing import SourceInfo, TableFormat, TargetInfo
+from sqlleaf.util import expression
 
+if t.TYPE_CHECKING:
+    from sqlleaf.models.query.table_query import TableQuery
 
 class CTASQuery(Query):
     KIND = "ctas"
@@ -49,9 +52,9 @@ class CTASQuery(Query):
         self.load_data: bool = True
         if props := statement.args["properties"]:
             if load_data := props.find(exp.WithDataProperty):
-                self.load_data: bool = not load_data.args["no"]
+                self.load_data = not load_data.args["no"]
 
-        self.property: str = expression.find_property(statement, self.target_info.expression, dialect)
+        self.property: str = expression.find_property(statement, self.get_target_info().expression, dialect)
 
     def set_column_defs(self, columns: list[exp.ColumnDef] | None) -> None:
         """
@@ -62,6 +65,10 @@ class CTASQuery(Query):
         self.invisible_column_defs: list[exp.ColumnDef] = [
             col_def for col_def in columns if self._is_invisible(col_def)
         ]
+
+    @property
+    def table_format(self) -> TableFormat:
+        return TableFormat.REGULAR
 
     @staticmethod
     def _is_invisible(col_def: exp.ColumnDef) -> bool:

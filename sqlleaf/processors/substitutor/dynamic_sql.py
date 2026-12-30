@@ -67,12 +67,12 @@ def resolve_execute_statement(
 
     logger.debug(f"Substituting EXECUTE query for plan '{execute_name}'")
 
-    prepare_stmt = matched_prepare.source_info.expression
+    prepare_stmt = matched_prepare.get_source_info().expression
     if prepare_stmt.find(exp.Placeholder):
         result_expr = _substitute_placeholders(prepare_stmt.copy(), execute_arguments, object_mapping)
     else:
         positional_map = {str(i + 1): arg for i, arg in enumerate(execute_arguments)}
-        result_expr = substitute_parameters(prepare_stmt.copy(), None, {}, positional_map)
+        result_expr = substitute_parameters(prepare_stmt.copy(), object_mapping, {}, positional_map)
 
     if session_variables := object_mapping.variables.get_variables():
         result_expr = substitute_session_variables(result_expr, session_variables)
@@ -100,15 +100,16 @@ def resolve_dynamic_sql_command(
     if isinstance(command, exp.Literal):
         resolved_command = command
     elif isinstance(command, exp.Column):
-        resolved_command = object_mapping.variables.get_variable(name=command.name)
+        variable = object_mapping.variables.get_variable(name=command.name)
 
-        if not isinstance(resolved_command, exp.Literal):
+        if not isinstance(variable, exp.Literal):
             exception.raise_error(
                 exception.UnsupportedFeatureError,
                 f"Dynamic EXECUTE with a variable of type {type(command)} is not supported yet: "
                 f"{error_statement.sql(dialect=dialect)}",
             )
             return None
+        resolved_command = variable
 
     elif isinstance(command, exp.DPipe):
         command_with_variables = command.copy()
@@ -121,9 +122,7 @@ def resolve_dynamic_sql_command(
                 column.replace(variable.copy())
 
         formatted_command = simplify_format(command_with_variables, dialect=dialect)
-        resolved_command = simplify(formatted_command, dialect=dialect)
-
-        if not isinstance(resolved_command, exp.Literal):
+        if not isinstance(formatted_command, exp.Expr):
             exception.raise_error(
                 exception.UnsupportedFeatureError,
                 f"Dynamic EXECUTE with an unresolvable command string is not supported yet: "
@@ -131,11 +130,21 @@ def resolve_dynamic_sql_command(
             )
             return None
 
+        simplified_command = simplify(formatted_command, dialect=dialect)
+        if not isinstance(simplified_command, exp.Literal):
+            exception.raise_error(
+                exception.UnsupportedFeatureError,
+                f"Dynamic EXECUTE with an unresolvable command string is not supported yet: "
+                f"{error_statement.sql(dialect=dialect)}",
+            )
+            return None
+        resolved_command = simplified_command
+
     resolved_stmt = sqlglot.parse_one(resolved_command.this, dialect=dialect)
     if using:
         resolved_using = object_mapping.variables.get_variables_for(expressions=using)
         if resolved_using:
             positional_map = {str(i + 1): value for i, value in enumerate(resolved_using)}
-            resolved_stmt = substitute_parameters(resolved_stmt, None, {}, positional_map)
+            resolved_stmt = substitute_parameters(resolved_stmt, object_mapping, {}, positional_map)
 
     return resolved_stmt

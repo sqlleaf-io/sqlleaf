@@ -299,7 +299,7 @@ def _edges(edges: dict | None, unique: bool) -> dict:
                 seen_ops.add(data["attrs"].field_ops)
                 kept[key] = data
         return kept
-    return edges
+    return edges or {}
 
 
 def _get_cycles(graph: MultiDiGraph) -> t.Generator:

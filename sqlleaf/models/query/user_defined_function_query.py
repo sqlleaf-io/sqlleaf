@@ -5,10 +5,11 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression as ex, iterators, routines
 from sqlleaf.models.query.base_query import Query
+from sqlleaf.registry import mappings
 from sqlleaf.typing import TargetInfo
+from sqlleaf.util import expression as ex
+from sqlleaf.util import iterators, routines
 
 
 @dataclass(frozen=True)
@@ -35,11 +36,11 @@ class UserDefinedFunctionParameters:
         language = ex.get_language_property(expr)
 
         body_expr = expr.args.get("expression")
-        inner_statements = []
+        inner_statements: list[exp.Expr] = []
 
         if body_expr:
             inner_statements = _convert_return_statements(
-                iterators.iter_inner_statements(body_expr, object_mapping.dialect, wrap=True)
+                iterators.iter_inner_statements(body_expr, object_mapping.dialect_name, wrap=True)
             )
             routines.validate_query_is_not_recursive(expr, inner_statements)
 
@@ -54,12 +55,12 @@ class UserDefinedFunctionParameters:
         )
 
 
-def _convert_return_statements(statements: t.Sequence[exp.Expr]) -> t.Sequence[exp.Expr]:
+def _convert_return_statements(statements: t.Sequence[exp.Expr]) -> list[exp.Expr]:
     """
     MySQL parses `RETURN x` inside a function body as an alias on a column named RETURN, followed by an end marker.
     Convert the return into a SELECT of the returned value and drop the end marker.
     """
-    converted = []
+    converted: list[exp.Expr] = []
     for stmt in statements:
         if isinstance(stmt, exp.EndStatement):
             continue
@@ -76,7 +77,7 @@ class UserDefinedFunctionQuery(Query):
     def __init__(
         self,
         statement: exp.Create,
-        dialect,
+        dialect: str,
         object_mapping: mappings.ObjectMapping,
         statement_index: int,
     ) -> None:
@@ -130,6 +131,7 @@ class UserDefinedFunctionQuery(Query):
         return ".".join([var for var in [self.schema_name, self.function_name] if var])
 
     def get_params(self) -> UserDefinedFunctionParameters:
+        assert isinstance(self.statement, exp.Create)
         return UserDefinedFunctionParameters.from_expression(self.statement, self.object_mapping)
 
 
@@ -183,9 +185,9 @@ def _extract_function_info(expression: exp.Create) -> tuple[str, str | None, lis
                         if isinstance(kind, exp.DefaultColumnConstraint):
                             param_default = kind.this
                         elif isinstance(constraint, exp.InOutColumnConstraint):
-                            is_input = constraint.args.get("input_")
-                            is_output = constraint.args.get("output")
-                            is_variadic = constraint.args.get("variadic")
+                            is_input = bool(constraint.args.get("input_"))
+                            is_output = bool(constraint.args.get("output"))
+                            is_variadic = bool(constraint.args.get("variadic"))
 
                 # Unnamed parameter logic inside ColumnDef (e.g., VARIADIC numeric[])
                 if param_name.upper() == "VARIADIC":
@@ -204,6 +206,7 @@ def _extract_function_info(expression: exp.Create) -> tuple[str, str | None, lis
                         is_input = True
                         is_output = True
                     param_name = f"${i + 1}"
+                assert param_type is not None
                 parameters.append(
                     FunctionParam(
                         name=param_name,
@@ -242,7 +245,8 @@ def _extract_function_info(expression: exp.Create) -> tuple[str, str | None, lis
     # Determine function name and schema from the table-like expression structure
     if isinstance(function_expr, exp.Table):
         name = function_expr.name
-        schema = function_expr.args.get("db").this if function_expr.args.get("db") else None
+        db = function_expr.args.get("db")
+        schema = db.this if db else None
     else:
         name = function_expr.sql()
         schema = None
@@ -299,7 +303,7 @@ def _extract_return_info(
                     return_type = exp.DataType.build("NULL")
                 else:
                     target_table = exp.to_table(return_type_sql)
-                    found_query = object_mapping.lookup_type_query(target_table, raise_on_missing=False)
+                    found_query: Query | None = object_mapping.lookup_type_query(target_table, raise_on_missing=False)
                     if not found_query:
                         found_query = object_mapping.lookup_table_query(target_table, raise_on_missing=False)
 

@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlleaf import exception
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
 from sqlleaf.processors.qualifier import qualifier
+from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TargetInfo
+from sqlleaf.util import expression
 
 logger = logging.getLogger("sqlleaf")
 
@@ -85,6 +85,9 @@ class CopyQueryProperties:
 class CopyQuery(Query):
     KIND = "copy"
 
+    source_info: SourceInfo
+    target_info: TargetInfo
+
     def __init__(
         self, statement: exp.Copy, dialect: str, object_mapping: mappings.ObjectMapping, statement_index: int
     ) -> None:
@@ -106,12 +109,10 @@ class CopyQuery(Query):
             source_info=SourceInfo(expression=source, type=source_type),
             target_info=TargetInfo(expression=target, type=target_type),
         )
-        self.parameters = self.get_params()
+        self.parameters = self.get_params(statement)
 
-    def get_params(
-        self,
-    ) -> CopyQueryProperties:
-        return CopyQueryProperties.from_expression(self.statement, self.source_info, self.target_info)
+    def get_params(self, statement: exp.Copy) -> CopyQueryProperties:
+        return CopyQueryProperties.from_expression(statement, self.source_info, self.target_info)
 
     def is_query_active(self) -> bool:
         logger.debug(self.parameters)

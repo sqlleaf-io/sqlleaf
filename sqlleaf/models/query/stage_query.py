@@ -4,10 +4,10 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.typing import SourceInfo, TargetInfo
+from sqlleaf.registry import mappings
+from sqlleaf.typing import TargetInfo
+from sqlleaf.util import expression
 
 
 @dataclass(frozen=True)
@@ -16,9 +16,7 @@ class StageQueryProperties:
     is_temporary: bool
 
     @classmethod
-    def from_expression(
-        cls, expr: exp.Create, source_info: SourceInfo, target_info: TargetInfo, dialect: str
-    ) -> StageQueryProperties:
+    def from_expression(cls, expr: exp.Create, dialect: str) -> StageQueryProperties:
         is_temporary = expr.find(exp.TemporaryProperty) is not None
 
         path = ""
@@ -61,7 +59,7 @@ class StageQuery(Query):
         target.this.set("this", "@" + str(target.this))
         target.this.set("quoted", False)
 
-        self.properties = StageQueryProperties.from_expression(statement, self.source_info, self.target_info, dialect)
+        self.properties = StageQueryProperties.from_expression(statement, dialect)
 
     @property
     def path(self) -> str:
@@ -69,7 +67,7 @@ class StageQuery(Query):
 
     @property
     def name(self) -> str:
-        return self.target_info.expression.name
+        return self.get_target_info().expression.name
 
     @property
     def is_temporary(self) -> bool:

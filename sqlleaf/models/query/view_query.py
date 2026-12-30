@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from sqlglot import exp
 
-from sqlleaf.registry import mappings
-from sqlleaf.util import expression
-from sqlleaf.models.query.base_query import Query
-from sqlleaf.models.query.table_query import TableQuery
+from sqlleaf import exception
+from sqlleaf.models.query import CTASQuery, TableQuery, Query
 from sqlleaf.processors.qualifier import qualifier
+from sqlleaf.registry import mappings
 from sqlleaf.typing import SourceInfo, TargetInfo
+from sqlleaf.util import expression
 
 
 class ViewQuery(Query):
@@ -39,7 +39,7 @@ class ViewQuery(Query):
         self.set_column_defs(columns)
         self.inherited_by: list[TableQuery] = []
 
-        self.property: str = expression.find_property(statement, self.target_info.expression, dialect)
+        self.property: str = expression.find_property(statement, self.get_target_info().expression, dialect)
 
     def set_column_defs(self, columns: list[exp.ColumnDef] | None) -> None:
         """
@@ -53,7 +53,7 @@ class ViewQuery(Query):
         has no top-level WITH, DISTINCT, GROUP BY, HAVING, LIMIT or OFFSET clauses, and its select list
         contains no aggregates, window functions or set-returning functions.
         """
-        select = self.source_info.expression
+        select = self.get_source_info().expression
         if not isinstance(select, exp.Select):
             return False
 
@@ -68,9 +68,6 @@ class ViewQuery(Query):
             return False
 
         base = self._get_base_query()
-        if base is None:
-            return False
-
         return not isinstance(base, ViewQuery) or base.is_automatically_updatable_view()
 
     def get_updatable_base_table(self) -> exp.Table:
@@ -78,6 +75,8 @@ class ViewQuery(Query):
         The base table that an automatically updatable view writes to, following nested updatable views.
         """
         base = self._get_base_query()
+        if base is None:
+            raise exception.InvalidQueryError(message=f"View {self.get_target_as_table().sql()} has no known base table")
         if isinstance(base, ViewQuery):
             return base.get_updatable_base_table()
         return base.get_target_as_table()
@@ -87,15 +86,16 @@ class ViewQuery(Query):
         Map each view column to the base table column it is a simple reference to, or None if it is read-only.
         """
         base = self._get_base_query()
-
         if isinstance(base, ViewQuery):
             base_columns = base.get_updatable_column_names()
         else:
             base_columns = {col.name: col.name for col in base.get_column_defs()}
 
-        # The transformed select has its stars expanded and its projections named after the view's columns
-        select = self.get_transformed_self().source_info.expression
         pairs: list[tuple[str, str | None]] = []
+        # The transformed select has its stars expanded and its projections named after the view's columns
+        transformed = self.get_transformed_self()
+        select = transformed.get_source_info().expression
+
         for expr in select.expressions:
             column = expr.unalias()
             base_name = base_columns.get(column.name) if isinstance(column, exp.Column) else None
@@ -106,6 +106,6 @@ class ViewQuery(Query):
 
         return dict(pairs)
 
-    def _get_base_query(self) -> TableQuery | ViewQuery | None:
-        from_table = self.source_info.expression.args["from_"].this
-        return self.object_mapping.lookup_table_query(table=from_table, raise_on_missing=False)
+    def _get_base_query(self) -> CTASQuery | TableQuery | ViewQuery:
+        from_table = self.get_source_info().expression.args["from_"].this
+        return self.object_mapping.lookup_table_query(table=from_table, raise_on_missing=True)

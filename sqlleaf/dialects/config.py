@@ -13,7 +13,7 @@ if t.TYPE_CHECKING:
 
 class DialectConfig:
     # A registry to store subclasses
-    _dialects: dict[str, DialectConfig] = {}
+    _dialects: dict[str, type[DialectConfig]] = {}
     DIALECT: str = ""
     # All catalogs that the dialect provides out of the box or can't be configured via DDL statements
     DEFAULT_CATALOGS: list[str] = []
@@ -45,7 +45,7 @@ class DialectConfig:
     # Metadata fields, keyed by their suffix (e.g. '$files' in 'my_table$files'), mapped to their column names and types
     METADATA_FIELDS: dict[str, dict[str, str]] = {}
 
-    def __init_subclass__(cls, **kwargs) -> None:
+    def __init_subclass__(cls, **kwargs: t.Any) -> None:
         """Automatically registers subclasses when they are defined."""
         super().__init_subclass__(**kwargs)
         if cls.DIALECT:
@@ -64,6 +64,10 @@ class DialectConfig:
 
     def has_function(self, name: str, arity: int) -> bool:
         """Whether the dialect's function registry knows a function with this name and arity."""
+        return False
+
+    def is_registered_function(self, name: str, arity: int) -> bool:
+        """Whether the function registry can resolve a call with this name and arity, without logging if it cannot."""
         return False
 
     def get_metadata_field(self, table_name: str) -> str | None:
