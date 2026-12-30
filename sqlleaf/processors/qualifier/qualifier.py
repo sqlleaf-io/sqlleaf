@@ -80,6 +80,7 @@ def rename_duplicate_star_source_columns(statement: exp.Expr) -> None:
                 projection.replace(projection.unalias().as_(f"{name}_{seen[name]}"))
 
 
+@transformation
 def qualify_temporary_tables_in_catalog(
     statement: exp.Expr, object_mapping: mappings.ObjectMapping, qualify_schema: bool = False
 ) -> None:
@@ -106,6 +107,7 @@ def qualify_target_table(table: exp.Table, expr: exp.Expr, object_mapping: mappi
         table.set("catalog", exp.to_identifier(catalog))
 
 
+@transformation
 def qualify_target_schema(table: exp.Table, expr: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
     """
     Qualify the target of a CREATE with the current schema when it has none.
@@ -114,6 +116,7 @@ def qualify_target_schema(table: exp.Table, expr: exp.Expr, object_mapping: mapp
         table.set("db", exp.to_identifier(object_mapping.get_current_schema(expr)))
 
 
+@transformation
 def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None:
     """
     T-SQL parses 'tempdb.#MyTable' with 'tempdb' in the schema slot. Remove it so the temporary catalog can be applied.
@@ -122,7 +125,6 @@ def remove_temporary_catalog_from_schema(table: exp.Table, catalog: str) -> None
         table.set("db", None)
 
 
-@transformation
 def apply_qualify(
     statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, validate_columns: bool
 ) -> None:
@@ -135,6 +137,7 @@ def apply_qualify(
     )
     if dc.DEFAULT_TEMPORARY_CATALOG:
         qualify_temporary_tables_in_catalog(statement, object_mapping, qualify_schema=True)
+
     _qualify_tables_in_schemas(
         statement, [s for s in (dc.DEFAULT_TEMPORARY_SCHEMA, dc.DEFAULT_SYSTEM_SCHEMA) if s], object_mapping
     )
@@ -144,6 +147,7 @@ def apply_qualify(
     )
 
 
+@transformation
 def _qualify(
     expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, db: str, validate_columns: bool = False
 ) -> exp.Expr:
@@ -186,6 +190,7 @@ def _qualify(
             table.set("this", lateral.this)
 
 
+@transformation
 def _unnest_whole_row_references(expr: exp.Expr) -> None:
     """
     Rewrite `(name).*` to `name.*` when `name` is a source of an enclosing query, as sqlglot cannot bind a bare
@@ -206,6 +211,7 @@ def _unnest_whole_row_references(expr: exp.Expr) -> None:
             dot.replace(exp.Column(this=exp.Star(), table=exp.to_identifier(column.name)))
 
 
+@transformation
 def _unbind_self_referencing_columns(expr: exp.Expr) -> None:
     """
     Remove the qualifier that sqlglot adds when it binds a column to the alias of the derived table or
@@ -259,6 +265,7 @@ def _get_source_names(select: exp.Select) -> set[str]:
     return {relation.alias_or_name for relation in relations}
 
 
+@transformation
 def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_mapping: mappings.ObjectMapping) -> None:
     """
     The dialect searches the given schemas, in order, before the user schema, so an unqualified table that exists

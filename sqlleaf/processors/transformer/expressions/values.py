@@ -30,8 +30,10 @@ def unnest_values_inside_select(statement: exp.Expr) -> None:
             select = wrapper.parent.parent
             if not (isinstance(select, exp.Select) and select.parent and select.is_star):
                 break
+
             if select.args.get("joins") or select.args.get("laterals"):
                 break
+
             wrapper = select
             if isinstance(select.parent, exp.Subquery) and isinstance(select.parent.parent, exp.From):
                 if select.parent.alias_column_names:
@@ -55,7 +57,7 @@ def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
     - When it is inside another query, e.g. nested in an expression
     """
     if isinstance(expr, exp.Values):
-        return rewrite_values_statement(query, expression=expr, statement=expr)
+        return rewrite_values_statement(query, expr=expr, statement=expr)
 
     # Rewrite every Values occurrence, innermost first, since rewriting an outer one copies the values inside it
     for values in reversed(list(expr.find_all(exp.Values))):
@@ -82,7 +84,8 @@ def _dispatch_values(query: Query, values: exp.Values) -> None:
     _rewrite_values_in_table_position(values, query.dialect)
 
 
-def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
+@transformation
+def _rewrite_values_in_table_position(expr: exp.Values, dialect: str) -> None:
     """
     Rewrite VALUES used in FROM/JOIN/LATERAL positions. Does nothing for any other position.
 
@@ -94,21 +97,21 @@ def _rewrite_values_in_table_position(values: exp.Values, dialect: str) -> None:
         `SELECT * FROM (VALUES (1)) AS v(a)` -> `SELECT * FROM (SELECT 1 AS a) AS v(a)`
         `UPDATE t SET x = v.a FROM VALUES (1) AS v(a)` -> `... FROM (SELECT 1 AS a) AS v(a)`
     """
-    parent = values.parent
+    parent = expr.parent
     if not isinstance(parent, (exp.Subquery, exp.From, exp.Merge)):
         return
 
     converted: exp.Select | exp.Union | exp.Subquery = _values_to_select_expr(
-        values, _resolve_column_names(values, dialect, parent)
+        expr, _resolve_column_names(expr, dialect, parent)
     )
 
     # SELECT/UPDATE/DELETE FROM VALUES ... needs a subquery, which takes over the alias
     if isinstance(parent, (exp.From, exp.Merge)):
         converted = converted.subquery()
-        if alias := values.args.get("alias"):
+        if alias := expr.args.get("alias"):
             converted.set("alias", alias.pop())
 
-    values.replace(converted)
+    expr.replace(converted)
 
 
 def _resolve_column_names(values: exp.Values, dialect: str, parent: exp.Expr) -> list[str]:
@@ -155,7 +158,7 @@ def _substitute_default_column_references(values: exp.Values, table_columns: lis
             column_ref.replace(column.get_column_default_expression(col_def))
 
 
-def _apply_mysql_insert_defaults(query: Query, values: exp.Values, insert: exp.Insert) -> list[str]:
+def _apply_mysql_insert_defaults(query: Query, values: exp.Values, statement: exp.Insert) -> list[str]:
     """
     MySQL-only handling for INSERT ... VALUES lists:
     - Expand empty VALUES() to refer to all target columns so DEFAULTs can be applied.
@@ -182,30 +185,32 @@ def _apply_mysql_insert_defaults(query: Query, values: exp.Values, insert: exp.I
 
         _substitute_default_column_references(values, table_columns)
 
-    if isinstance(insert.this, exp.Schema) and not insert.this.expressions:
-        insert.this.replace(insert.this.this)
+    if isinstance(statement.this, exp.Schema) and not statement.this.expressions:
+        statement.this.replace(statement.this.this)
 
     return columns
 
 
-def rewrite_values_statement(query: Query, expression: exp.Values, statement: exp.Expr) -> exp.Expr:
+@transformation
+def rewrite_values_statement(query: Query, expr: exp.Values, statement: exp.Expr) -> exp.Expr:
     """
     Convert a `VALUES(...)` statement into a `SELECT ... UNION ALL SELECT ...` statement
     and rewrite the parent statement in-place.
     """
     columns = []
     if isinstance(statement, exp.Insert) and query.dialect == "mysql":
-        columns = _apply_mysql_insert_defaults(query, expression, statement)
-    columns = columns or _resolve_column_names(expression, query.dialect, statement)
+        columns = _apply_mysql_insert_defaults(query, expr, statement)
+
+    columns = columns or _resolve_column_names(expr, query.dialect, statement)
 
     # Build the 'SELECT ... UNION ALL SELECT ...'
-    new_statement = _values_to_select_expr(values=expression, column_names=columns)
+    new_statement = _values_to_select_expr(values=expr, column_names=columns)
 
     # Rewrite the parent statement with the existing column list
     if isinstance(statement, exp.Values):
         statement = new_statement
     elif isinstance(statement, (exp.Insert, exp.Create, exp.CTE, exp.SetOperation)):
-        expression.replace(new_statement)
+        expr.replace(new_statement)
     else:
         raise exception.InvalidQueryError(message=f"Unknown statement type: {statement.__class__}")
 

@@ -292,6 +292,10 @@ def test__select_hidden_system_columns(holder):
     """
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO fruit.processed (age, amount, number) "
+        "SELECT r.age AS age, r.xmax AS amount, r.xmax AS number FROM fruit.raw AS r"
+    )
     assert h.paths == [
         ['literal["hello"]', "column[fruit.new.name]"],
         ["column[fruit.new.xmax]", "column[fruit.processed.name]"],

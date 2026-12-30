@@ -52,6 +52,10 @@ class CopyTransformer(BaseQueryTransformer[exp.Copy]):
         else:
             source_slot = statement.args["files"][0]
 
+        if isinstance(source_slot, exp.Subquery):
+            # The names already exist
+            return
+
         # Only use the named columns if provided
         named_columns = []
         if isinstance(source_slot, exp.Schema):

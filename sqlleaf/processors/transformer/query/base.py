@@ -66,13 +66,15 @@ def annotate_rule(expr: exp.Expr, schema: ObjectMapping) -> exp.Expr:
     return expr
 
 
-def _find_set_assignments(statement: exp.Expr) -> list[exp.EQ]:
+def _find_equalities(statement: exp.Expr) -> list[exp.EQ]:
     """
-    Find the 'col = value' assignments inside the SET clauses of UPDATE statements.
+    Find the 'a = b' comparisons inside the SET clauses of UPDATEs and the ON clauses of JOINs.
 
-    Example: `UPDATE t SET a = 1, b = 2` returns [EQ(a, 1), EQ(b, 2)]
+    Example: `UPDATE t SET a = 1 FROM s JOIN u ON s.id = u.id` returns [EQ(a, 1), EQ(s.id, u.id)]
     """
-    return [e for u in statement.find_all(exp.Update) for e in u.expressions if isinstance(e, exp.EQ)]
+    set_assignments = [e for u in statement.find_all(exp.Update) for e in u.expressions if isinstance(e, exp.EQ)]
+    join_conditions = [e for j in statement.find_all(exp.Join) if j.args.get("on") for e in j.args["on"].find_all(exp.EQ)]
+    return set_assignments + join_conditions
 
 
 def _optimizer_rules(exclude_rules: list[str]) -> list[Callable[..., exp.Expr]]:
@@ -525,6 +527,7 @@ class BaseQueryTransformer(Generic[E]):
 
             # Replace the DML statement with a SELECT of its RETURNING expressions
             table = cte_expr.find(exp.Table)
+            # TODO: separate from this writer function
             expander.rewrite_returning_as_select(cte_expr, table, self.query.object_mapping)
 
     @transformation
@@ -626,10 +629,10 @@ class BaseQueryTransformer(Generic[E]):
             statement = statement.copy()
 
         # WARNING: simplify() inside optimize() sorts the operands of '=', which can
-        # reverse 'SET col = value' to 'SET value = col'!
+        # reverse 'SET col = value' to 'SET value = col', or 'a.id = b.id' to 'b.id = a.id'!
         # We copy them here to compare/restore afterwards.
-        assignments = _find_set_assignments(statement)
-        original_sides = [(a.this.copy(), a.expression.copy()) for a in assignments]
+        equalities = _find_equalities(statement)
+        original_sides = [(e.this.copy(), e.expression.copy()) for e in equalities]
 
         statement = optimize(
             expression=statement,
@@ -642,20 +645,34 @@ class BaseQueryTransformer(Generic[E]):
         # Compare and restore the operands from above.
         # This is better than detach/attach of the operands because we still get
         # the benefit of simplify(), e.g. '2+2 = 4'
-        restored = _find_set_assignments(statement)
+        restored = _find_equalities(statement)
         if len(restored) == len(original_sides):
-            for assignment, (lhs, rhs) in zip(restored, original_sides):
-                assignment.set("this", lhs)
-                assignment.set("expression", rhs)
+            for equality, (lhs, rhs) in zip(restored, original_sides):
+                equality.set("this", lhs)
+                equality.set("expression", rhs)
 
         # We don't want to merge the CTEs as they provide useful info to the user
         # so we skip merge_ctes() but call its sibling function below directly instead
         statement = merge_derived_tables(statement)
+        self._unwrap_literal_parens(statement)
 
         # Add surrounding parens to some expressions (optimize() removes them)
         add_parens_for_composite_field_access(statement, self.query.dialect)
 
         return statement
+
+    @transformation
+    def _unwrap_literal_parens(self, statement: exp.Expr) -> None:
+        """
+        Remove the parens that merge_derived_tables() adds around a literal inlined into an operator.
+        optimize() removes these parens on a later pass, so removing them here ensures idempotency.
+
+        Example:
+            `SELECT ('apple') || r.name` -> `SELECT 'apple' || r.name`
+        """
+        for paren in list(statement.find_all(exp.Paren)):
+            if isinstance(paren.this, exp.Literal):
+                paren.replace(paren.this.copy())
 
     @transformation
     def _add_missing_table_alias_columns(self, statement: exp.Expr) -> None:
@@ -847,6 +864,8 @@ class BaseQueryTransformer(Generic[E]):
         Example:
             `UPDATE t SET a = s.a FROM s` -> `INSERT INTO t (a) SELECT s.a AS a FROM s`
         """
+        statement = statement.copy()
+
         if where := statement.args.get("where", None):
             # WHERE statements aren't relevant to lineage
             where.pop()
@@ -877,7 +896,6 @@ class BaseQueryTransformer(Generic[E]):
         if with_:
             insert_expr.set("with_", with_)
 
-        statement.replace(insert_expr)
         return insert_expr
 
     @staticmethod
@@ -1045,6 +1063,7 @@ class BaseQueryTransformer(Generic[E]):
         return base_name
 
     @staticmethod
+    @transformation
     def _rename_view_columns(
         expr: exp.Expr, column_names: dict[str, str | None], view_table: exp.Table, base_table: exp.Table
     ) -> None:

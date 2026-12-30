@@ -195,6 +195,7 @@ def expand_writable_cte_returning_stars(ctes: list[exp.CTE], object_mapping: map
             expand_returning_stars(dml, target.copy(), object_mapping)
 
 
+@transformation
 def rewrite_returning_as_select(cte: exp.CTE, child_table: exp.Table, object_mapping: mappings.ObjectMapping) -> bool:
     """
     Replace the DML statement of a writable CTE, in place, with `SELECT <RETURNING expressions> FROM <target table>`.

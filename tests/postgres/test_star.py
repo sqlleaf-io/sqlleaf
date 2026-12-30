@@ -682,7 +682,7 @@ def test__star_count_whole_row_on_inner_join(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (result) SELECT COUNT(p) AS result "
-        "FROM public.items AS q INNER JOIN public.items AS p ON p.a = q.a"
+        "FROM public.items AS q INNER JOIN public.items AS p ON q.a = p.a"
     )
     assert h.paths == [["column[public.items.*]", "function[COUNT]", "column[public.dest.result]"]]
 
@@ -762,7 +762,7 @@ def test__star_function_star_is_one_whole_row_argument(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (result) SELECT CONCAT(1, p, 2) AS result "
-        "FROM public.items AS q INNER JOIN public.items AS p ON p.a = q.a"
+        "FROM public.items AS q INNER JOIN public.items AS p ON q.a = p.a"
     )
     assert h.paths == [
         ["literal[1]", "function[CONCAT]", "column[public.dest.result]"],
@@ -779,7 +779,7 @@ def test__star_whole_row_star_in_aggregate_order_by(holder):
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
         "INSERT INTO public.dest (result) SELECT ARRAY_AGG(p ORDER BY p) AS result "
-        "FROM public.items AS q INNER JOIN public.items AS p ON p.a = q.a"
+        "FROM public.items AS q INNER JOIN public.items AS p ON q.a = p.a"
     )
     assert h.paths == [["column[public.items.*]", "function[ARRAY_AGG]", "column[public.dest.result]"]]
 

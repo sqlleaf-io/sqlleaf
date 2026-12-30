@@ -91,6 +91,17 @@ class PostgresConfig(DialectConfig):
 # sqlglot is missing pseudocolumns for Postgres
 postgres.Postgres.PSEUDOCOLUMNS = {c.upper() for c in PostgresConfig.PSEUDOCOLUMNS.keys()}
 
+# Bare system columns are bound to their base table by sqlglot's qualifier, so they stay columns until then
+postgres.Postgres.TABLE_PSEUDOCOLUMNS = {c.upper() for c in PostgresConfig.PSEUDOCOLUMNS.keys()}
+
+
+def _is_pseudocolumn_in_scope(self: postgres.Postgres, name: str, column: exp.Column, query: exp.Expr) -> bool:
+    return bool(column.table)
+
+
+# Only columns with an explicit table become pseudocolumns. The star exclusion is preserved.
+postgres.Postgres.pseudocolumn_in_scope = _is_pseudocolumn_in_scope
+
 # Prevents pseudocolumns from being included in 'SELECT *' expansions
 postgres.Postgres.EXCLUDES_PSEUDOCOLUMNS_FROM_STAR = True
 

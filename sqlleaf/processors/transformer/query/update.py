@@ -269,6 +269,10 @@ class UpdateTransformer(BaseQueryTransformer[exp.Update | exp.Insert]):
         if ctx is None:
             return statement
 
+        if statement.args.get("from_"):
+            # The statement is already populated
+            return statement
+
         # Add the missing information to the UPDATE statement
         target = self.query.get_target_info().expression
         if isinstance(target, exp.Table):

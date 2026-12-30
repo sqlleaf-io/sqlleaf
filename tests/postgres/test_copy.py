@@ -379,7 +379,7 @@ def test_copy_select_join_to_stream(holder):
     assert query.target_info.type == SqlObjectType.STREAM
     assert (
         h.holders[2].transformed.statement.sql(dialect=DIALECT)
-        == "COPY (SELECT UPPER(s.name) AS name, s.age AS age, e.color AS color FROM fruit.simple AS s JOIN fruit.extra AS e ON e.name = s.name) TO stdout"
+        == "COPY (SELECT UPPER(s.name) AS name, s.age AS age, e.color AS color FROM fruit.simple AS s JOIN fruit.extra AS e ON s.name = e.name) TO stdout"
     )
 
 

@@ -274,7 +274,7 @@ def test__cte_merge_inside_insert(holder):
     assert (
         h.holders[3].transformed.statement.sql(dialect=DIALECT) == "WITH cte AS ("
         "SELECT MERGE_ACTION() AS action, t.name AS name, t.kind AS kind, s.name2 AS name2, "
-        "s.kind2 AS kind2 FROM public.fruit AS t JOIN public.drink AS s ON s.name2 = t.name) "
+        "s.kind2 AS kind2 FROM public.fruit AS t JOIN public.drink AS s ON t.name = s.name2) "
         "INSERT INTO public.fruit_drink (action, name, kind, name2, kind2) "
         "SELECT cte.action AS action, cte.name AS name, cte.kind AS kind, cte.name2 AS name2, cte.kind2 AS kind2 "
         "FROM cte AS cte"

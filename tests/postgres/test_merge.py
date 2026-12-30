@@ -206,7 +206,7 @@ def test__merge_returning_star_with_star_subquery_source(holder):
     ]
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "WITH m AS (SELECT t.id AS id, t.val AS val, s.sid AS sid, s.v2 AS v2 FROM public.t AS t JOIN public.s AS s ON s.sid = t.id) INSERT INTO public.out_t (a, b, c, d) SELECT m.id AS a, m.val AS b, m.sid AS c, m.v2 AS d FROM m AS m"
+        == "WITH m AS (SELECT t.id AS id, t.val AS val, s.sid AS sid, s.v2 AS v2 FROM public.t AS t JOIN public.s AS s ON t.id = s.sid) INSERT INTO public.out_t (a, b, c, d) SELECT m.id AS a, m.val AS b, m.sid AS c, m.v2 AS d FROM m AS m"
     )
 
 
@@ -228,5 +228,5 @@ def test__merge_returning_star_into_merge(holder):
     assert h.paths == [["column[public.s.sid]", "column[m.sid]", "column[public.t2.val]"]]
     assert (
         h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "WITH m AS (SELECT t.id AS id, t.val AS val, s.sid AS sid, s.v2 AS v2 FROM public.t AS t JOIN public.s AS s ON s.sid = t.id) MERGE INTO public.t2 USING m ON m.id = t2.id WHEN MATCHED THEN UPDATE SET val = m.sid"
+        == "WITH m AS (SELECT t.id AS id, t.val AS val, s.sid AS sid, s.v2 AS v2 FROM public.t AS t JOIN public.s AS s ON t.id = s.sid) MERGE INTO public.t2 USING m ON m.id = t2.id WHEN MATCHED THEN UPDATE SET val = m.sid"
     )

@@ -46,7 +46,7 @@ def test__insert_on_conflict_with_table(holder):
     )
     assert (
         h.holders[0].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.processed (kind) SELECT ('apple') || r.name AS kind FROM fruit.raw AS r"
+        == "INSERT INTO fruit.processed (kind) SELECT 'apple' || r.name AS kind FROM fruit.raw AS r"
     )
 
     assert h.paths == [
