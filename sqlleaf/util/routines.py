@@ -22,6 +22,20 @@ class RoutineParam:
     is_variadic: bool = False
 
 
+def is_sql_text_expression(expr: exp.Expr) -> bool:
+    """Checks whether an expression stores SQL text, e.g. a `DO $$ SELECT 1 $$` body."""
+    return isinstance(expr, (exp.Literal, exp.Heredoc))
+
+
+def extract_routine_inner_statements(statements: t.Iterable[exp.Expr | None]) -> list[exp.Expr]:
+    """Extracts executable statements from a parsed routine body, e.g. excluding `END`."""
+    return [
+        stmt
+        for stmt in statements
+        if isinstance(stmt, exp.Expr) and not isinstance(stmt, (exp.EndStatement, exp.Column, exp.Identifier))
+    ]
+
+
 def extract_routine_info(expr: exp.Create, dialect: str) -> tuple[str, str | None, list[RoutineParam]]:
     """Extracts the name, schema, and parameters from a CREATE FUNCTION/PROCEDURE expression."""
     target = expr.this

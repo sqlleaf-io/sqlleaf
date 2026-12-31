@@ -7,10 +7,10 @@ import sqlglot
 from sqlglot import exp
 
 from sqlleaf import exception
-from sqlleaf.registry import mappings
 from sqlleaf.models.query import QueryKind
 from sqlleaf.models.query.base_query import Query
-from sqlleaf.util import iterators
+from sqlleaf.registry import mappings
+from sqlleaf.util import iterators, routines
 
 
 def _extract_do_body_and_language(raw_text: str) -> tuple[str, str]:
@@ -46,7 +46,7 @@ class DoQueryProperties:
     ) -> DoQueryProperties:
         expr = statement.args.get("expression")
 
-        if isinstance(expr, (exp.Literal, exp.Heredoc)):
+        if isinstance(expr, exp.Expr) and routines.is_sql_text_expression(expr):
             raw_text = expr.this
         elif isinstance(expr, exp.Expr) and expr.name:
             raw_text = expr.name
@@ -65,11 +65,7 @@ class DoQueryProperties:
 
         parse_dialect = language.lower() if dialect == "postgres" and language.upper() == "PLPGSQL" else dialect
         parsed_statements = sqlglot.parse(body, dialect=parse_dialect)
-        inner_statements = [
-            stmt
-            for stmt in parsed_statements
-            if stmt is not None and not isinstance(stmt, (exp.EndStatement, exp.Column, exp.Identifier))
-        ]
+        inner_statements = routines.extract_routine_inner_statements(parsed_statements)
 
         return cls(
             language=language,

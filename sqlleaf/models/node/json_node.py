@@ -60,12 +60,10 @@ class JsonPathNode(NodeAttributes):
         produces the elements of the parsed path:
             ['.user', '.age']
         """
-        if isinstance(expr, (exp.JSONValue, exp.JSONColumnDef, exp.JSONTable)) or expr.args.get("json_query"):
-            path = (
-                expr.args["path"]
-                if isinstance(expr, (exp.JSONValue, exp.JSONColumnDef, exp.JSONTable))
-                else expr.expression
-            )
+        json_table_types = (exp.JSONValue, exp.JSONColumnDef, exp.JSONTable)
+
+        if isinstance(expr, json_table_types) or expr.args.get("json_query"):
+            path = expr.args["path"] if isinstance(expr, json_table_types) else expr.expression
             path_name = path.name if path else f'$."{expr.name}"'
             # sqlglot keeps the JSON path as a raw string with its mode prefix, so it is parsed here
             parsed = jsonpath.parse(re.sub(r"^(lax|strict)\s+", "", path_name))

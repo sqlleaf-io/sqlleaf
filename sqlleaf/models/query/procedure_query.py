@@ -44,11 +44,7 @@ class ProcedureQueryProperties:
             inner_statements = iterators.iter_inner_statements(
                 body_expr, object_mapping.dialect_name, wrap=True, language=language
             )
-            inner_statements = [
-                stmt
-                for stmt in inner_statements
-                if not isinstance(stmt, (exp.EndStatement, exp.Column, exp.Identifier))
-            ]
+            inner_statements = routines.extract_routine_inner_statements(inner_statements)
             routines.validate_query_is_not_recursive(expr, inner_statements)
 
         return cls(

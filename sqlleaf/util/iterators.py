@@ -4,6 +4,7 @@ import sqlglot
 from sqlglot import exp
 
 from sqlleaf import exception
+from sqlleaf.util import routines
 
 
 def default_column_index_iterator(dialect: str, elems: list[t.Any]) -> t.Generator[str]:
@@ -21,18 +22,21 @@ SUPPORTED_LANGUAGES = [
     "PLPGSQL",
 ]
 
+
 def iter_inner_statements(stmt: exp.Expr, dialect: str, wrap: bool = False, language: str = "SQL") -> list[exp.Expr]:
     """
     Iterate over the inner statements of a given expression.
     """
     lang = language.upper()
     if language.upper() not in SUPPORTED_LANGUAGES:
-        exception.raise_error(exception.UnsupportedFeatureError, message=f"Unsupported language for procedure/function: {lang}")
+        exception.raise_error(
+            exception.UnsupportedFeatureError, message=f"Unsupported language for procedure/function: {lang}"
+        )
 
     if dialect == "postgres" and lang == "PLPGSQL":
         dialect = language
 
-    if isinstance(stmt, (exp.Literal, exp.Heredoc)):
+    if routines.is_sql_text_expression(stmt):
         body_text = stmt.this.strip()
         parsed = sqlglot.parse(body_text, dialect=dialect)
         return [p for p in parsed if p is not None]
