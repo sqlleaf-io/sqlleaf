@@ -271,6 +271,24 @@ def walk_query_and_build_graph(
                     walk_query_and_build_graph(generator, n, n.source_scope, gen_ctx, pos_ctx)
 
 
+def resolve_lateral_column(column: exp.Column | int, lateral: exp.Lateral) -> exp.Column | int:
+    """
+    Map a column of a LATERAL alias to its position in the subquery, using the alias' column list.
+    The subquery's own column names are ignored in favour of the positional alias.
+
+    Example: for "LATERAL (SELECT 'a' AS a, 'b' AS b) AS p(first_name, last_name)", column 'p.last_name' maps to index 1.
+    """
+    alias = lateral.args.get("alias")
+    if isinstance(column, int) or not alias or not alias.columns:
+        return column
+
+    alias_names = [c.name for c in alias.columns]
+    if column.name not in alias_names:
+        return column
+
+    return alias_names.index(column.name)
+
+
 def walk_query_scope(column: exp.Column | int, scope: Scope) -> t.Generator[ScopeTraversal]:
     """
     Walk over each query scope (i.e. nested or standalone SELECT statement) and return the expression linked to the column.
@@ -313,7 +331,7 @@ def walk_query_scope(column: exp.Column | int, scope: Scope) -> t.Generator[Scop
             if isinstance(source, Scope):
                 logger.debug("Yielding from lateral scope")
                 yield from walk_query_scope(
-                    column=column,
+                    column=resolve_lateral_column(column, scope.expression),
                     scope=source,
                 )
         if sources:

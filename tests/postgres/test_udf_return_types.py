@@ -547,3 +547,22 @@ def test__udf_returns_table_from_call_is_two_columns(holder):
         ['literal["a"]', "function[CAST]", "column[get_pairs.first_name]", "column[public.target.first_name]"],
         ['literal["b"]', "function[CAST]", "column[get_pairs.last_name]", "column[public.target.last_name]"],
     ]
+
+
+def test__udf_lateral_table_function_with_functional_notation(holder):
+    sql = """
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text, last_name text);
+    CREATE FUNCTION get_pairs() RETURNS TABLE(first_name text, last_name text) AS $$ SELECT 'a'::text, 'b'::text $$ LANGUAGE SQL;
+    INSERT INTO public.target (first_name, last_name) SELECT first_name(u), p.last_name FROM public.users u CROSS JOIN LATERAL get_pairs() p;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name, last_name) SELECT u.first_name AS first_name, p.last_name AS last_name "
+        "FROM public.users AS u CROSS JOIN LATERAL (SELECT CAST('a' AS TEXT) AS a, CAST('b' AS TEXT) AS b) AS p(first_name, last_name)"
+    )
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.target.first_name]"],
+        ['literal["b"]', "function[CAST]", "column[p.last_name]", "column[public.target.last_name]"],
+    ]

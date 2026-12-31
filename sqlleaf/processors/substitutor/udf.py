@@ -109,7 +109,7 @@ def _create_subquery_with_alias(
     )
 
 
-def _transform_udf_to_subquery_if_table_reference(
+def _inline_udf_to_subquery_when_table_reference(
     node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery
 ) -> None:
     """
@@ -146,6 +146,29 @@ def _transform_udf_to_subquery_if_table_reference(
 
     node.parent.replace(replacement_expr)
     return None
+
+
+def _inline_udf_to_lateral_subquery(
+    node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery
+) -> None:
+    """
+    Transforms a UDF call after LATERAL into a subquery, keeping LATERAL and naming its output columns on the alias.
+
+    Example:
+        LATERAL hello() AS t -> LATERAL (SELECT ...) AS t(name, age)
+        where hello() returns (name, age)
+    """
+    lateral = node.parent
+    table_alias = lateral.args.get("alias")
+
+    if table_alias and table_alias.columns:
+        columns = [c.copy() for c in table_alias.columns]
+    else:
+        columns = [c.this if isinstance(c, exp.ColumnDef) else exp.to_identifier(c) for c in query.return_columns]
+
+    name = table_alias.this.copy() if table_alias and table_alias.this else exp.to_identifier(node.name)
+    lateral.set("alias", exp.TableAlias(this=name, columns=columns))
+    node.replace(exp.Subquery(this=replacement_expr))
 
 
 def _replace_scalar_call(target_node: exp.Expr, replacement_expr: exp.Expr) -> None:
@@ -299,7 +322,11 @@ def _apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query:
 
     if isinstance(target_node.parent, exp.Table):
         logger.debug("Applying Table reference replacement")
-        _transform_udf_to_subquery_if_table_reference(target_node, replacement_expr, query)
+        _inline_udf_to_subquery_when_table_reference(target_node, replacement_expr, query)
+
+    elif isinstance(target_node.parent, exp.Lateral) and query.return_columns:
+        logger.debug("Applying Lateral table reference replacement")
+        _inline_udf_to_lateral_subquery(target_node, replacement_expr, query)
 
     elif not (is_postgres and _inline_composite_udf_access(target_node, replacement_expr, query)):
         logger.debug("Applying Scalar call replacement")
