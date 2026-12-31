@@ -41,6 +41,7 @@ def annotate_statement(
     annotate_types(statement, dialect=mapping.dialect, schema=mapping, overwrite_types=overwrite_types)
     if not mapping.dialect_config.SUPPORTS_COMPOSITE_TYPES:
         return None
+
     annotator = CompositeTypeAnnotator(statement, mapping)
     annotator.annotate()
     return annotator
@@ -78,6 +79,7 @@ class CompositeTypeAnnotator:
         cached = self._cache.get(key)
         if cached is not None and cached[0] is expr:
             return cached[1]
+
         self._cache[key] = (expr, None)  # stops infinite recursion on self-referencing CTEs
         data_type = self._infer(expr, resolver)
         self._cache[key] = (expr, data_type)
@@ -92,6 +94,7 @@ class CompositeTypeAnnotator:
         udf = self.mapping.lookup_udf_call(call, raise_on_missing=False)
         if udf and udf.return_columns:
             return udf.return_columns
+
         return lookup_composite_fields(self.type_of(expr, resolver), self.mapping)
 
     def _infer(self, expr: exp.Expr, resolver: Resolver | None) -> exp.DataType | None:
@@ -170,6 +173,7 @@ class CompositeTypeAnnotator:
             projection = find_scope_projection(source, names, expression.name)
             if projection is not None and not projection.is_star:
                 return self.type_of(projection.unalias(), self.resolvers.get(id(source.expression)))
+
         return None
 
     def _infer_unnest_row(self, alias: str, resolver: Resolver) -> exp.DataType | None:
@@ -182,6 +186,7 @@ class CompositeTypeAnnotator:
         unnest = get_unnest(relation, include_rows_from=True)
         if unnest is None:
             return None
+
         return self.type_of(unnest, resolver)
 
     def _infer_dot_field(self, expression: exp.Dot, resolver: Resolver | None) -> exp.DataType | None:
@@ -203,6 +208,7 @@ class CompositeTypeAnnotator:
         element_type = self.type_of(element, resolver) if element is not None else None
         if element_type is None:
             return expression.type
+
         return exp.DataType(this=exp.DType.ARRAY, expressions=[element_type.copy()], nested=True)
 
     def _infer_array_element(
@@ -223,6 +229,7 @@ class CompositeTypeAnnotator:
         array_type = self.type_of(array, resolver)
         if array_type is not None and array_type.is_type(exp.DType.ARRAY) and array_type.expressions:
             return array_type.expressions[0]
+
         return expression.type
 
     def _infer_window(self, expression: exp.Window, resolver: Resolver | None) -> exp.DataType | None:
@@ -272,13 +279,19 @@ def find_scope_projection(source: Scope, outputs: Sequence[str], name: str) -> e
     renamed = source.expression.parent.args.get("alias") if source.expression.parent else None
     if isinstance(renamed, exp.TableAlias) and renamed.columns:
         outputs = [column.name for column in renamed.columns] + list(outputs[len(renamed.columns) :])
+
     unwrapped = unwrap_relation(source)
     if unwrapped is None:
         return None
+
     relation = unwrapped.unnest()
     if not isinstance(relation, exp.Query):
         return None
+
     selects = relation.selects
+    if outputs.count(name) != 1 and [o.lower() for o in outputs].count(name.lower()) == 1:
+        name = next(o for o in outputs if o.lower() == name.lower())
+
     if outputs.count(name) == 1:
         index = outputs.index(name)
         if index < len(selects):
@@ -295,6 +308,7 @@ def store_type(node: exp.Expr, data_type: exp.DataType | None) -> None:
     """
     if data_type is None:
         return
+
     current = node.type
     if current is None or current.is_type(exp.DType.UNKNOWN) or (is_composite_type(data_type) and current != data_type):
         node.type = data_type.copy()
@@ -307,6 +321,7 @@ def is_composite_type(data_type: exp.DataType | None) -> bool:
     """
     while isinstance(data_type, exp.DataType) and data_type.is_type(exp.DType.ARRAY) and data_type.expressions:
         data_type = data_type.expressions[0]
+
     return get_composite_table(data_type) is not None
 
 
@@ -317,5 +332,6 @@ def get_column_table_name(column: exp.Column, resolver: Resolver) -> str:
     """
     if column.table:
         return column.table
+
     identifier = resolver.get_table(column)
     return identifier.name if identifier is not None else ""

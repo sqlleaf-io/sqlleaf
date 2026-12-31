@@ -18,7 +18,6 @@ from sqlleaf.processors.transformer.expressions import (
     inline_scalar_subqueries,
     normalize_values,
     rewrite_functional_notation_columns,
-    rewrite_values_statement,
     simplify_operators,
     simplify_row,
     simplify_row_in_values,
@@ -32,7 +31,6 @@ from sqlleaf.processors.transformer.expressions.row import (
 )
 from sqlleaf.processors.transformer.expressions.whole_row import (
     rewrite_whole_row_arguments,
-    rewrite_whole_row_field_access,
 )
 from sqlleaf.processors.typing.type_annotator import annotate_statement
 from sqlleaf.registry.mappings import ObjectMapping
@@ -129,9 +127,7 @@ class BaseQueryTransformer(Generic[E]):
         unnest_values_inside_select(statement)
         unnest_scalar_subqueries(statement)
         self._unnest_to_query_to_select(statement)
-        self._convert_table_to_select(statement)
         self._convert_exclude_columns_to_except(statement)
-        self._convert_identity_type_argument(statement)
         self._convert_no_paren_function_columns(statement)
         self._convert_match_recognize_to_subquery(statement)
         self._unwrap_union_operands(statement)
@@ -171,9 +167,6 @@ class BaseQueryTransformer(Generic[E]):
         Run a set of transformations over every statement
         AFTER the type-specific transformations.
         """
-        if self.query.dialect == "postgres":
-            rewrite_whole_row_field_access(statement)
-
         validate_columns, exclusion_rules = self._get_validation_and_exclusion_rules(statement)
 
         qualifier.qualify_sequence_names(statement, self.query.object_mapping)
@@ -188,7 +181,6 @@ class BaseQueryTransformer(Generic[E]):
         self._add_column_names_to_insert(statement)
         statement = cast(E, self._apply_optimizations(statement, exclusion_rules))
         inline_scalar_subqueries(statement)
-        # statement = self._add_missing_table_alias_columns(statement)
 
         if statement.find(exp.Values):
             raise exception.InvalidQueryError(
@@ -275,17 +267,6 @@ class BaseQueryTransformer(Generic[E]):
                 table_from_rows.replace(subquery)
 
     @transformation
-    def _convert_table_to_select(self, statement: exp.Expr) -> None:
-        """
-        Convert the statement "TABLE x" to "SELECT * FROM x"
-        """
-        if self.query.dialect in ["mysql", "postgres"]:
-            source = statement.args.get("source", None)
-            if source:
-                table = source.pop()
-                statement.set("expression", exp.select("*").from_(table))
-
-    @transformation
     def _convert_match_recognize_to_subquery(self, statement: exp.Expr) -> None:
         """
         Transform a MATCH_RECOGNIZE() into a subquery over the outputs and columns it exposes.
@@ -322,21 +303,6 @@ class BaseQueryTransformer(Generic[E]):
             alias = match_recognize.args.get("alias")
             select = exp.select(*selections).from_(match_recognize.this.copy())
             match_recognize.replace(select.subquery(alias=alias.name if alias else None))
-
-    @transformation
-    def _convert_identity_type_argument(self, statement: exp.Expr) -> None:
-        """
-        Convert the data type argument of the T-SQL IDENTITY(type, seed, increment) function from a column into a
-        data type, so that qualify() does not try to resolve it as a column.
-
-        The argument 'INT' is parsed as Column(INT), and is converted into DataType(INT), which generates the same SQL.
-        """
-        for func in statement.find_all(exp.Anonymous):
-            if func.name.upper() != "IDENTITY" or not func.expressions:
-                continue
-            type_arg = func.expressions[0]
-            if isinstance(type_arg, exp.Column):
-                type_arg.replace(exp.DataType.build(type_arg.name))
 
     @transformation
     def _convert_no_paren_function_columns(self, statement: exp.Expr) -> None:
@@ -441,13 +407,6 @@ class BaseQueryTransformer(Generic[E]):
             if isinstance(node.parent, exp.Dot):
                 to_alias = node.parent
 
-            # If it's a Table's this (e.g. SELECT * FROM MY_UDF())
-            if isinstance(to_alias.parent, exp.Table):
-                table_node = to_alias.parent
-                if not table_node.alias:
-                    table_node.set("alias", exp.TableAlias(this=exp.to_identifier(name)))
-                continue
-
             # If it's in a SELECT list and not already aliased
             if isinstance(to_alias.parent, exp.Select) and to_alias in to_alias.parent.expressions:
                 # Wrap the expression in an Alias
@@ -514,18 +473,7 @@ class BaseQueryTransformer(Generic[E]):
 
             elif isinstance(cte_expr.this, exp.Select) and cte_expr.this.is_star:
                 # VALUES() has already been transformed into SELECT * FROM (VALUES())
-                from_ = cte_expr.this.args["from_"].this
-
-                values_node = None
-                if isinstance(from_, exp.Values):
-                    values_node = from_
-                elif isinstance(from_, exp.Subquery) and isinstance(from_.this, exp.Values):
-                    values_node = from_.this
-
-                if values_node is not None:
-                    rewrite_values_statement(self.query, expr=values_node, statement=cte_expr)
-                else:
-                    normalize_values(self.query, cte_expr.this)
+                normalize_values(self.query, cte_expr.this)
 
             # Replace the DML statement with a SELECT of its RETURNING expressions
             table = cte_expr.find(exp.Table)
@@ -677,63 +625,6 @@ class BaseQueryTransformer(Generic[E]):
         for paren in list(statement.find_all(exp.Paren)):
             if isinstance(paren.this, exp.Literal):
                 paren.replace(paren.this.copy())
-
-    @transformation
-    def _add_missing_table_alias_columns(self, statement: exp.Expr) -> None:
-        """
-        Populate any missing column lists on exp.TableAlias nodes by copying the
-        output column names from the aliased expression (typically a Subquery).
-
-        Example:
-            FROM (SELECT 'x' AS column1, UPPER('y') AS column2) AS v
-        becomes:
-            FROM (SELECT 'x' AS column1, UPPER('y') AS column2) AS v(column1, column2)
-        """
-
-        def _resolve_representative_select(inner: exp.Expr | None) -> exp.Select | None:
-            """Given an inner derived expression, return a Select to read output names from.
-
-            Handles Select, Subquery(Select/SetOperation), and SetOperation (UNION, INTERSECT, EXCEPT).
-            """
-            if inner is None:
-                return None
-            if isinstance(inner, exp.Select):
-                return inner
-            if isinstance(inner, exp.Subquery):
-                return _resolve_representative_select(inner.this)
-            if isinstance(inner, exp.SetOperation):
-                return inner.find(exp.Select)
-            return None
-
-        for tbl_alias in statement.find_all(exp.TableAlias):
-            parent = tbl_alias.parent
-
-            # Identify derived-table hosts we can read columns from
-            inner: exp.Expr | None = None
-            if isinstance(parent, (exp.Subquery, exp.Lateral)) and ex.is_table_position(parent):
-                inner = parent.this
-            else:
-                # Not a derived table alias in FROM/JOIN/LATERAL position
-                continue
-
-            # Determine a representative SELECT to read output names from
-            sel = _resolve_representative_select(inner)
-            if not sel:
-                continue
-
-            projected_column_names = [s.alias_or_name for s in sel.selects]
-
-            # Skip if columns already present; only append truly missing ones
-            existing_cols = tbl_alias.columns
-            existing_column_names = {str(c.name) for c in existing_cols}
-            missing = [n for n in projected_column_names if n and n not in existing_column_names]
-            if not missing:
-                continue
-
-            logger.debug(f"Adding missing columns to table alias {tbl_alias.name}: {missing}")
-            # Append missing identifiers to the alias column list
-            new_cols = existing_cols + [exp.to_identifier(n) for n in missing]
-            tbl_alias.set("columns", new_cols)
 
     @staticmethod
     def _extract_merge_context(statement: exp.Insert | exp.Update) -> dict | None:

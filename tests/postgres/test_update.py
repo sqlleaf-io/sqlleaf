@@ -78,6 +78,24 @@ def test__update_from_values(holder):
     assert len(h.edges) == 6
 
 
+def test__update_from_values_joined_to_table(holder):
+    sql = """
+    CREATE TABLE target (x INT);
+    CREATE TABLE source (id INT);
+
+    UPDATE target t
+    SET x = v.a
+    FROM (VALUES (1)) AS v(a)
+    JOIN source s ON TRUE;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target AS t (x) SELECT v.a AS x FROM (SELECT 1 AS a) AS v CROSS JOIN public.source AS s"
+    )
+    assert h.paths == [["literal[1]", "column[v.a]", "column[public.target.x]"]]
+
+
 def test__update_inheritance_only(holder):
     sql = """
     CREATE TABLE fruit.parent (price NUMERIC);

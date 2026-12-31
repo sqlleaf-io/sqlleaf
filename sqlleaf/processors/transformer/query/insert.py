@@ -1,6 +1,7 @@
 from sqlglot import exp
 
 from sqlleaf.models.query import InsertQuery
+from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.query.base import BaseQueryTransformer
 from sqlleaf.util.log import transformation
 
@@ -84,6 +85,7 @@ class InsertTransformer(BaseQueryTransformer[exp.Insert]):
             insert_expr = insert_expr.with_(alias=cte.alias_or_name, as_=cte.this)
 
         statement.replace(insert_expr)
+        normalize_values(self.query, insert_expr)
         return insert_expr
 
     @transformation

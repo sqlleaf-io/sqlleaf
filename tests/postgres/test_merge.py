@@ -179,6 +179,25 @@ def test__merge_using_select(holder):
     ]
 
 
+def test__merge_using_values(holder):
+    sql = """
+    CREATE TABLE target (id INT);
+
+    MERGE INTO target AS t
+    USING (VALUES (1)) AS v(id)
+    ON t.id = v.id
+    WHEN NOT MATCHED THEN
+        INSERT (id) VALUES (v.id);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["literal[1]", "column[v.id]", "column[public.target.id]"]]
+    assert (
+        h.holders[-1].downstream_holders[0].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.target AS t (id) SELECT v.id AS id FROM (SELECT 1 AS id) AS v"
+    )
+
+
 # TODO: test two merge queries that have an identical inner query
 #  expect: the two inner queries are identical (and preserved), but they have different parents
 

@@ -61,18 +61,3 @@ def _is_rewritable_whole_row(
 
     source_columns = [resolve_source_columns(alias, scope, mapping, cache) for alias in scope.selected_sources]
     return all(columns is not None and star.table not in columns for columns in source_columns)
-
-
-@transformation
-def rewrite_whole_row_field_access(statement: exp.Expr) -> None:
-    """Lower a normalized `(p.*).b` field selection to `p.b` for qualification.
-
-    Example:
-        `SELECT (p.*).b FROM p` becomes `SELECT p.b FROM p`; `SELECT (p.*).b` with a db or catalog keeps them.
-    """
-    for dot in list(statement.find_all(exp.Dot)):
-        row = dot.this.unnest()
-        if isinstance(row, exp.Column) and row.is_star and row.table and isinstance(dot.expression, exp.Identifier):
-            column = row.copy()
-            column.set("this", dot.expression.copy())
-            dot.replace(column)

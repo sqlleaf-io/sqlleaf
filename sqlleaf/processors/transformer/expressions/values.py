@@ -11,6 +11,10 @@ from sqlleaf.util.log import transformation
 # The alias sqlglot's qualify() gives to an unaliased VALUES
 VALUES_ALIAS = "_values"
 
+# Parent nodes that directly own alias column names for table-position VALUES.
+# Example: `FROM VALUES (1) AS v(a)` resolves the explicit output name `a`.
+_DIRECT_VALUES_SOURCE_PARENTS = (exp.From, exp.Join, exp.Delete, exp.Merge)
+
 
 @transformation
 def unnest_values_inside_select(statement: exp.Expr) -> None:
@@ -57,7 +61,7 @@ def normalize_values(query: Query, expr: exp.Expr) -> exp.Expr:
     - When it is inside another query, e.g. nested in an expression
     """
     if isinstance(expr, exp.Values):
-        return rewrite_values_statement(query, expr=expr, statement=expr)
+        return _rewrite_values_expression(query, expr=expr, statement=expr)
 
     # Rewrite every Values occurrence, innermost first, since rewriting an outer one copies the values inside it
     for values in reversed(list(expr.find_all(exp.Values))):
@@ -77,7 +81,7 @@ def _dispatch_values(query: Query, values: exp.Values) -> None:
 
     # The source of an INSERT or CREATE ... AS, an operand of a set operation, or a CTE body
     if isinstance(parent, (exp.Insert, exp.Create, exp.SetOperation, exp.CTE)):
-        rewrite_values_statement(query, values, parent)
+        _rewrite_values_expression(query, values, parent)
         return
 
     # Otherwise it is in a table position, or it is left alone
@@ -91,22 +95,31 @@ def _rewrite_values_in_table_position(expr: exp.Values, dialect: str) -> None:
 
     Supports both:
     - Subquery(Values), which updates the inner expression and preserves the outer alias/columns.
-    - Direct 'From(Values)' on a SELECT/UPDATE/DELETE, or the USING source of a MERGE, which wraps it in a subquery and moves the alias.
+    - Direct 'From(Values)' or 'Join(Values)' on a SELECT/UPDATE/DELETE, or the USING source of a MERGE, which wraps it in a subquery and moves the alias.
+    - 'Table(Values)' in an UPDATE join, which becomes a Subquery while preserving the alias and joins.
 
     Example:
         `SELECT * FROM (VALUES (1)) AS v(a)` -> `SELECT * FROM (SELECT 1 AS a) AS v(a)`
         `UPDATE t SET x = v.a FROM VALUES (1) AS v(a)` -> `... FROM (SELECT 1 AS a) AS v(a)`
     """
     parent = expr.parent
-    if not isinstance(parent, (exp.Subquery, exp.From, exp.Merge)):
+    if not isinstance(parent, (*_DIRECT_VALUES_SOURCE_PARENTS, exp.Subquery, exp.Table)):
         return
 
-    converted: exp.Select | exp.Union | exp.Subquery = _values_to_select_expr(
+    converted: exp.Select | exp.Union | exp.Subquery = _convert_values_to_select_expr(
         expr, _resolve_column_names(expr, dialect, parent)
     )
 
+    # UPDATE containing with joins store the VALUES alias and joins on a Table wrapper; replace it with a Subquery.
+    if isinstance(parent, exp.Table):
+        converted = converted.subquery()
+        converted.set("alias", parent.args.get("alias"))
+        converted.set("joins", parent.args.get("joins"))
+        parent.replace(converted)
+        return
+
     # SELECT/UPDATE/DELETE FROM VALUES ... needs a subquery, which takes over the alias
-    if isinstance(parent, (exp.From, exp.Merge)):
+    if isinstance(parent, _DIRECT_VALUES_SOURCE_PARENTS):
         converted = converted.subquery()
         if alias := expr.args.get("alias"):
             converted.set("alias", alias.pop())
@@ -128,10 +141,17 @@ def _resolve_column_names(values: exp.Values, dialect: str, parent: exp.Expr) ->
     names: list[str] = []
     if isinstance(parent, exp.CTE):
         names = parent.alias_column_names
+
     elif isinstance(parent, exp.Subquery) and isinstance(parent.parent, exp.Lateral):
         names = parent.parent.alias_column_names
         if dialect == "postgres" and names:
             names = names + defaults[len(names) :]
+
+    elif isinstance(parent, _DIRECT_VALUES_SOURCE_PARENTS):
+        names = values.alias_column_names
+        if dialect == "postgres" and names:
+            names = names + defaults[len(names) :]
+
     elif isinstance(parent, (exp.Insert, exp.Create, exp.SetOperation)):
         names = [e.name for e in parent.this.expressions]
 
@@ -193,10 +213,10 @@ def _apply_mysql_insert_defaults(query: Query, values: exp.Values, statement: ex
 
 
 @transformation
-def rewrite_values_statement(query: Query, expr: exp.Values, statement: exp.Expr) -> exp.Expr:
+def _rewrite_values_expression(query: Query, expr: exp.Values, statement: exp.Expr) -> exp.Expr:
     """
-    Convert a `VALUES(...)` statement into a `SELECT ... UNION ALL SELECT ...` statement
-    and rewrite the parent statement in-place.
+    Convert a `VALUES(...)` expression inside a statement into a `SELECT ... UNION ALL SELECT ...`
+    expression in-place.
     """
     columns = []
     if isinstance(statement, exp.Insert) and query.dialect == "mysql":
@@ -205,7 +225,7 @@ def rewrite_values_statement(query: Query, expr: exp.Values, statement: exp.Expr
     columns = columns or _resolve_column_names(expr, query.dialect, statement)
 
     # Build the 'SELECT ... UNION ALL SELECT ...'
-    new_statement = _values_to_select_expr(values=expr, column_names=columns)
+    new_statement = _convert_values_to_select_expr(values=expr, column_names=columns)
 
     # Rewrite the parent statement with the existing column list
     if isinstance(statement, exp.Values):
@@ -218,7 +238,9 @@ def rewrite_values_statement(query: Query, expr: exp.Values, statement: exp.Expr
     return statement
 
 
-def _values_to_select_expr(values: exp.Values, column_names: list[str]) -> exp.Select | exp.Union | exp.Subquery:
+def _convert_values_to_select_expr(
+    values: exp.Values, column_names: list[str]
+) -> exp.Select | exp.Union | exp.Subquery:
     """
     Convert an exp.Values into an unwrapped exp.Select or exp.Union, naming its columns with `column_names`.
 

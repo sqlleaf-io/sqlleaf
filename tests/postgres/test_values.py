@@ -3,7 +3,6 @@ import sys
 
 import pytest
 import sqlglot.errors
-
 from sqlglot import exp
 
 from sqlleaf.exception import SqlLeafException
@@ -69,6 +68,41 @@ def test__values_whole_item_stars_in_lateral_rows(holder):
         ["column[public.items.b]", "column[v.column2]", "column[public.dest.b]"],
         ["column[public.other.y]", "column[v.column2]", "column[public.dest.b]"],
     ]
+
+
+def test__values_join_source_in_update(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    UPDATE target t
+    SET last_name = v.ln
+    FROM users u JOIN (VALUES ('Ann', 'X')) v(fn, ln) ON v.fn = u.first_name
+    WHERE t.first_name = u.first_name;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target AS t (last_name) SELECT v.ln AS last_name FROM public.users AS u "
+        "JOIN (SELECT 'Ann' AS fn, 'X' AS ln) AS v ON v.fn = u.first_name"
+    )
+    assert h.paths == [['literal["X"]', "column[v.ln]", "column[public.target.last_name]"]]
+
+
+def test__values_join_source_in_insert_select(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT, last_name TEXT);
+    CREATE TABLE target (first_name TEXT, last_name TEXT);
+    INSERT INTO target (last_name)
+    SELECT v.ln
+    FROM users u JOIN (VALUES ('Ann', 'X')) v(fn, ln) ON v.fn = u.first_name;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (last_name) SELECT v.ln AS last_name FROM public.users AS u "
+        "JOIN (SELECT 'Ann' AS fn, 'X' AS ln) AS v ON v.fn = u.first_name"
+    )
+    assert h.paths == [['literal["X"]', "column[v.ln]", "column[public.target.last_name]"]]
 
 
 def test__values_star_with_partial_lateral_column_aliases(holder):
@@ -374,11 +408,10 @@ def test__values_in_cte_nested_in_subquery(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert (
-        h.holders[-1].transformed.statement.sql(dialect=DIALECT)
-        == "INSERT INTO fruit.raw (name, kind) "
-           "SELECT s.a AS name, s.b AS kind FROM (WITH v AS ("
-           "SELECT 'yellow' AS a, 'banana' AS b UNION ALL SELECT 'orange' AS a, 'apple' AS b) "
-           "SELECT v.a AS a, v.b AS b FROM v AS v) AS s"
+        h.holders[-1].transformed.statement.sql(dialect=DIALECT) == "INSERT INTO fruit.raw (name, kind) "
+        "SELECT s.a AS name, s.b AS kind FROM (WITH v AS ("
+        "SELECT 'yellow' AS a, 'banana' AS b UNION ALL SELECT 'orange' AS a, 'apple' AS b) "
+        "SELECT v.a AS a, v.b AS b FROM v AS v) AS s"
     )
     assert h.paths == [
         ['literal["yellow"]', "column[v.a]", "column[s.a]", "column[fruit.raw.name]"],
