@@ -1,6 +1,8 @@
 import os
 import sys
 
+import pytest
+
 from tests.new_fixtures import holder as holder
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -401,3 +403,38 @@ def test__update_set_tuple_with_default(holder):
     assert h.paths == [["column[public.s.name]", "column[public.t.name]"], ['literal["dflt"]', "column[public.t.note]"]]
     assert len(h.nodes) == 4
     assert len(h.edges) == 2
+
+
+def test__update_subquery_unnest_array(holder):
+    sql = """
+    CREATE TABLE target (id INT, last_name TEXT);
+    UPDATE target SET last_name = (SELECT x FROM unnest(ARRAY['q']) AS x);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ['literal["q"]', "array[]", "function[UNNEST]", "column[x.x]", "column[public.target.last_name]"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "function, alias",
+    [("regexp_split_to_table", "s"), ("string_to_table", "v")],
+)
+def test__update_subquery_scalar_table_function(holder, function, alias):
+    sql = f"""
+    CREATE TABLE target (id INT, first_name TEXT, last_name TEXT);
+    UPDATE target t SET last_name = (SELECT {alias} FROM {function}(t.first_name, ',') AS {alias} LIMIT 1);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    name = function.upper()
+    assert h.paths == [
+        [
+            "column[public.target.first_name]",
+            f"function[{name}]",
+            f"column[{alias}.{alias}]",
+            "column[public.target.last_name]",
+        ],
+        ['literal[","]', f"function[{name}]", f"column[{alias}.{alias}]", "column[public.target.last_name]"],
+    ]

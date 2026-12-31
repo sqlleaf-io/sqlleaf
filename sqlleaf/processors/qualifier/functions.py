@@ -143,8 +143,15 @@ def _get_alias_columns(
         _rewrite_lateral_whole_row_arguments(function, resolver)
 
     columns = columns or _get_function_columns_by_type(source, function, name, resolver, annotator, mapping)
-    if isinstance(function, exp.Unnest) and not reads_fields and [c.name for c in columns] == [name.name]:
-        # A bare reference to a scalar element is the element's value, which sqlglot resolves itself
+    if (
+        isinstance(function, exp.Unnest)
+        and not reads_fields
+        and [c.name for c in columns] == [name.name]
+        and select
+        and not select.find_ancestor(exp.Subquery)
+    ):
+        # A bare reference to a scalar element is the element's value, which sqlglot resolves itself,
+        # except inside a subquery, where sqlglot treats the unnest as an unknown source
         return []
 
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
@@ -206,6 +213,9 @@ def _get_function_columns_by_type(
 
             columns.extend(element_columns)
         return columns
+
+    if isinstance(function, exp.Anonymous) and function.name.lower() in mapping.dialect_config.SCALAR_TABLE_FUNCTIONS:
+        return [alias.copy()]
 
     call = function
     if isinstance(source, exp.Table) and source.db:

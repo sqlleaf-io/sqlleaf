@@ -36,6 +36,16 @@ class PostgresConfig(DialectConfig):
     SUPPORTS_COMPOSITE_TYPES = True
     SUPPORTS_SELECT_INTO_TABLE = True
     SUPPORTS_DATA_MODIFYING_CTES = True
+    SCALAR_TABLE_FUNCTIONS = [
+        "generate_subscripts",
+        "json_object_keys",
+        "jsonb_object_keys",
+        "jsonb_path_query",
+        "jsonb_path_query_tz",
+        "regexp_matches",
+        "regexp_split_to_table",
+        "string_to_table",
+    ]
     SYSTEM_FUNCTIONS = {
         "aclexplode": ["grantor", "grantee", "privilege_type", "is_grantable"],
         "json_array_elements": ["value"],
