@@ -252,6 +252,10 @@ class ColumnNode(NodeAttributes):
             # In this case, skip it.
             selected_source = scope.sources.get(table)
             if isinstance(selected_source, Scope) and selected_source.scope_type == ScopeType.CTE:
+                cte = selected_source.expression.parent
+                if isinstance(cte, exp.CTE):
+                    self._set_cte_subkind(cte)
+
                 return
             else:
                 message = f"Table '{table}' is referenced but there is no FROM containing it."
@@ -259,14 +263,21 @@ class ColumnNode(NodeAttributes):
 
         for cte in source.parent.ctes:
             if cte.alias_or_name == selected_table.name:
-                if cte.args.get("materialized"):
-                    self.parent_subkind = TableSubtype.MATERIALIZED
-                else:
-                    with_ = cte.parent
-                    if isinstance(with_, exp.With) and with_.recursive:
-                        logger.debug("Set node to be a recursive CTE.")
-                        self.parent_subkind = TableSubtype.RECURSIVE
+                self._set_cte_subkind(cte)
                 break
+
+    def _set_cte_subkind(self, cte: exp.CTE) -> None:
+        """
+        Set the subkind of a CTE column: materialized or recursive.
+        """
+        if cte.args.get("materialized"):
+            self.parent_subkind = TableSubtype.MATERIALIZED
+            return
+
+        with_ = cte.parent
+        if isinstance(with_, exp.With) and with_.recursive:
+            logger.debug("Set node to be a recursive CTE.")
+            self.parent_subkind = TableSubtype.RECURSIVE
 
     def _set_kind_of_physical_table(
         self,
