@@ -144,6 +144,32 @@ def test__select_dpipe_cte(holder):
     assert len(h.edges) == 4
 
 
+def test__select_insert_target_named_like_cte(holder):
+    sql = """
+    CREATE TABLE users(first_name VARCHAR, last_name VARCHAR);
+    CREATE TABLE target(first_name VARCHAR, last_name VARCHAR);
+
+    WITH target AS (
+        SELECT first_name FROM users
+    )
+    INSERT INTO target (first_name)
+    SELECT first_name FROM target;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    insert_query = h.holders[2]
+    insert_after = [
+        "WITH target AS (SELECT users.first_name AS first_name FROM public.users AS users) "
+        "INSERT INTO public.target (first_name) SELECT target.first_name AS first_name FROM target AS target"
+    ]
+    actual_after = [insert_query.transformed.statement]
+    assert to_sql(actual_after, dialect=DIALECT) == insert_after
+
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[target.first_name]", "column[public.target.first_name]"],
+    ]
+
+
 def test__select_subquery(holder):
     sql = """
     INSERT INTO fruit.processed (age) SELECT (SELECT r.age * 2 AS age1) AS age FROM fruit.raw AS r;

@@ -289,7 +289,7 @@ class ColumnNode(NodeAttributes):
                 return
             tab = exp.table_(table=table, db=schema, catalog=catalog)
 
-        # An INSERT target naming a CTE in the statement's WITH clause is not in the mapping
+        # A table named like a CTE in the statement's WITH clause is not in the mapping
         if gen_ctx.query.find_cte_for_table(tab):
             self.parent_kind = TableType.CTE
             return

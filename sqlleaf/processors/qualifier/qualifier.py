@@ -148,6 +148,7 @@ def apply_qualify(
     if dc.DEFAULT_TEMPORARY_CATALOG:
         qualify_temporary_tables_in_catalog(statement, object_mapping, qualify_schema=True)
 
+    qualify_insert_target_over_cte(statement, object_mapping)
     _qualify_tables_in_schemas(
         statement, [s for s in (dc.DEFAULT_TEMPORARY_SCHEMA, dc.DEFAULT_SYSTEM_SCHEMA) if s], object_mapping
     )
@@ -546,6 +547,26 @@ def _qualify_tables_in_schemas(statement: exp.Expr, schemas: list[str], object_m
 
             if object_mapping.try_lookup_table_query(exp.table_(table.name, db=schema)):
                 table.set("db", exp.to_identifier(schema))
+
+
+@transformation
+def qualify_insert_target_over_cte(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Qualify an INSERT target that shares its name with a CTE of the statement's WITH clause. Only dialects with
+    updatable CTEs write to a CTE, so elsewhere the target is a table and gets the user schema, which stops sqlglot
+    from reading it as the CTE.
+
+    Example: `WITH target AS (SELECT first_name FROM users) INSERT INTO target ...` writes to `public.target` in Postgres.
+    """
+    if object_mapping.dialect_config.SUPPORTS_UPDATABLE_CTES or not isinstance(statement, exp.Insert):
+        return
+
+    target = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
+    if not isinstance(target, exp.Table) or target.db:
+        return
+
+    if any(cte.alias == target.name for cte in statement.find_all(exp.CTE)):
+        target.set("db", exp.to_identifier(object_mapping.current_user_schema))
 
 
 def qualify_and_annotate(expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping) -> None:

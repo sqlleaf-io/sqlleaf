@@ -229,10 +229,7 @@ class Query(t.Generic[E]):
         """
         Return the columns of a CTE's expression for a given table.
         """
-        cte = self.find_cte_for_table(table)
-        if cte and not self.object_mapping.dialect_config.SUPPORTS_UPDATABLE_CTES:
-            raise exception.UnsupportedFeatureError(f"Writing to a CTE is not supported for dialect '{self.dialect}'.")
-
+        cte = self.find_cte_for_updatable_target(table)
         if not cte or not isinstance(cte.this, exp.Select):
             return []
 
@@ -240,6 +237,18 @@ class Query(t.Generic[E]):
             exp.ColumnDef(this=exp.to_identifier(col.alias_or_name), kind=col.unalias().type)
             for col in cte.this.selects
         ]
+
+    def find_cte_for_updatable_target(self, table: exp.Expr | None) -> exp.CTE | None:
+        """
+        Return the CTE that an INSERT target names. Only dialects that support updatable CTEs can write to one,
+        so elsewhere the target always refers to a table, even when a CTE shares its name.
+
+        Example: `WITH target AS (SELECT first_name FROM users) INSERT INTO target ...` writes to the table in Postgres.
+        """
+        if not self.object_mapping.dialect_config.SUPPORTS_UPDATABLE_CTES:
+            return None
+
+        return self.find_cte_for_table(table)
 
     def find_cte_for_table(self, table: exp.Expr | None) -> exp.CTE | None:
         """

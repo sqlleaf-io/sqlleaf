@@ -125,7 +125,7 @@ def generate_lineage_for_columns(
     scope = get_scope(statement=gen_ctx.query.get_source_info().expression.root())
     gen_ctx.scope_positions.calculate(scope)
 
-    target_cte = gen_ctx.query.find_cte_for_table(gen_ctx.query.get_target_info().expression)
+    target_cte = gen_ctx.query.find_cte_for_updatable_target(gen_ctx.query.get_target_info().expression)
     cte_scope = scope.sources.get(target_cte.alias_or_name) if target_cte else None
 
     # Process the selected columns
