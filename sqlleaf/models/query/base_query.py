@@ -282,7 +282,7 @@ class Query(t.Generic[E]):
         target_info = self.get_target_info()
         if not isinstance(target_info.expression, exp.Table):
             raise exception.InvalidQueryError(
-                message=f"Expected the target object to be a table but it is a {repr(target_info.type)}"
+                message=f"Expected the target object to be a table but it is a {str(target_info.type)}"
             )
         return target_info.expression
 

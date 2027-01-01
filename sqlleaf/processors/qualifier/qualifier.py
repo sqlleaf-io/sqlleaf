@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import logging
+import typing as t
 from collections.abc import Iterator
 from contextlib import contextmanager
 from itertools import count
-import typing as t
 
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
@@ -157,18 +157,17 @@ def apply_qualify(
     )
 
 
-@contextmanager
-def temporarily_rewrite_table_functions_as_lateral(
+def _rewrite_table_functions_as_lateral(
     statement: exp.Expr, object_mapping: mappings.ObjectMapping, dialect: str
-) -> Iterator[None]:
+) -> list[tuple[exp.Table, exp.Lateral]]:
     """
-    Rewrite table-shaped UDFs of Postgres as LATERAL functions within the block, so that the output aliases they
-    declare are exposed directly. The original tables are restored on exit.
+    Rewrite table-shaped UDFs of Postgres as LATERAL functions, so that the output aliases they declare are exposed
+    directly. The rewritten pairs are returned so that _rewrite_table_functions_from_lateral() can restore them.
 
     Example:
-        `SELECT * FROM udf(1) AS t(a, b)` -> `SELECT * FROM LATERAL udf(1) AS t(a, b)` within the block
+        `SELECT * FROM udf(1) AS t(a, b)` -> `SELECT * FROM LATERAL udf(1) AS t(a, b)`
     """
-    functions = []
+    functions: list[tuple[exp.Table, exp.Lateral]] = []
     if dialect == "postgres":
         # A table-shaped UDF can be looked up as a regular table before sqlglot reads
         # its output aliases. A LATERAL function exposes those names directly instead.
@@ -182,12 +181,117 @@ def temporarily_rewrite_table_functions_as_lateral(
                 table.replace(lateral)
                 functions.append((table, lateral))
 
+    return functions
+
+
+def _restore_table_functions_from_lateral(functions: list[tuple[exp.Table, exp.Lateral]]) -> None:
+    """
+    Restore the tables that _rewrite_table_functions_as_lateral() rewrote as LATERAL functions.
+
+    Example:
+        `SELECT * FROM LATERAL udf(1) AS t(a, b)` -> `SELECT * FROM udf(1) AS t(a, b)`
+    """
+    for table, lateral in reversed(functions):
+        lateral.replace(table)
+        table.set("this", lateral.this)
+
+
+@contextmanager
+def rewrite_then_restore(statement: exp.Expr, object_mapping: mappings.ObjectMapping, dialect: str) -> Iterator[None]:
+    """
+    Run a set of statements before and after sqlglot's qualify() that rewrite and then restore parts of the AST.
+    The rewrites and restores are roughly inverses of each other.
+    """
+    functions = _rewrite_table_functions_as_lateral(statement, object_mapping, dialect)
     try:
+        unnest_whole_row_references(statement, dialect)
+        _rewrite_complete_table_alias_column_lists(statement, object_mapping)
         yield
+        _repair_self_referencing_columns(statement)
+        _restore_table_alias_columns_with_source_columns(statement, object_mapping)
     finally:
-        for table, lateral in reversed(functions):
-            lateral.replace(table)
-            table.set("this", lateral.this)
+        _restore_table_functions_from_lateral(functions)
+
+
+def _get_aliased_table_columns(table: exp.Table, object_mapping: mappings.ObjectMapping) -> list[str] | None:
+    """
+    Get the real column names of a table that has an alias column list.
+
+    Example: `src AS s(v)` where `src` has columns (x) -> ["x"]
+    """
+    if not isinstance(table.this, exp.Identifier) or not table.alias_column_names:
+        return None
+
+    names = object_mapping.column_names(table)
+    if not names or len(table.alias_column_names) > len(names):
+        return None
+
+    return names
+
+
+@transformation
+def _rewrite_complete_table_alias_column_lists(statement: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
+    """
+    Extend the alias column list of a table with the names of all of its columns.
+
+    This is needed because sqlglot treats the alias list to be all the columns of the table and would
+    otherwise not expand a star over the remaining ones.
+
+    Example:
+        Given `SELECT * FROM src AS s(y, x)`
+        where `src` has columns (x, y, z)
+        ->
+        `SELECT * FROM src AS s(y, x, z)`
+    """
+    for table in statement.find_all(exp.Table):
+        names = _get_aliased_table_columns(table, object_mapping)
+        if not names:
+            continue
+
+        alias = table.args["alias"]
+        renamed = len(alias.columns)
+        alias.set("columns", [*alias.columns, *(exp.to_identifier(name) for name in names[renamed:])])
+
+
+@transformation
+def _restore_table_alias_columns_with_source_columns(
+    statement: exp.Expr, object_mapping: mappings.ObjectMapping
+) -> None:
+    """
+    Replace the names a table alias column list gives to columns with the real names of the table's columns,
+    and remove the list, as the lineage is that of the source's columns.
+
+    Example:
+        Given `SELECT s.v AS v FROM src AS s(v)`
+        where `src` has columns (x)
+        ->
+        `SELECT s.x AS v FROM src AS s`
+    """
+    renames: dict[int, dict[str, str]] = {}
+    for table in statement.find_all(exp.Table):
+        names = _get_aliased_table_columns(table, object_mapping)
+        if names:
+            renames[id(table)] = dict(zip((c.lower() for c in table.alias_column_names), names))
+
+    if not renames:
+        return
+
+    for scope in traverse_scope(statement):
+        for column in [*scope.columns, *scope.external_columns]:
+            current: t.Any = scope
+            while current is not None and column.table not in current.sources:
+                current = current.parent
+
+            if current is None:
+                continue
+
+            source_renames = renames.get(id(current.sources[column.table]))
+            if source_renames and column.name.lower() in source_renames:
+                column.set("this", exp.to_identifier(source_renames[column.name.lower()]))
+
+    for table in statement.find_all(exp.Table):
+        if id(table) in renames:
+            table.args["alias"].set("columns", None)
 
 
 @transformation
@@ -197,11 +301,8 @@ def _qualify(
     """
     Run sqlglot's qualify() on the expression, adding catalog and schema qualifiers and binding columns.
     """
-    with temporarily_rewrite_table_functions_as_lateral(statement, object_mapping, dialect):
-        # Lift nested whole references out
-        unnest_whole_row_references(statement, dialect)
-
-        qualified = qualify.qualify(
+    with rewrite_then_restore(statement, object_mapping, dialect):
+        qualify.qualify(
             statement,
             db=db,
             catalog=object_mapping.current_catalog,
@@ -211,8 +312,7 @@ def _qualify(
             validate_qualify_columns=validate_columns,
             quote_identifiers=False,
         )
-        _repair_self_referencing_columns(qualified)
-        return qualified
+    return statement
 
 
 @transformation

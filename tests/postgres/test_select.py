@@ -151,9 +151,7 @@ def test__select_subquery(holder):
     h = holder(sql=sql, dialect=DIALECT, with_tables=True)
 
     insert_query = h.holders[0]
-    insert_after = [
-        "INSERT INTO fruit.processed (age) SELECT r.age * 2 AS age FROM fruit.raw AS r"
-    ]
+    insert_after = ["INSERT INTO fruit.processed (age) SELECT r.age * 2 AS age FROM fruit.raw AS r"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
@@ -836,6 +834,31 @@ def test__select_table_alias_one_column(holder):
     ]
     assert len(h.nodes) == 6
     assert len(h.edges) == 4
+
+
+def test__select_table_alias_column(holder):
+    sql = """
+    CREATE TABLE source (name INT);
+    CREATE TABLE target (name INT);
+    INSERT INTO source VALUES (100);
+    INSERT INTO target SELECT y FROM source AS s(y);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert (
+        h.holders[3].transformed.statement.sql(dialect=DIALECT)
+        == "INSERT INTO public.target (name) SELECT s.name AS name FROM public.source AS s"
+    )
+    assert h.paths == [
+        ["literal[100]", "column[public.source.name]", "column[public.target.name]"],
+    ]
+    assert h.nodes_full == [
+        "literal[name=100 type=INT position=[query_depth=0 query_width=0 statement=2 select=0]]",
+        "column[name=name type=INT properties=[kind=table table=source schema=public]]",
+        "column[name=name type=INT properties=[kind=table table=target schema=public]]",
+    ]
+    assert len(h.nodes) == 3
+    assert len(h.edges) == 2
 
 
 prefixed_string_literals = [
