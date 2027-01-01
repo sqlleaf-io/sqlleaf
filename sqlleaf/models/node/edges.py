@@ -43,7 +43,8 @@ class EdgeCategory(StrEnum):
 
 class EdgeState(StrEnum):
     ACTIVE = auto()  # Data flows across the edge normally
-    INACTIVE = auto()  # Data can no longer travel across it (e.g. from a DROP TABLE)
+    INACTIVE = auto()  # Data has not yet flowed across it (e.g. an un-called procedure/view)
+    DELETED = auto()  # Data can no longer travel across it (e.g. from a DROP TABLE)
 
 
 class FieldOpKind(StrEnum):

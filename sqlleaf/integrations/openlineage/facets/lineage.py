@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from enum import StrEnum
 
-from sqlleaf.integrations.openlineage.facets.constants import LINEAGE_SCHEMA_URL, PRODUCER
 from sqlleaf.core import Lineage
+from sqlleaf.integrations.openlineage.facets.constants import LINEAGE_SCHEMA_URL, PRODUCER
 from sqlleaf.models.node import ColumnNode, EdgeAttributes, NodeAttributes
 from sqlleaf.models.node.edges import EdgeState, EdgeSubtype
 from sqlleaf.path import LineagePath
@@ -132,9 +132,7 @@ def _lineage_inputs(inputs: _FieldInputs, namespace: str) -> list[LineageDataset
 
 
 def _fields(columns: dict[str, _FieldInputs], namespace: str) -> dict[str, LineageFieldEntry]:
-    return {
-        column: LineageFieldEntry(inputs=_lineage_inputs(inputs, namespace)) for column, inputs in columns.items()
-    }
+    return {column: LineageFieldEntry(inputs=_lineage_inputs(inputs, namespace)) for column, inputs in columns.items()}
 
 
 def _lineage_body(inputs: list[LineageDatasetInput], fields: dict[str, LineageFieldEntry]) -> dict:
@@ -247,7 +245,7 @@ def _group_column_lineage(paths: t.Iterable[LineagePath]) -> _GroupedLineage:
     Group the paths by output dataset and field, mapping each to its source fields and their transformations.
 
     Each path is split at the physical table columns it passes through, so CTEs, derived tables and functions
-    are never exposed as datasets or fields. Hops with an INACTIVE state are skipped.
+    are never exposed as datasets or fields.
     """
     facets: _GroupedLineage = {}
 
@@ -257,7 +255,8 @@ def _group_column_lineage(paths: t.Iterable[LineagePath]) -> _GroupedLineage:
 
         for start, end in zip(table_columns, table_columns[1:]):
             hops = p.hops[start:end]
-            if any(hop.state == EdgeState.INACTIVE for hop in hops):
+            if any(hop.state in [EdgeState.DELETED, EdgeState.INACTIVE] for hop in hops):
+                # Skip non-ACTIVE edges
                 continue
 
             source = t.cast(ColumnNode, nodes[start])
