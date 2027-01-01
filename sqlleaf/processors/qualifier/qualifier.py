@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from itertools import count
 
 from sqlglot import exp
@@ -103,6 +105,7 @@ def qualify_temporary_tables_in_catalog(
                 table.set("db", exp.to_identifier(object_mapping.current_user_schema))
 
 
+@transformation
 def qualify_target_table(table: exp.Table, expr: exp.Expr, object_mapping: mappings.ObjectMapping) -> None:
     """
     Qualify the target table of a CREATE with its temporary catalog, or the current catalog and schema.
@@ -153,18 +156,22 @@ def apply_qualify(
     )
 
 
-@transformation
-def _qualify(
-    expr: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, db: str, validate_columns: bool = False
-) -> exp.Expr:
+@contextmanager
+def temporarily_rewrite_table_functions_as_lateral(
+    statement: exp.Expr, object_mapping: mappings.ObjectMapping, dialect: str
+) -> Iterator[None]:
     """
-    Run sqlglot's qualify() on the expression, adding catalog and schema qualifiers and binding columns.
+    Rewrite table-shaped UDFs of Postgres as LATERAL functions within the block, so that the output aliases they
+    declare are exposed directly. The original tables are restored on exit.
+
+    Example:
+        `SELECT * FROM udf(1) AS t(a, b)` -> `SELECT * FROM LATERAL udf(1) AS t(a, b)` within the block
     """
     functions = []
     if dialect == "postgres":
         # A table-shaped UDF can be looked up as a regular table before sqlglot reads
         # its output aliases. A LATERAL function exposes those names directly instead.
-        for table in list(expr.find_all(exp.Table)):
+        for table in list(statement.find_all(exp.Table)):
             if (
                 isinstance(table.this, exp.Anonymous)
                 and table.alias_column_names
@@ -174,12 +181,27 @@ def _qualify(
                 table.replace(lateral)
                 functions.append((table, lateral))
 
-        # Lift nested whole references out
-        _unnest_whole_row_references(expr)
-
     try:
+        yield
+    finally:
+        for table, lateral in reversed(functions):
+            lateral.replace(table)
+            table.set("this", lateral.this)
+
+
+@transformation
+def _qualify(
+    statement: exp.Expr, dialect: str, object_mapping: mappings.ObjectMapping, db: str, validate_columns: bool = False
+) -> exp.Expr:
+    """
+    Run sqlglot's qualify() on the expression, adding catalog and schema qualifiers and binding columns.
+    """
+    with temporarily_rewrite_table_functions_as_lateral(statement, object_mapping, dialect):
+        # Lift nested whole references out
+        unnest_whole_row_references(statement, dialect)
+
         qualified = qualify.qualify(
-            expr,
+            statement,
             db=db,
             catalog=object_mapping.current_catalog,
             schema=object_mapping,
@@ -190,14 +212,11 @@ def _qualify(
         )
         _repair_self_referencing_columns(qualified)
         return qualified
-    finally:
-        for table, lateral in reversed(functions):
-            lateral.replace(table)
-            table.set("this", lateral.this)
 
 
+@transformation
 def qualify_parameters(
-    body: exp.Expr,
+    statement: exp.Expr,
     function_name: str,
     parameter_names: list[str],
     dialect: str,
@@ -219,16 +238,18 @@ def qualify_parameters(
         Parameter `x`, body `SELECT x + 1 FROM src` where `src` has no column `x` -> `SELECT x + 1 FROM src`
     """
     names = {name.lower() for name in parameter_names}
-    if not names or not isinstance(body, exp.Query):
+    if not names or not isinstance(statement, exp.Query):
         return None
 
-    body = body.copy()
+    statement = statement.copy()
     alias = "__t"
     function_name = function_name.lower()
 
     # A parameter can be qualified with the function name, unless a source of the body has that name
-    if all(node.alias_or_name.lower() != function_name for node in body.find_all(exp.Table, exp.Subquery, exp.CTE)):
-        for column in body.find_all(exp.Column):
+    if all(
+        node.alias_or_name.lower() != function_name for node in statement.find_all(exp.Table, exp.Subquery, exp.CTE)
+    ):
+        for column in statement.find_all(exp.Column):
             if column.table.lower() == function_name and column.name.lower() in names:
                 column.set("table", exp.to_identifier(alias))
 
@@ -236,18 +257,19 @@ def qualify_parameters(
         this=exp.select(*[exp.alias_(exp.Null(), name) for name in sorted(names)]),
         alias=exp.TableAlias(this=exp.to_identifier(alias)),
     )
-    wrapper = exp.select("1").from_(parameters).where(exp.Exists(this=body))
-    body = wrapper.find(exp.Exists).this
+    wrapper = exp.select("1").from_(parameters).where(exp.Exists(this=statement))
+    statement = wrapper.find(exp.Exists).this
 
     # qualify() names every output; only the outputs that the body already named are kept
-    unnamed = {id(select) for node in body.find_all(exp.Select) for select in node.selects if not select.alias}
+    unnamed = {id(select) for node in statement.find_all(exp.Select) for select in node.selects if not select.alias}
     try:
+        # TODO: remove try/except
         wrapper = _qualify(wrapper, dialect, object_mapping, db=object_mapping.current_user_schema)
     except OptimizeError:
         return None
 
-    body = wrapper.find(exp.Exists).this
-    for node in list(body.find_all(exp.Alias)):
+    statement = wrapper.find(exp.Exists).this
+    for node in list(statement.find_all(exp.Alias)):
         if id(node.this) in unnamed:
             node.replace(node.this)
 
@@ -260,11 +282,11 @@ def qualify_parameters(
             if not any(column.name in resolver.get_source_columns(source) for source in scope.sources):
                 column.set("table", exp.to_identifier(alias))
 
-    for column in body.find_all(exp.Column):
+    for column in statement.find_all(exp.Column):
         if column.table == alias:
             column.set("table", None)
 
-    return body.pop()
+    return statement.pop()
 
 
 @transformation
@@ -313,13 +335,16 @@ def rename_aliases_captured_by_arguments(statement: exp.Expr, arguments: list[ex
 
 
 @transformation
-def _unnest_whole_row_references(expr: exp.Expr) -> None:
+def unnest_whole_row_references(expr: exp.Expr, dialect: str) -> None:
     """
     Rewrite `(name).*` to `name.*` when `name` is a source of an enclosing query, as sqlglot cannot bind a bare
     name there. Both expand the whole row of the source.
 
     Example: `FROM get_user() g, LATERAL (SELECT (g).*) s` becomes `LATERAL (SELECT g.*) s`.
     """
+    if dialect != "postgres":
+        return
+
     for dot in list(expr.find_all(exp.Dot)):
         if not isinstance(dot.expression, exp.Star) or not isinstance(dot.this, exp.Paren):
             continue

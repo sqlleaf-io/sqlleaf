@@ -8,7 +8,7 @@ from sqlglot.optimizer import Scope, annotate_types, qualify_columns, traverse_s
 from sqlglot.optimizer.resolver import Resolver
 
 from sqlleaf import exception
-from sqlleaf.processors.qualifier.qualifier import _unnest_whole_row_references
+from sqlleaf.processors.qualifier.qualifier import unnest_whole_row_references
 from sqlleaf.registry import mappings
 from sqlleaf.util.log import transformation
 from sqlleaf.util.scope import find_source_scope
@@ -290,7 +290,7 @@ def expand_outer_table_stars_inside_lateral_subquery(
     Example: `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.*) v) s` becomes
     `FROM users u, LATERAL (SELECT v.* FROM (SELECT u.first_name, u.last_name) v) s`.
     """
-    _unnest_whole_row_references(statement)
+    unnest_whole_row_references(statement, dialect=object_mapping.dialect_name)
     system_columns = {column.name for column in object_mapping.dialect_config.SYSTEM_COLUMNS}
 
     for scope in traverse_scope(statement):
