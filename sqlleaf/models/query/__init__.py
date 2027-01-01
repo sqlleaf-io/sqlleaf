@@ -47,50 +47,50 @@ class QueryKind(StrEnum):
 
 
 # Query classes
-from sqlleaf.models.query.base_query import Query as Query
-from sqlleaf.models.query.block_query import BlockQuery as BlockQuery
-from sqlleaf.models.query.call_query import CallQuery as CallQuery
-from sqlleaf.models.query.case_query import CaseQuery as CaseQuery
-from sqlleaf.models.query.copy_query import CopyQuery as CopyQuery
-from sqlleaf.models.query.ctas_query import CTASQuery as CTASQuery
-from sqlleaf.models.query.database_query import DatabaseQuery as DatabaseQuery
-from sqlleaf.models.query.declare_item_query import AssignmentQuery as AssignmentQuery
-from sqlleaf.models.query.delete_query import DeleteQuery as DeleteQuery
-from sqlleaf.models.query.do_query import DoQuery as DoQuery
-from sqlleaf.models.query.exception_query import ExceptionQuery as ExceptionQuery
-from sqlleaf.models.query.execute_dynamic_query import ExecuteDynamicQuery as ExecuteDynamicQuery
-from sqlleaf.models.query.execute_query import ExecuteQuery as ExecuteQuery
-from sqlleaf.models.query.fetch_query import FetchQuery as FetchQuery
-from sqlleaf.models.query.for_in_query import ForInQuery as ForInQuery
-from sqlleaf.models.query.holder import QueryHolder as QueryHolder
-from sqlleaf.models.query.if_query import IfQuery as IfQuery
-from sqlleaf.models.query.insert_query import InsertQuery as InsertQuery
-from sqlleaf.models.query.loop_query import LoopQuery as LoopQuery
-from sqlleaf.models.query.merge_query import MergeQuery as MergeQuery
-from sqlleaf.models.query.multitable_insert_query import MultitableInsertQuery as MultitableInsertQuery
-from sqlleaf.models.query.open_query import OpenQuery as OpenQuery
-from sqlleaf.models.query.perform_query import PerformQuery as PerformQuery
-from sqlleaf.models.query.prepare_query import PrepareQuery as PrepareQuery
-from sqlleaf.models.query.procedure_query import ProcedureQuery as ProcedureQuery
-from sqlleaf.models.query.put_query import PutQuery as PutQuery
-from sqlleaf.models.query.replace_query import ReplaceQuery as ReplaceQuery
-from sqlleaf.models.query.reset_query import ResetQuery as ResetQuery
-from sqlleaf.models.query.schema_query import SchemaQuery as SchemaQuery
-from sqlleaf.models.query.select_into_query import SelectIntoQuery as SelectIntoQuery
-from sqlleaf.models.query.select_query import SelectQuery as SelectQuery
-from sqlleaf.models.query.sequence_query import SequenceQuery as SequenceQuery
-from sqlleaf.models.query.set_query import SetQuery as SetQuery
-from sqlleaf.models.query.stage_query import StageQuery as StageQuery
-from sqlleaf.models.query.table_query import TableQuery as TableQuery
-from sqlleaf.models.query.trigger_query import TriggerQuery as TriggerQuery
-from sqlleaf.models.query.type_query import TypeQuery as TypeQuery
-from sqlleaf.models.query.unload_query import UnloadQuery as UnloadQuery
-from sqlleaf.models.query.update_query import UpdateQuery as UpdateQuery
-from sqlleaf.models.query.use_query import UseQuery as UseQuery
-from sqlleaf.models.query.user_defined_function_query import UserDefinedFunctionQuery as UserDefinedFunctionQuery
-from sqlleaf.models.query.values_query import ValuesQuery as ValuesQuery
-from sqlleaf.models.query.view_query import ViewQuery as ViewQuery
-from sqlleaf.models.query.while_query import WhileQuery as WhileQuery
+from sqlleaf.models.query.base_query import Query
+from sqlleaf.models.query.block_query import BlockQuery
+from sqlleaf.models.query.call_query import CallQuery
+from sqlleaf.models.query.case_query import CaseQuery
+from sqlleaf.models.query.copy_query import CopyQuery
+from sqlleaf.models.query.ctas_query import CTASQuery
+from sqlleaf.models.query.database_query import DatabaseQuery
+from sqlleaf.models.query.declare_item_query import AssignmentQuery
+from sqlleaf.models.query.delete_query import DeleteQuery
+from sqlleaf.models.query.do_query import DoQuery
+from sqlleaf.models.query.exception_query import ExceptionQuery
+from sqlleaf.models.query.execute_dynamic_query import ExecuteDynamicQuery
+from sqlleaf.models.query.execute_query import ExecuteQuery
+from sqlleaf.models.query.fetch_query import FetchQuery
+from sqlleaf.models.query.for_in_query import ForInQuery
+from sqlleaf.models.query.holder import QueryHolder
+from sqlleaf.models.query.if_query import IfQuery
+from sqlleaf.models.query.insert_query import InsertQuery
+from sqlleaf.models.query.loop_query import LoopQuery
+from sqlleaf.models.query.merge_query import MergeQuery
+from sqlleaf.models.query.multitable_insert_query import MultitableInsertQuery
+from sqlleaf.models.query.open_query import OpenQuery
+from sqlleaf.models.query.perform_query import PerformQuery
+from sqlleaf.models.query.prepare_query import PrepareQuery
+from sqlleaf.models.query.procedure_query import ProcedureQuery
+from sqlleaf.models.query.put_query import PutQuery
+from sqlleaf.models.query.replace_query import ReplaceQuery
+from sqlleaf.models.query.reset_query import ResetQuery
+from sqlleaf.models.query.schema_query import SchemaQuery
+from sqlleaf.models.query.select_into_query import SelectIntoQuery
+from sqlleaf.models.query.select_query import SelectQuery
+from sqlleaf.models.query.sequence_query import SequenceQuery
+from sqlleaf.models.query.set_query import SetQuery
+from sqlleaf.models.query.stage_query import StageQuery
+from sqlleaf.models.query.table_query import TableQuery
+from sqlleaf.models.query.trigger_query import TriggerQuery
+from sqlleaf.models.query.type_query import TypeQuery
+from sqlleaf.models.query.unload_query import UnloadQuery
+from sqlleaf.models.query.update_query import UpdateQuery
+from sqlleaf.models.query.use_query import UseQuery
+from sqlleaf.models.query.user_defined_function_query import UserDefinedFunctionQuery
+from sqlleaf.models.query.values_query import ValuesQuery
+from sqlleaf.models.query.view_query import ViewQuery
+from sqlleaf.models.query.while_query import WhileQuery
 
 __all__ = [
     "AssignmentQuery",

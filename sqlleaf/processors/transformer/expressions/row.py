@@ -677,3 +677,58 @@ def _needs_composite_parens(dot: exp.Dot) -> bool:
     if isinstance(left, (exp.Identifier, exp.Paren, exp.Subquery, exp.Bracket)):
         return False
     return not (isinstance(left, exp.Dot) and all(isinstance(part, exp.Identifier) for part in left.parts))
+
+
+def wrap_composite_return(replacement_expr: exp.Select, query: UserDefinedFunctionQuery) -> exp.Select:
+    """
+    Wraps the projections of a scalar UDF body in `ROW(...)` so the call evaluates to a single value:
+    `ROW(...)::<return type>` for a named composite type, or an uncast `ROW(...)` (an anonymous record)
+    for a function with several `RETURNS TABLE`/`OUT` columns.
+
+    Example:
+        Given `get_users()` declared as `RETURNS person` with body `SELECT m.* FROM users m LIMIT 1`:
+            -> SELECT ROW(m.*)::person FROM users AS m LIMIT 1
+        Given `get_pairs()` declared as `RETURNS TABLE(a TEXT, b TEXT)` with body `SELECT 'x', 'y'`:
+            -> SELECT ROW('x', 'y')
+    """
+    return_type = query.return_type
+    if return_type is None or not query.return_columns:
+        return replacement_expr
+
+    is_record = not return_type.args.get("kind")
+    if is_record and len(query.return_columns) < 2:
+        return replacement_expr
+
+    projections = [projection.unalias().copy() for projection in replacement_expr.selects]
+    if len(projections) == 1 and isinstance(projections[0], exp.Cast) and projections[0].to == return_type:
+        return replacement_expr
+
+    row = exp.func("ROW", *projections, dialect=query.dialect)
+    if not is_record:
+        row = exp.Cast(this=row, to=return_type.copy())
+
+    replacement_expr = replacement_expr.copy()
+    replacement_expr.set("expressions", [row])
+
+    return replacement_expr
+
+
+def build_row_select(body: exp.Select, query: UserDefinedFunctionQuery) -> exp.Select:
+    """
+    Builds the select producing the row of a set-returning call, with its projection not yet aliased.
+
+    Example:
+        Given `get_pairs()` declared as `RETURNS TABLE(a INT, b TEXT)` with body
+        `SELECT p.a, p.b FROM items p`
+        ->
+        SELECT ROW(p.a, p.b) FROM items AS p
+    """
+    if len(query.return_columns) == 1:
+        row_select = body.copy()
+        row_select.set("expressions", [row_select.expressions[0].unalias()])
+        return row_select
+
+    row_select = wrap_composite_return(body, query)
+    row = row_select.expressions[0]
+    row_select.set("expressions", [row.this if isinstance(row, exp.Cast) else row])
+    return row_select

@@ -18,8 +18,10 @@ from sqlleaf.processors.qualifier.qualifier import (
 from sqlleaf.processors.substitutor.parameters import build_parameter_maps, substitute_parameters
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.expressions.row import (
+    build_row_select,
     convert_row_function_to_subquery,
     rewrite_anonymous_row_field_access,
+    wrap_composite_return,
 )
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression as ex
@@ -87,7 +89,7 @@ def inline_udf_calls(query: Query) -> t.Generator[tuple[exp.Expr, int]]:
             break
 
         visited_calls[id(node)] = node
-        _apply_replacement(target_node, replacement_exprs[-1], matched_udf)
+        _apply_udf_inlining(target_node, replacement_exprs[-1], matched_udf)
 
 
 def _find_next_udf_call(
@@ -202,40 +204,6 @@ def _replace_scalar_call(target_node: exp.Expr, replacement_expr: exp.Expr) -> N
     target_node.replace(copied)
 
 
-def _wrap_composite_return(replacement_expr: exp.Select, query: UserDefinedFunctionQuery) -> exp.Select:
-    """
-    Wraps the projections of a scalar UDF body in `ROW(...)` so the call evaluates to a single value:
-    `ROW(...)::<return type>` for a named composite type, or an uncast `ROW(...)` (an anonymous record)
-    for a function with several `RETURNS TABLE`/`OUT` columns.
-
-    Example:
-        Given `get_users()` declared as `RETURNS person` with body `SELECT m.* FROM users m LIMIT 1`:
-            -> SELECT ROW(m.*)::person FROM users AS m LIMIT 1
-        Given `get_pairs()` declared as `RETURNS TABLE(a TEXT, b TEXT)` with body `SELECT 'x', 'y'`:
-            -> SELECT ROW('x', 'y')
-    """
-    return_type = query.return_type
-    if return_type is None or not query.return_columns:
-        return replacement_expr
-
-    is_record = not return_type.args.get("kind")
-    if is_record and len(query.return_columns) < 2:
-        return replacement_expr
-
-    projections = [projection.unalias().copy() for projection in replacement_expr.selects]
-    if len(projections) == 1 and isinstance(projections[0], exp.Cast) and projections[0].to == return_type:
-        return replacement_expr
-
-    row = exp.func("ROW", *projections, dialect=query.dialect)
-    if not is_record:
-        row = exp.Cast(this=row, to=return_type.copy())
-
-    replacement_expr = replacement_expr.copy()
-    replacement_expr.set("expressions", [row])
-
-    return replacement_expr
-
-
 def _get_target_node(node: exp.Anonymous) -> exp.Expr:
     """
     Returns the node to be replaced.
@@ -328,7 +296,7 @@ def _transform_inner_query(
     return new_expr
 
 
-def _apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> None:
+def _apply_udf_inlining(target_node: exp.Expr, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery) -> None:
     """
     Applies the replacement of a UDF call node with its body logic.
 
@@ -357,8 +325,10 @@ def _apply_replacement(target_node: exp.Expr, replacement_expr: exp.Expr, query:
     elif not (is_postgres and _inline_composite_udf_access(target_node, replacement_expr, query)):
         logger.debug("Applying Scalar call replacement")
         statement = target_node.root()
+
         if isinstance(replacement_expr, exp.Select):
-            replacement_expr = _wrap_composite_return(replacement_expr, query)
+            replacement_expr = wrap_composite_return(replacement_expr, query)
+
         _replace_scalar_call(target_node, replacement_expr)
 
         if is_postgres and query.return_type is not None and not query.return_type.args.get("kind"):
@@ -381,7 +351,7 @@ def _replace_set_returning_access(
     names = [column.name for column in query.return_columns]
     single = len(names) == 1
     name = query.name.split(".")[-1].lower()
-    row_select = _build_row_select(body, query)
+    row_select = build_row_select(body, query)
     source = _find_reusable_row_source(select, row_select, name)
 
     if source is None:
@@ -405,27 +375,6 @@ def _replace_set_returning_access(
     ]
 
     _replace_field_access(item, accesses, fields)
-
-
-def _build_row_select(body: exp.Select, query: UserDefinedFunctionQuery) -> exp.Select:
-    """
-    Builds the select producing the row of a set-returning call, with its projection not yet aliased.
-
-    Example:
-        Given `get_pairs()` declared as `RETURNS TABLE(a INT, b TEXT)` with body
-        `SELECT p.a, p.b FROM items p`
-        ->
-        SELECT ROW(p.a, p.b) FROM items AS p
-    """
-    if len(query.return_columns) == 1:
-        row_select = body.copy()
-        row_select.set("expressions", [row_select.expressions[0].unalias()])
-        return row_select
-
-    row_select = _wrap_composite_return(body, query)
-    row = row_select.expressions[0]
-    row_select.set("expressions", [row.this if isinstance(row, exp.Cast) else row])
-    return row_select
 
 
 def _build_unaliased_select(expr: exp.Select) -> exp.Select:
@@ -452,7 +401,6 @@ def _find_reusable_row_source(select: exp.Select, row_select: exp.Select, name: 
         if pattern.fullmatch(source.alias) and isinstance(source.this, exp.Select):
             if _build_unaliased_select(source.this) == row_select:
                 return source
-
     return None
 
 
@@ -468,15 +416,15 @@ def _get_outermost_paren(node: exp.Expr) -> exp.Expr:
     return node
 
 
-def _find_field_access(call: exp.Expr) -> tuple[exp.Dot, exp.Expr] | None:
+def _find_field_access(expr: exp.Expr) -> tuple[exp.Dot, exp.Expr] | None:
     """
-    Finds the field access `.field` or `.*` applied to a call, and the (possibly parenthesised) access expression.
+    Finds the field access `.field` or `.*` applied to a UDF call, and the (possibly parenthesised) access expression.
     Returns None if the call is not the operand of a field access.
 
     Example:
         `(get_pairs()).first_name` -> (Dot, Paren) where the Paren is the whole `((get_pairs()).first_name)` if wrapped
     """
-    operand = call
+    operand = expr
     if isinstance(operand.parent, exp.Dot) and operand.arg_key == "expression":
         operand = operand.parent
     operand = _get_outermost_paren(operand)
@@ -489,7 +437,7 @@ def _find_field_access(call: exp.Expr) -> tuple[exp.Dot, exp.Expr] | None:
     return dot, _get_outermost_paren(dot)
 
 
-def _get_accessed_fields(dot: exp.Dot, item: exp.Expr, query: UserDefinedFunctionQuery) -> list[exp.Identifier]:
+def _get_accessed_fields(expr: exp.Dot, item: exp.Expr, query: UserDefinedFunctionQuery) -> list[exp.Identifier]:
     """
     Returns the declared result fields read by a field access: the named field, or all fields for `.*`.
     The list is empty if there is nothing to inline (an unknown field, or `.*` outside of a select list or row).
@@ -499,8 +447,8 @@ def _get_accessed_fields(dot: exp.Dot, item: exp.Expr, query: UserDefinedFunctio
         `SELECT (get_pairs()).*` -> [a, b]
     """
     fields = [column.this for column in query.return_columns]
-    if isinstance(dot.expression, exp.Identifier):
-        return [field for field in fields if field.name == dot.expression.name]
+    if isinstance(expr.expression, exp.Identifier):
+        return [field for field in fields if field.name == expr.expression.name]
 
     host = item.parent
     if item.arg_key == "expressions" and (
@@ -510,7 +458,7 @@ def _get_accessed_fields(dot: exp.Dot, item: exp.Expr, query: UserDefinedFunctio
     return []
 
 
-def _is_set_returning_body(body: exp.Select, query: UserDefinedFunctionQuery) -> bool:
+def _is_set_returning_body(statement: exp.Select, query: UserDefinedFunctionQuery) -> bool:
     """
     Determines whether a UDF body can produce zero or many rows, i.e. it is not a fixed list of literals.
 
@@ -520,13 +468,13 @@ def _is_set_returning_body(body: exp.Select, query: UserDefinedFunctionQuery) ->
     """
     returns = query.statement.find(exp.ReturnsProperty)
     returns_set = returns is not None and (isinstance(returns.this, exp.Schema) or returns.args.get("is_table"))
-    if not (returns_set or body.find(exp.Where) is not None):
+    if not (returns_set or statement.find(exp.Where) is not None):
         return False
 
-    if any(body.args.get(key) is not None for key in ("from_", "group", "having", "offset", "limit")):
+    if any(statement.args.get(key) is not None for key in ("from_", "group", "having", "offset", "limit")):
         return True
 
-    for projection in body.selects:
+    for projection in statement.selects:
         value = projection.unalias().unnest()
         if isinstance(value, exp.Cast):
             value = value.this.unnest()
@@ -537,7 +485,7 @@ def _is_set_returning_body(body: exp.Select, query: UserDefinedFunctionQuery) ->
 
 
 def _build_field_value(
-    body: exp.Select, field: exp.Identifier, query: UserDefinedFunctionQuery
+    statement: exp.Select, field: exp.Identifier, query: UserDefinedFunctionQuery
 ) -> exp.Dot | exp.Subquery:
     """
     Builds the expression that reads one declared field from a UDF body.
@@ -546,7 +494,7 @@ def _build_field_value(
         Given `get_pairs()` declared as `RETURNS TABLE(a TEXT, b TEXT)` with body `SELECT 'x', 'y'`:
         field `b` -> (SELECT 'y')
     """
-    select = body.copy()
+    select = statement.copy()
     index = [column.name for column in query.return_columns].index(field.name)
     projection, _ = get_expression_for_column(index, select)
     select.set("expressions", [projection])
