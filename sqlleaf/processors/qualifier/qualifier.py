@@ -407,9 +407,8 @@ def build_parameter_wrapper(statement: exp.Query, names: set[str], alias: str) -
         this=exp.select(*[exp.alias_(exp.Null(), name) for name in sorted(names)]),
         alias=exp.TableAlias(this=exp.to_identifier(alias)),
     )
-    exists = exp.Exists(this=statement)
-    wrapper = exp.select("1").from_(parameters).where(exists)
-    return wrapper, exists.this
+    wrapper = exp.select("1").from_(parameters).where(exp.Exists(this=statement))
+    return wrapper, t.cast(exp.Exists, wrapper.find(exp.Exists)).this
 
 
 @transformation
