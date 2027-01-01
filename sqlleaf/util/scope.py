@@ -5,8 +5,6 @@ from sqlglot.optimizer import Scope
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import ScopeType, traverse_scope
 
-# from sqlleaf.registry import mappings
-
 # Scopes that can be nested inside another scope
 NESTED_SCOPE_TYPES = frozenset({ScopeType.SUBQUERY, ScopeType.SET_OPERATION, ScopeType.DERIVED_TABLE, ScopeType.CTE})
 

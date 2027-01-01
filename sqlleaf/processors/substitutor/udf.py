@@ -1,9 +1,15 @@
 import logging
+import re
 import typing as t
 
 from sqlglot import exp
 
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
+from sqlleaf.processors.qualifier.aliasing import (
+    AliasKind,
+    build_alias,
+    find_all_identifier_names,
+)
 from sqlleaf.processors.qualifier.qualifier import (
     apply_qualify,
     qualify_parameters,
@@ -102,11 +108,8 @@ def _find_next_udf_call(
     return None
 
 
-def _create_subquery_with_alias(
-    replacement_expr: exp.Expr, columns: list[exp.Identifier], alias: str = "t"
-) -> exp.Subquery:
+def _create_subquery_with_alias(replacement_expr: exp.Expr, columns: list[exp.Identifier], alias: str) -> exp.Subquery:
     """Creates a Subquery with a table alias and the given column names."""
-    # TODO: prevent conflict with alias 't'
     return exp.Subquery(
         this=replacement_expr,
         alias=exp.TableAlias(this=exp.Identifier(this=alias, quoted=False), columns=columns),
@@ -138,7 +141,6 @@ def _inline_udf_to_subquery_when_table_reference(
         return None
 
     if query.return_columns:
-        alias = node.parent.alias or node.name
         table_alias = node.parent.args.get("alias")
 
         if table_alias and table_alias.columns:
@@ -146,6 +148,12 @@ def _inline_udf_to_subquery_when_table_reference(
         else:
             columns = [c.this if isinstance(c, exp.ColumnDef) else exp.to_identifier(c) for c in query.return_columns]
 
+        taken = {
+            source.alias_or_name.lower()
+            for source in node.root().find_all(exp.Table, exp.Subquery, exp.CTE)
+            if source is not node.parent
+        }
+        alias = build_alias(AliasKind.TABLE, taken, name=node.parent.alias or node.name)
         replacement_expr = _create_subquery_with_alias(replacement_expr, columns, alias=alias)
 
     node.parent.replace(replacement_expr)
@@ -372,27 +380,80 @@ def _replace_set_returning_access(
     """
     names = [column.name for column in query.return_columns]
     single = len(names) == 1
-    if single:
-        row_select = body.copy()
-        row_select.set("expressions", [exp.alias_(row_select.expressions[0].unalias(), "r")])
-    else:
-        row_select = _wrap_composite_return(body, query)
-        row = row_select.expressions[0]
-        row_select.set("expressions", [exp.alias_(row.this if isinstance(row, exp.Cast) else row, "r")])
+    name = query.name.split(".")[-1].lower()
+    row_select = _build_row_select(body, query)
+    source = _find_reusable_row_source(select, row_select, name)
 
-    alias = ex.attach_derived_table(select, row_select, query.name.split(".")[-1].lower())
+    if source is None:
+        taken = find_all_identifier_names(select.root())
+        row_alias = build_alias(AliasKind.ROW, taken)
+        row_select.set("expressions", [exp.alias_(row_select.expressions[0], row_alias)])
+        alias = build_alias(AliasKind.TABLE, taken, name=name)
+        ex.attach_derived_table(select, row_select, alias)
+    else:
+        alias = source.alias
+        row_alias = source.this.expressions[0].alias
 
     accesses = [
-        exp.column("r", table=alias)
+        exp.column(row_alias, table=alias)
         if single
         else exp.Dot(
-            this=exp.Paren(this=exp.column("r", table=alias)),
-            expression=exp.to_identifier(f"f{names.index(field.name) + 1}"),
+            this=exp.Paren(this=exp.column(row_alias, table=alias)),
+            expression=exp.to_identifier(ex.build_field_name(names.index(field.name) + 1)),
         )
         for field in fields
     ]
 
     _replace_field_access(item, accesses, fields)
+
+
+def _build_row_select(body: exp.Select, query: UserDefinedFunctionQuery) -> exp.Select:
+    """
+    Builds the select producing the row of a set-returning call, with its projection not yet aliased.
+
+    Example:
+        Given `get_pairs()` declared as `RETURNS TABLE(a INT, b TEXT)` with body
+        `SELECT p.a, p.b FROM items p`
+        ->
+        SELECT ROW(p.a, p.b) FROM items AS p
+    """
+    if len(query.return_columns) == 1:
+        row_select = body.copy()
+        row_select.set("expressions", [row_select.expressions[0].unalias()])
+        return row_select
+
+    row_select = _wrap_composite_return(body, query)
+    row = row_select.expressions[0]
+    row_select.set("expressions", [row.this if isinstance(row, exp.Cast) else row])
+    return row_select
+
+
+def _build_unaliased_select(expr: exp.Select) -> exp.Select:
+    """
+    Copies a select with its projections unaliased, so two row selects compare equal whatever their ROW alias.
+
+    Example: `SELECT ROW(p.a) AS _r FROM items AS p` -> `SELECT ROW(p.a) FROM items AS p`
+    """
+    unaliased = expr.copy()
+    unaliased.set("expressions", [projection.unalias() for projection in unaliased.expressions])
+    return unaliased
+
+
+def _find_reusable_row_source(select: exp.Select, row_select: exp.Select, name: str) -> exp.Subquery | None:
+    """
+    Finds a derived table already attached to the select that reads the same call, so every field of one call
+    reads the same row. Its alias is `name` or `name_<n>`, and its body matches `row_select` up to the ROW alias.
+
+    Example:
+        `SELECT (get_pairs()).a, (get_pairs()).b` -> the derived table `get_pairs` is found for the second access
+    """
+    pattern = re.compile(rf"{re.escape(name)}(_\d+)?")
+    for source in ex.get_derived_sources(select):
+        if pattern.fullmatch(source.alias) and isinstance(source.this, exp.Select):
+            if _build_unaliased_select(source.this) == row_select:
+                return source
+
+    return None
 
 
 def _get_outermost_paren(node: exp.Expr) -> exp.Expr:
@@ -483,18 +544,12 @@ def _build_field_value(
 
     Example:
         Given `get_pairs()` declared as `RETURNS TABLE(a TEXT, b TEXT)` with body `SELECT 'x', 'y'`:
-            field `b` -> (SELECT 'y')
+        field `b` -> (SELECT 'y')
     """
     select = body.copy()
-
-    if select.args.get("distinct") or select.args.get("order"):
-        source = select.subquery("_udf", copy=False)
-        source.args["alias"].set("columns", [column.this.copy() for column in query.return_columns])
-        select = exp.select(exp.Column(this=field.copy(), table=exp.to_identifier("_udf"))).from_(source, copy=False)
-    else:
-        index = [column.name for column in query.return_columns].index(field.name)
-        projection, _ = get_expression_for_column(index, select)
-        select.set("expressions", [projection])
+    index = [column.name for column in query.return_columns].index(field.name)
+    projection, _ = get_expression_for_column(index, select)
+    select.set("expressions", [projection])
 
     whole_row = select.expressions[0].unalias()
     if isinstance(whole_row, exp.Column) and not whole_row.table and select.args.get("from_") is None:

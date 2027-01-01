@@ -534,7 +534,7 @@ def _is_field_access_operand(node: exp.Expr) -> bool:
 
 def _convert_row_to_subquery(
     node: exp.Cast, replacement_expr: exp.Expr, query: UserDefinedFunctionQuery
-) -> exp.Expr | None:
+) -> exp.Select | None:
     """
     Converts the ROW(...)::table_name pattern into a SELECT subquery.
 
@@ -588,7 +588,7 @@ def rewrite_anonymous_row_field_access(statement: exp.Expr, query: UserDefinedFu
             _expand_row_star_alias(dot, names)
         elif dot.expression.name in names:
             field = dot.expression.name
-            dot.set("expression", exp.to_identifier(f"f{names.index(field) + 1}"))
+            dot.set("expression", exp.to_identifier(ex.build_field_name(names.index(field) + 1)))
 
             if dot.arg_key == "expressions":
                 dot.replace(exp.alias_(dot.copy(), field))
@@ -605,7 +605,7 @@ def _expand_row_star_alias(dot: exp.Dot, names: list[str]) -> None:
             After:  SELECT (s.p).f1 AS first_name, (s.p).f2 AS last_name FROM (SELECT ROW('a', 'b') AS p) s
     """
     fields = [
-        exp.alias_(exp.Dot(this=dot.this.copy(), expression=exp.to_identifier(f"f{index}")), name)
+        exp.alias_(exp.Dot(this=dot.this.copy(), expression=exp.to_identifier(ex.build_field_name(index))), name)
         for index, name in enumerate(names, start=1)
     ]
     select = dot.parent

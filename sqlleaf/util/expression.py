@@ -403,32 +403,40 @@ def build_row_field_access(operand: exp.Expr, field: exp.Identifier, row_alias: 
     return exp.Dot(this=operand, expression=field.copy())
 
 
-def attach_derived_table(select: exp.Select, derived: exp.Select, name: str) -> str:
+def get_derived_sources(select: exp.Select) -> list[exp.Subquery]:
     """
-    Adds `derived` as a source of `select` and returns its alias, reusing an existing source with the same body.
+    Returns the derived tables read by a select, in FROM then JOIN order.
 
     Example:
-        `attach_derived_table(SELECT 1, SELECT ROW(1) AS r, "get_pairs")` -> "get_pairs"
-        Attaching the same body again returns "get_pairs"; a different body returns "get_pairs_2".
+        `SELECT 1 FROM (SELECT 2) AS a JOIN (SELECT 3) AS b` -> [`(SELECT 2) AS a`, `(SELECT 3) AS b`]
     """
     sources = [select.args["from_"].this] if select.args.get("from_") else []
     sources += [join.this for join in select.args.get("joins") or []]
-    existing = {source.alias: source for source in sources if isinstance(source, exp.Subquery)}
-    alias, count = name, 1
+    return [source for source in sources if isinstance(source, exp.Subquery)]
 
-    while alias in existing:
-        if existing[alias].this == derived:
-            return alias
 
-        count += 1
-        alias = f"{name}_{count}"
+def attach_derived_table(select: exp.Select, derived: exp.Select, alias: str) -> None:
+    """
+    Adds `derived` as a source of `select` under the given alias.
 
+    Example:
+        `attach_derived_table(SELECT 1, SELECT ROW(1) AS _r, "get_pairs")`
+            -> `SELECT 1 FROM (SELECT ROW(1) AS _r) AS get_pairs`
+    """
     subquery = derived.subquery(alias, copy=False)
     if select.args.get("from_"):
         select.join(subquery, join_type="cross", copy=False)
     else:
         select.from_(subquery, copy=False)
-    return alias
+
+
+def build_field_name(index: int) -> str:
+    """
+    Returns the positional name Postgres gives a field of an anonymous record, counting from 1.
+
+    Example: `build_field_name(2)` -> "f2"
+    """
+    return f"f{index}"
 
 
 def is_inside_unnest_or_array(node: exp.Expr) -> bool:

@@ -43,12 +43,12 @@ def test__udf_composite_star_keeps_set_returning_calls_in_lockstep(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b, c) SELECT (get_pairs.r).f1 AS a, (get_pairs.r).f2 AS b, 7 AS c "
-        "FROM (SELECT ROW(p.a, p.b) AS r FROM public.items AS p) AS get_pairs"
+        "INSERT INTO public.dest (a, b, c) SELECT (get_pairs._r).f1 AS a, (get_pairs._r).f2 AS b, 7 AS c "
+        "FROM (SELECT ROW(p.a, p.b) AS _r FROM public.items AS p) AS get_pairs"
     )
     assert h.paths == [
-        ["column[public.items.a]", "row[]", "column[get_pairs.r]", "column[public.dest.a]"],
-        ["column[public.items.b]", "row[]", "column[get_pairs.r]", "column[public.dest.b]"],
+        ["column[public.items.a]", "row[]", "column[get_pairs._r]", "column[public.dest.a]"],
+        ["column[public.items.b]", "row[]", "column[get_pairs._r]", "column[public.dest.b]"],
         ["literal[7]", "column[public.dest.c]"],
     ]
 
@@ -78,12 +78,12 @@ def test__udf_set_returning_star_body_expands_all_fields(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b) SELECT (get_pairs.r).f1 AS a, (get_pairs.r).f2 AS b "
-        "FROM (SELECT ROW(p.a, p.b) AS r FROM public.items AS p) AS get_pairs"
+        "INSERT INTO public.dest (a, b) SELECT (get_pairs._r).f1 AS a, (get_pairs._r).f2 AS b "
+        "FROM (SELECT ROW(p.a, p.b) AS _r FROM public.items AS p) AS get_pairs"
     )
     assert h.paths == [
-        ["column[public.items.a]", "row[]", "column[get_pairs.r]", "column[public.dest.a]"],
-        ["column[public.items.b]", "row[]", "column[get_pairs.r]", "column[public.dest.b]"],
+        ["column[public.items.a]", "row[]", "column[get_pairs._r]", "column[public.dest.a]"],
+        ["column[public.items.b]", "row[]", "column[get_pairs._r]", "column[public.dest.b]"],
     ]
 
 
@@ -97,10 +97,10 @@ def test__udf_set_returning_star_body_single_field(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a) SELECT (get_pairs.r).f2 AS a "
-        "FROM (SELECT ROW(p.a, p.b) AS r FROM public.items AS p) AS get_pairs"
+        "INSERT INTO public.dest (a) SELECT (get_pairs._r).f2 AS a "
+        "FROM (SELECT ROW(p.a, p.b) AS _r FROM public.items AS p) AS get_pairs"
     )
-    assert h.paths == [["column[public.items.b]", "row[]", "column[get_pairs.r]", "column[public.dest.a]"]]
+    assert h.paths == [["column[public.items.b]", "row[]", "column[get_pairs._r]", "column[public.dest.a]"]]
 
 
 def test__udf_composite_star_reduces_a_named_row_result_by_position(holder):
@@ -132,12 +132,12 @@ def test__udf_composite_star_preserves_a_filtered_body(holder):
     h = holder(sql=sql, dialect=DIALECT)
 
     assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
-        "INSERT INTO public.dest (a, b) SELECT (filtered_pair.r).f1 AS a, (filtered_pair.r).f2 AS b "
-        "FROM (SELECT ROW(p.a, p.b) AS r FROM public.items AS p) AS filtered_pair"
+        "INSERT INTO public.dest (a, b) SELECT (filtered_pair._r).f1 AS a, (filtered_pair._r).f2 AS b "
+        "FROM (SELECT ROW(p.a, p.b) AS _r FROM public.items AS p) AS filtered_pair"
     )
     assert h.paths == [
-        ["column[public.items.a]", "row[]", "column[filtered_pair.r]", "column[public.dest.a]"],
-        ["column[public.items.b]", "row[]", "column[filtered_pair.r]", "column[public.dest.b]"],
+        ["column[public.items.a]", "row[]", "column[filtered_pair._r]", "column[public.dest.a]"],
+        ["column[public.items.b]", "row[]", "column[filtered_pair._r]", "column[public.dest.b]"],
     ]
 
 

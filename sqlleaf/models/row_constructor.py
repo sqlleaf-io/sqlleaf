@@ -112,7 +112,7 @@ class RowConstructor:
         Example: `ROW(a, b)` -> `["f1", "f2"]`; `ROW(a, b)::t` with `t(x, y)` -> `["x", "y"]`
         """
         if self.cast is None:
-            return [f"f{i + 1}" for i in range(len(self.items))]
+            return [expression.build_field_name(i + 1) for i in range(len(self.items))]
         return [field_def.name for field_def in self.field_defs]
 
     def get_field_index(self, name: str) -> int:

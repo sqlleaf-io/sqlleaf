@@ -4,7 +4,6 @@ import logging
 import typing as t
 from collections.abc import Iterator
 from contextlib import contextmanager
-from itertools import count
 
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
@@ -13,6 +12,7 @@ from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf.models.query import QueryKind
+from sqlleaf.processors.qualifier.aliasing import AliasKind, build_alias, find_all_identifier_names
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression
 from sqlleaf.util.log import transformation
@@ -435,7 +435,7 @@ def rename_aliases_captured_by_arguments(statement: exp.Expr, arguments: list[ex
     if not qualifiers:
         return
 
-    taken = qualifiers | {column.table for column in statement.find_all(exp.Column)}
+    taken = qualifiers | find_all_identifier_names(statement)
     renames: dict[str, str] = {}
     for node in statement.find_all(exp.Table, exp.Subquery):
         name = node.alias_or_name
@@ -443,8 +443,7 @@ def rename_aliases_captured_by_arguments(statement: exp.Expr, arguments: list[ex
             continue
 
         if name not in renames:
-            renames[name] = next(f"{name}_{i}" for i in count(1) if f"{name}_{i}" not in taken)
-            taken.add(renames[name])
+            renames[name] = build_alias(AliasKind.TABLE, taken, name=name)
 
         if not node.args.get("alias"):
             node.set("alias", exp.TableAlias())
