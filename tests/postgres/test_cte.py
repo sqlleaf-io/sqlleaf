@@ -33,6 +33,33 @@ def test__cte_nested(holder):
     assert len(h.edges) == 3
 
 
+def test__cte_reference_with_alias_column_list_keeps_cte_column(holder):
+    sql = """
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text, last_name text);
+
+    INSERT INTO public.target (first_name)
+    WITH c AS (SELECT first_name FROM users)
+    SELECT y FROM c AS c2(y);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.holders[-1].transformed.statement.sql(dialect=DIALECT) == (
+        "INSERT INTO public.target (first_name) "
+        "WITH c AS (SELECT users.first_name AS first_name FROM public.users AS users) "
+        "SELECT c2.y AS first_name FROM c AS c2(y)"
+    )
+
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[c.first_name]",
+            "column[c2.y]",
+            "column[public.target.first_name]",
+        ]
+    ]
+
+
 def test__cte_update_returning_with_old_and_new_aliases(holder):
     sql = """
     WITH first_cte AS (

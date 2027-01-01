@@ -120,6 +120,10 @@ class ColumnNode(NodeAttributes):
         column = t.cast(exp.Column, self.expr)
         _c = column.copy()
 
+        if isinstance(source, exp.Table) and source.alias_column_names and self.parent_kind == TableType.CTE:
+            # The alias list of a CTE reference renames its columns, so the column keeps the alias as its table
+            return
+
         if isinstance(source, exp.Table):
             if source.catalog:
                 column.set("catalog", exp.to_identifier(source.catalog))

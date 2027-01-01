@@ -14,7 +14,7 @@ from sqlleaf.models.context import GeneratorContext, PositionContext
 from sqlleaf.models.hook import Hook
 from sqlleaf.models.query import CopyQuery, PutQuery, QueryKind, TableQuery, UnloadQuery
 from sqlleaf.processors.typing import type_resolver
-from sqlleaf.typing import SqlObjectType
+from sqlleaf.typing import SqlObjectType, TableType
 from sqlleaf.util import column
 from sqlleaf.util import expression as ex
 from sqlleaf.util.scope import find_column_source, get_lateral_source, get_select_scopes, get_subquery_scope
@@ -581,6 +581,9 @@ class BaseGenerator:
                 yield EdgeToCreate(series, maybe_parent)
                 return
 
+            if isinstance(source_table, exp.Table) and parent.parent_kind == TableType.CTE:
+                yield from self._process_cte_alias_column(maybe_parent, source_table, gen_ctx, pos_ctx)
+
         source = parent.source_scope
         if isinstance(source, Scope) and isinstance(source.expression, exp.Unnest):
             # Traverse into the UNNEST function, e.g. UNNEST(ARRAY['a']) WITH ORDINALITY AS src(name, age)
@@ -591,6 +594,31 @@ class BaseGenerator:
             # Traverse into the table (esp. needed by "ROWS FROM")
             gen_ctx = gen_ctx.replace(expr=source, child_node=parent)
             yield from self.process(source, gen_ctx, pos_ctx)
+
+    def _process_cte_alias_column(
+        self, parent: n.ColumnNode, source: exp.Table, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Link a column renamed by the alias list of a CTE reference to the CTE column it renames.
+        The renamed column is fed by that CTE column, which is then walked through the CTE body.
+
+        Example: for "WITH c AS (SELECT first_name FROM users) SELECT y FROM c AS c2(y)", 'c2.y' is fed by 'c.first_name'.
+        """
+        if parent.name not in source.alias_column_names:
+            return
+
+        cte_scope = t.cast(Scope, parent.source_scope)
+        cte_select = cte_scope.expression.selects[source.alias_column_names.index(parent.name)]
+        cte_column = exp.column(cte_select.alias_or_name, table=source.alias)
+        cte_node = (
+            n
+            .ColumnNode(column=cte_column.name, table=source.alias, source=source)
+            .with_context(gen_ctx.replace(expr=cte_column))
+            .with_positions(pos_ctx)
+        )
+        cte_node.table = source.name
+        if maybe_cte := self.create_node(cte_node):
+            yield EdgeToCreate(maybe_cte, parent)
 
     @process.register(exp.JSONExtractScalar)
     @process.register(exp.JSONExtract)
