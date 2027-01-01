@@ -313,9 +313,10 @@ def _get_cycles(graph: MultiDiGraph) -> t.Generator:
     for cycle in simple_cycles(graph):
         columns = [col for col in cycle if col.startswith("column")]
 
-        if len(helpers.unique(columns)) == 1:
-            # A valid cycle. This is a selfloop that passes through another node, e.g. a function.
-            first_column = columns[0]
+        if len(helpers.unique(columns)) >= 1:
+            # A valid cycle. This is a selfloop that passes through another node, e.g. a function,
+            # or a loop across columns, e.g. a CTE that reads the table that the statement writes.
+            first_column = next((col for col in columns if "kind=cte" not in col), columns[0])
             idx = cycle.index(first_column)
             new_cycle = cycle[idx:] + cycle[:idx] + [first_column]
             logger.debug(f"Found valid cycle in graph: {new_cycle}")

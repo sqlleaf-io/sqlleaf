@@ -583,6 +583,8 @@ class BaseGenerator:
 
             if isinstance(source_table, exp.Table) and parent.parent_kind == TableType.CTE:
                 yield from self._process_cte_alias_column(maybe_parent, source_table, gen_ctx, pos_ctx)
+            if isinstance(source_table, exp.Table) and parent.parent_kind == TableType.VIEW:
+                yield from self._process_view_alias_column(maybe_parent, source_table, gen_ctx, pos_ctx)
 
         source = parent.source_scope
         if isinstance(source, Scope) and isinstance(source.expression, exp.Unnest):
@@ -619,6 +621,30 @@ class BaseGenerator:
         cte_node.table = source.name
         if maybe_cte := self.create_node(cte_node):
             yield EdgeToCreate(maybe_cte, parent)
+
+    def _process_view_alias_column(
+        self, parent: n.ColumnNode, source: exp.Table, gen_ctx: GeneratorContext, pos_ctx: PositionContext
+    ) -> t.Iterator[EdgeToCreate]:
+        """
+        Link a column renamed by the alias list of a view reference to the view column it renames.
+        The renamed column is fed by that view column.
+
+        Example: for "SELECT m.p FROM v AS m(p)" where 'v' has column 'first_name', 'm.p' is fed by 'v.first_name'.
+        """
+        if parent.name not in source.alias_column_names:
+            return
+
+        view_names = gen_ctx.query.object_mapping.column_names(source)
+        view_column = view_names[source.alias_column_names.index(parent.name)]
+        view_node = (
+            n
+            .ColumnNode(column=view_column, table=source.alias, source=source)
+            .with_context(gen_ctx)
+            .with_positions(pos_ctx)
+        )
+        view_node.table = source.name
+        if maybe_view := self.create_node(view_node):
+            yield EdgeToCreate(maybe_view, parent)
 
     @process.register(exp.JSONExtractScalar)
     @process.register(exp.JSONExtract)

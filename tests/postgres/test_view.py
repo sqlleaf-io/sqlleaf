@@ -90,6 +90,45 @@ def test__view_simple(holder, case):
     assert len(h.edges) == 1
 
 
+@pytest.mark.parametrize("keyword", ["VIEW", "MATERIALIZED VIEW"])
+def test__view_parenthesized_body(holder, keyword):
+    sql = f"""
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text, last_name text);
+    CREATE {keyword} v AS (SELECT first_name FROM users);
+    INSERT INTO public.target (first_name) SELECT first_name FROM v;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        ["column[public.users.first_name]", "column[public.v.first_name]", "column[public.target.first_name]"],
+    ]
+    assert (
+        h.queries_transformed[2].statement.sql()
+        == f"CREATE {keyword} public.v AS SELECT users.first_name AS first_name FROM public.users AS users"
+    )
+
+
+@pytest.mark.parametrize("keyword", ["VIEW", "MATERIALIZED VIEW"])
+def test__view_alias_column_list(holder, keyword):
+    sql = f"""
+    CREATE TABLE users(first_name text, last_name text);
+    CREATE TABLE target(first_name text, last_name text);
+    CREATE {keyword} v AS SELECT first_name FROM users;
+    INSERT INTO public.target (first_name) SELECT m.p FROM v AS m(p);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [
+        [
+            "column[public.users.first_name]",
+            "column[public.v.first_name]",
+            "column[public.v.p]",
+            "column[public.target.first_name]",
+        ],
+    ]
+
+
 def test__views_and_ctas_with_every_hierarchy(holder):
     sql = """
     CREATE TABLE b.a (ba int);

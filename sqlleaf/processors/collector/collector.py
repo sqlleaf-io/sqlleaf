@@ -795,8 +795,8 @@ def _process_views_and_ctas(
     Process a `CREATE VIEW/TABLE AS ...` statement.
     The new table is registered, with its columns, after the Transformer has run (see do_transform_query()).
     """
-    if statement.kind == "TABLE" and isinstance(statement.expression, exp.Subquery):
-        # CREATE TABLE ... AS (SELECT ...) -> CREATE TABLE ... AS SELECT ...
+    if statement.kind in ("TABLE", "VIEW") and isinstance(statement.expression, exp.Subquery):
+        # CREATE TABLE/VIEW ... AS (SELECT ...) -> CREATE TABLE/VIEW ... AS SELECT ...
         statement.set("expression", statement.expression.unnest())
 
     if statement.kind == "VIEW":

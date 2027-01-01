@@ -214,6 +214,14 @@ def rewrite_then_restore(statement: exp.Expr, object_mapping: mappings.ObjectMap
         _restore_table_functions_from_lateral(functions)
 
 
+def is_view_table(table: exp.Table, object_mapping: mappings.ObjectMapping) -> bool:
+    """
+    Check if a table refers to a view or materialized view.
+    """
+    query = object_mapping.try_lookup_table_query(table)
+    return query is not None and query.KIND == QueryKind.VIEW
+
+
 def _get_aliased_table_columns(table: exp.Table, object_mapping: mappings.ObjectMapping) -> list[str] | None:
     """
     Get the real column names of a table that has an alias column list.
@@ -271,7 +279,7 @@ def _restore_table_alias_columns_with_source_columns(
     renames: dict[int, dict[str, str]] = {}
     for table in statement.find_all(exp.Table):
         names = _get_aliased_table_columns(table, object_mapping)
-        if names:
+        if names and not is_view_table(table, object_mapping):
             renames[id(table)] = dict(zip((c.lower() for c in table.alias_column_names), names))
 
     if not renames:
