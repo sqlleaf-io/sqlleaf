@@ -150,7 +150,7 @@ def process_statement(
             dialect=dialect,
             object_mapping=object_mapping,
             statement_index=statement_index,
-            query_class=_NAMED_QUERY_CLASSES[kind],
+            query_class=_NAMED_QUERY_CLASSES[q.QueryKind(kind)],
         )
     elif kind in _UNREGISTERED_QUERY_CLASSES:
         query = _process_unregistered(
@@ -158,7 +158,7 @@ def process_statement(
             dialect=dialect,
             object_mapping=object_mapping,
             statement_index=statement_index,
-            query_class=_UNREGISTERED_QUERY_CLASSES[kind],
+            query_class=_UNREGISTERED_QUERY_CLASSES[q.QueryKind(kind)],
         )
     else:
         try:

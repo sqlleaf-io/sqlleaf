@@ -4,6 +4,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from itertools import count
+import typing as t
 
 from sqlglot import exp
 from sqlglot.errors import OptimizeError
@@ -15,7 +16,7 @@ from sqlleaf.models.query import QueryKind
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression
 from sqlleaf.util.log import transformation
-from sqlleaf.util.scope import get_join_sources
+from sqlleaf.util.scope import find_enclosing_source_name, get_join_sources
 
 logger = logging.getLogger("sqlleaf")
 
@@ -253,22 +254,18 @@ def qualify_parameters(
             if column.table.lower() == function_name and column.name.lower() in names:
                 column.set("table", exp.to_identifier(alias))
 
-    parameters = exp.Subquery(
-        this=exp.select(*[exp.alias_(exp.Null(), name) for name in sorted(names)]),
-        alias=exp.TableAlias(this=exp.to_identifier(alias)),
-    )
-    wrapper = exp.select("1").from_(parameters).where(exp.Exists(this=statement))
-    statement = wrapper.find(exp.Exists).this
+    wrapper, statement = build_parameter_wrapper(statement, names, alias)
 
     # qualify() names every output; only the outputs that the body already named are kept
     unnamed = {id(select) for node in statement.find_all(exp.Select) for select in node.selects if not select.alias}
     try:
         # TODO: remove try/except
-        wrapper = _qualify(wrapper, dialect, object_mapping, db=object_mapping.current_user_schema)
+        qualified = _qualify(wrapper, dialect, object_mapping, db=object_mapping.current_user_schema)
     except OptimizeError:
         return None
 
-    statement = wrapper.find(exp.Exists).this
+    wrapper = t.cast(exp.Select, qualified)
+    statement = t.cast(exp.Exists, wrapper.find(exp.Exists)).this
     for node in list(statement.find_all(exp.Alias)):
         if id(node.this) in unnamed:
             node.replace(node.this)
@@ -279,14 +276,40 @@ def qualify_parameters(
             if column.name.lower() not in names:
                 continue
 
-            if not any(column.name in resolver.get_source_columns(source) for source in scope.sources):
-                column.set("table", exp.to_identifier(alias))
+            if any(column.name in resolver.get_source_columns(source) for source in scope.sources):
+                continue
+
+            outer_source = find_enclosing_source_name(scope, column.name, object_mapping)
+            column.set("table", exp.to_identifier(outer_source or alias))
 
     for column in statement.find_all(exp.Column):
         if column.table == alias:
             column.set("table", None)
 
     return statement.pop()
+
+
+def build_parameter_wrapper(statement: exp.Query, names: set[str], alias: str) -> tuple[exp.Select, exp.Query]:
+    """
+    Wraps a routine body in a correlated subquery of an outer query whose only source exposes the parameters as columns,
+    so that a name no source of the body claims resolves to the parameter. Returns the wrapper and the body inside it.
+
+    This is a trick to workaround sqlglot `qualify()`: it only binds names to the sources of a query. Giving the parameters
+    their own outer source lets its ordinary scope rules apply Postgres' precedence: a column of the body's own
+    sources (or of an enclosing query) is qualified with that source, and only a name that nothing else claims
+    falls through to the parameter source.
+
+    Example:
+        Parameter `x`, body `SELECT x FROM src`, alias `__t`
+        -> `SELECT 1 FROM (SELECT NULL AS x) AS __t WHERE EXISTS(SELECT x FROM src)`
+    """
+    parameters = exp.Subquery(
+        this=exp.select(*[exp.alias_(exp.Null(), name) for name in sorted(names)]),
+        alias=exp.TableAlias(this=exp.to_identifier(alias)),
+    )
+    exists = exp.Exists(this=statement)
+    wrapper = exp.select("1").from_(parameters).where(exists)
+    return wrapper, exists.this
 
 
 @transformation

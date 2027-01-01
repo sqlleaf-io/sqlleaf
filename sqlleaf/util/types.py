@@ -3,6 +3,7 @@ from __future__ import annotations
 import typing as t
 
 from sqlglot import exp
+from sqlglot.optimizer.resolver import Resolver
 
 
 def is_composite_type(data_type: exp.Expr | None) -> t.TypeGuard[exp.DataType]:
@@ -75,3 +76,14 @@ def get_user_defined_data_type(dialect: str, kind: str | exp.Identifier | exp.Do
                 kind = exp.Identifier(this=kind, quoted=False)
         return exp.DataType.build(kind, udt=True, dialect=dialect)
     return exp.DataType.build("USER-DEFINED", dialect=dialect)
+
+
+def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
+    """Return the composite row type of a table source bound to an alias in the resolver's scope.
+
+    Example: `FROM items p` with alias `p` gives the composite type `items`, while a subquery source gives `None`.
+    """
+    _, source = resolver.scope.selected_sources[alias]
+    if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
+        return build_composite_type(source)
+    return None

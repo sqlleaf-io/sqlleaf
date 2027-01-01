@@ -1,14 +1,43 @@
 from __future__ import annotations
 
-from sqlglot import exp
+from sqlglot import Schema, exp
 from sqlglot.optimizer import Scope
 from sqlglot.optimizer.resolver import Resolver
 from sqlglot.optimizer.scope import ScopeType, traverse_scope
 
-from sqlleaf.util.types import build_composite_type
+# from sqlleaf.registry import mappings
 
 # Scopes that can be nested inside another scope
 NESTED_SCOPE_TYPES = frozenset({ScopeType.SUBQUERY, ScopeType.SET_OPERATION, ScopeType.DERIVED_TABLE, ScopeType.CTE})
+
+
+def find_enclosing_source_name(scope: Scope, column_name: str, object_mapping: Schema) -> str | None:
+    """
+    Finds the name of the closest source of an enclosing query that has the column, as a CTE can read the columns
+    of the query around it but sqlglot does not pass them down.
+
+    Example:
+        Given `SELECT (WITH c AS (SELECT x) SELECT x FROM c) FROM src`
+        where `src` has `x`
+        ->
+        returns `src` for the `x` in `(SELECT x)`
+    """
+    child = scope
+    parent = scope.parent
+
+    while parent is not None:
+        resolver = Resolver(parent, object_mapping)
+        for name, source in parent.sources.items():
+            if source is child:
+                continue
+
+            if column_name in resolver.get_source_columns(name):
+                return name
+
+        child = parent
+        parent = parent.parent
+
+    return None
 
 
 def get_lateral_scope(scope: Scope, table: str) -> Scope | None:
@@ -191,17 +220,6 @@ def get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
             left.update(right)
 
     return aliases, nullable
-
-
-def get_row_type(alias: str, resolver: Resolver) -> exp.DataType | None:
-    """Return the composite row type of a table source bound to an alias in the resolver's scope.
-
-    Example: `FROM items p` with alias `p` gives the composite type `items`, while a subquery source gives `None`.
-    """
-    _, source = resolver.scope.selected_sources[alias]
-    if isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier):
-        return build_composite_type(source)
-    return None
 
 
 def resolve_cte_target_table(table: exp.Table, statement: exp.Expr) -> exp.Table | None:

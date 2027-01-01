@@ -10,8 +10,8 @@ from sqlglot.optimizer.scope import Scope
 from sqlleaf.processors.typing.type_resolver import get_source_column_type, lookup_composite_fields
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util.expression import find_enclosing, get_row_alias, get_unnest, is_ambiguous_column, unwrap_relation
-from sqlleaf.util.scope import build_row_scopes, get_row_type
-from sqlleaf.util.types import get_composite_table
+from sqlleaf.util.scope import build_row_scopes
+from sqlleaf.util.types import get_composite_table, get_row_type
 
 ANNOTATED_EXPRESSIONS = (
     exp.Column,

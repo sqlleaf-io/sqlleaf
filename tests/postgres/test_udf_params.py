@@ -388,3 +388,19 @@ def test__udf_argument_alias_capture(holder):
         ["column[public.people.a]", "function[ADD]", "column[public.target.v]"],
         ["column[public.cities.b]", "function[ADD]", "column[public.target.v]"],
     ]
+
+
+def test__udf_outer_query_column_wins_over_param_inside_cte(holder):
+    sql = """
+    CREATE TABLE people (x INT);
+    CREATE TABLE target (v INT);
+
+    CREATE FUNCTION hello(x INT) RETURNS INT AS $$
+      SELECT (WITH c AS (SELECT x) SELECT x FROM c) FROM people;
+    $$ LANGUAGE SQL;
+
+    INSERT INTO target (v) SELECT hello(5);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[public.people.x]", "column[c.x]", "column[public.target.v]"]]

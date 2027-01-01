@@ -162,6 +162,9 @@ def _inline_udf_to_lateral_subquery(
         LATERAL hello() AS t -> LATERAL (SELECT ...) AS t(name, age)
         where hello() returns (name, age)
     """
+    if not node.parent:
+        return
+
     lateral = node.parent
     table_alias = lateral.args.get("alias")
 

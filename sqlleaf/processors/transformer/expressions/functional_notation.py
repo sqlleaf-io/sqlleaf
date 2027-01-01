@@ -8,7 +8,7 @@ from sqlleaf.processors.typing.type_resolver import lookup_type_fields, lookup_u
 from sqlleaf.registry.mappings import ObjectMapping
 from sqlleaf.util.expression import build_row_field_access, find_enclosing, get_row_alias
 from sqlleaf.util.log import transformation
-from sqlleaf.util.scope import get_row_type
+from sqlleaf.util.types import get_row_type
 
 
 @transformation
