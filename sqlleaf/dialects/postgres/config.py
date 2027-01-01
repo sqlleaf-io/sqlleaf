@@ -34,6 +34,7 @@ class PostgresConfig(DialectConfig):
         "jsonb_populate_recordset",
     ]
     SUPPORTS_COMPOSITE_TYPES = True
+    COLUMNS_SHADOW_PARAMETERS = True
     SUPPORTS_SELECT_INTO_TABLE = True
     SUPPORTS_DATA_MODIFYING_CTES = True
     SCALAR_TABLE_FUNCTIONS = [

@@ -152,11 +152,11 @@ def is_null_extended(alias: str, scope: Scope) -> bool:
     if source_scope is None:
         return False
 
-    _, nullable = _get_join_sources(source_scope.expression)
+    _, nullable = get_join_sources(source_scope.expression)
     return alias in nullable
 
 
-def _get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
+def get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
     """Collect visible aliases and nullable aliases from a FROM join tree.
 
     Example:
@@ -166,16 +166,16 @@ def _get_join_sources(expr: exp.Expr) -> tuple[set[str], set[str]]:
     nullable: set[str] = set()
     if isinstance(expr, exp.Select):
         if from_ := expr.args.get("from_"):
-            aliases, nullable = _get_join_sources(from_.this)
+            aliases, nullable = get_join_sources(from_.this)
 
     elif isinstance(expr, exp.Subquery) and not expr.alias:
-        aliases, nullable = _get_join_sources(expr.this)
+        aliases, nullable = get_join_sources(expr.this)
     elif alias := expr.alias_or_name:
         aliases.add(alias)
 
     left = aliases.copy()
     for join in expr.args.get("joins") or []:
-        right, right_nullable = _get_join_sources(join.this)
+        right, right_nullable = get_join_sources(join.this)
         nullable.update(right_nullable)
 
         if join.side in ("RIGHT", "FULL"):

@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import logging
+from itertools import count
 
 from sqlglot import exp
+from sqlglot.errors import OptimizeError
 from sqlglot.optimizer import annotate_types, qualify
+from sqlglot.optimizer.resolver import Resolver
+from sqlglot.optimizer.scope import traverse_scope
 
 from sqlleaf.models.query import QueryKind
 from sqlleaf.registry import mappings
 from sqlleaf.util import expression
 from sqlleaf.util.log import transformation
+from sqlleaf.util.scope import get_join_sources
 
 logger = logging.getLogger("sqlleaf")
 
@@ -183,12 +188,128 @@ def _qualify(
             validate_qualify_columns=validate_columns,
             quote_identifiers=False,
         )
-        _unbind_self_referencing_columns(qualified)
+        _repair_self_referencing_columns(qualified)
         return qualified
     finally:
         for table, lateral in reversed(functions):
             lateral.replace(table)
             table.set("this", lateral.this)
+
+
+def qualify_parameters(
+    body: exp.Expr,
+    function_name: str,
+    parameter_names: list[str],
+    dialect: str,
+    object_mapping: mappings.ObjectMapping,
+) -> exp.Expr | None:
+    """
+    Binds the bare names of a routine body that refer to its parameters, as a column of any source of the query
+    (or of an enclosing query) wins over a parameter of the same name. The names that remain are rewritten to
+    unqualified columns named after the parameter, and every other column is left qualified with its source.
+
+    The body is qualified inside a wrapper that exposes the parameters as the only column of an outer source.
+    sqlglot resolves the names it can through that source; the names it cannot (those read inside a CTE) and
+    that no source of their own scope claims are then bound to the parameters.
+
+    Returns a qualified copy of the body, or None if its names cannot be resolved (e.g. a source of unknown columns).
+
+    Example:
+        Parameter `x`, body `SELECT x FROM src` where `src` has a column `x` -> `SELECT src.x FROM src`
+        Parameter `x`, body `SELECT x + 1 FROM src` where `src` has no column `x` -> `SELECT x + 1 FROM src`
+    """
+    names = {name.lower() for name in parameter_names}
+    if not names or not isinstance(body, exp.Query):
+        return None
+
+    body = body.copy()
+    alias = "__t"
+    function_name = function_name.lower()
+
+    # A parameter can be qualified with the function name, unless a source of the body has that name
+    if all(node.alias_or_name.lower() != function_name for node in body.find_all(exp.Table, exp.Subquery, exp.CTE)):
+        for column in body.find_all(exp.Column):
+            if column.table.lower() == function_name and column.name.lower() in names:
+                column.set("table", exp.to_identifier(alias))
+
+    parameters = exp.Subquery(
+        this=exp.select(*[exp.alias_(exp.Null(), name) for name in sorted(names)]),
+        alias=exp.TableAlias(this=exp.to_identifier(alias)),
+    )
+    wrapper = exp.select("1").from_(parameters).where(exp.Exists(this=body))
+    body = wrapper.find(exp.Exists).this
+
+    # qualify() names every output; only the outputs that the body already named are kept
+    unnamed = {id(select) for node in body.find_all(exp.Select) for select in node.selects if not select.alias}
+    try:
+        wrapper = _qualify(wrapper, dialect, object_mapping, db=object_mapping.current_user_schema)
+    except OptimizeError:
+        return None
+
+    body = wrapper.find(exp.Exists).this
+    for node in list(body.find_all(exp.Alias)):
+        if id(node.this) in unnamed:
+            node.replace(node.this)
+
+    for scope in traverse_scope(wrapper):
+        resolver = Resolver(scope, object_mapping)
+        for column in scope.unqualified_columns:
+            if column.name.lower() not in names:
+                continue
+
+            if not any(column.name in resolver.get_source_columns(source) for source in scope.sources):
+                column.set("table", exp.to_identifier(alias))
+
+    for column in body.find_all(exp.Column):
+        if column.table == alias:
+            column.set("table", None)
+
+    return body.pop()
+
+
+@transformation
+def rename_aliases_captured_by_arguments(statement: exp.Expr, arguments: list[exp.Expr]) -> None:
+    """
+    Rename the sources of a routine body whose name is also used as a qualifier in an argument, so the argument
+    is not captured by them once substituted into the body. This prevents conflicts in alias naming between the
+    inlined/substituted query and its outer query.
+
+    Example:
+        Given the UDF DDL and the subsequent query:
+
+            CREATE FUNCTION f(p INT) RETURNS INT AS $$
+                SELECT p + s.b FROM other AS s
+            $$ LANGUAGE SQL;
+
+            INSERT INTO dest SELECT f(s.a) FROM src AS s;
+
+        The argument `s.a` is bound to parameter `p`, and `s` is the alias of `src` in the calling query.
+        Once substituted, `s.a` would be captured by the body's `s`, so the body becomes
+        `SELECT p + s_1.b FROM other AS s_1`.
+    """
+    qualifiers = {column.table for arg in arguments for column in arg.find_all(exp.Column) if column.table}
+    if not qualifiers:
+        return
+
+    taken = qualifiers | {column.table for column in statement.find_all(exp.Column)}
+    renames: dict[str, str] = {}
+    for node in statement.find_all(exp.Table, exp.Subquery):
+        name = node.alias_or_name
+        if name not in qualifiers:
+            continue
+
+        if name not in renames:
+            renames[name] = next(f"{name}_{i}" for i in count(1) if f"{name}_{i}" not in taken)
+            taken.add(renames[name])
+
+        if not node.args.get("alias"):
+            node.set("alias", exp.TableAlias())
+
+        node.args["alias"].set("this", exp.to_identifier(renames[name]))
+
+    for column in statement.find_all(exp.Column):
+        if column.table in renames:
+            column.set("table", exp.to_identifier(renames[column.table]))
 
 
 @transformation
@@ -213,7 +334,7 @@ def _unnest_whole_row_references(expr: exp.Expr) -> None:
 
 
 @transformation
-def _unbind_self_referencing_columns(expr: exp.Expr) -> None:
+def _repair_self_referencing_columns(expr: exp.Expr) -> None:
     """
     Remove the qualifier that sqlglot adds when it binds a column to the alias of the derived table or
     LATERAL it sits in, which that subquery cannot see. A name that is a source of an enclosing query is
@@ -259,11 +380,10 @@ def _get_source_names(select: exp.Select) -> set[str]:
     """
     Names of the sources a SELECT reads from directly.
 
-    Example: `SELECT 1 FROM a AS x JOIN b ON TRUE` gives `{"x", "b"}`.
+    Example: `SELECT 1 FROM a AS x JOIN (b JOIN c ON TRUE) ON TRUE` gives `{"x", "b", "c"}`.
     """
-    relations = [select.args["from_"].this] if select.args.get("from_") else []
-    relations += [join.this for join in select.args.get("joins") or []]
-    return {relation.alias_or_name for relation in relations}
+    aliases, _ = get_join_sources(select)
+    return aliases
 
 
 @transformation

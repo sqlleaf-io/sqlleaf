@@ -4,7 +4,11 @@ import typing as t
 from sqlglot import exp
 
 from sqlleaf.models.query import Query, UserDefinedFunctionQuery
-from sqlleaf.processors.qualifier.qualifier import apply_qualify
+from sqlleaf.processors.qualifier.qualifier import (
+    apply_qualify,
+    qualify_parameters,
+    rename_aliases_captured_by_arguments,
+)
 from sqlleaf.processors.substitutor.parameters import build_parameter_maps, substitute_parameters
 from sqlleaf.processors.transformer.expressions import normalize_values
 from sqlleaf.processors.transformer.expressions.row import (
@@ -292,7 +296,18 @@ def _transform_inner_query(
         stmt = normalize_values(query, stmt)
 
     logger.debug("Transforming inner query: %s", stmt.sql())
-    replacement_expr = substitute_parameters(stmt, query.object_mapping, param_map, positional_map)
+    bound_stmt = None
+    if query.object_mapping.dialect_config.COLUMNS_SHADOW_PARAMETERS:
+        bound_stmt = qualify_parameters(
+            stmt, query.function_name, [p.name for p in query.parameters], query.dialect, query.object_mapping
+        )
+
+    is_bound = bound_stmt is not None
+    if bound_stmt is not None:
+        stmt = bound_stmt
+        rename_aliases_captured_by_arguments(stmt, list(param_map.values()))
+
+    replacement_expr = substitute_parameters(stmt, query.object_mapping, param_map, positional_map, is_bound)
     logger.debug("Query after parameter substitution: %s", replacement_expr.sql())
 
     # Handle ROW(...)::table_name replacement (composite/table type casting)

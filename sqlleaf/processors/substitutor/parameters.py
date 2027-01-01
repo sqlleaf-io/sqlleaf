@@ -215,9 +215,12 @@ def substitute_parameters[E: exp.Expr](
     object_mapping: mappings.ObjectMapping,
     param_map: dict[str, exp.Expr],
     positional_map: dict[str, exp.Expr],
+    is_bound: bool = False,
 ) -> E | exp.Expr:
     """
     Replaces parameter references within an expression and its child expressions with their corresponding arguments.
+    If `is_bound`, the names of the parameters were already told apart from the columns (see `qualify_parameters`),
+    so no bare name is checked against the columns of the tables.
 
     Example:
         Expression: `SELECT $1 + x`
@@ -231,7 +234,7 @@ def substitute_parameters[E: exp.Expr](
 
     # 2. Walk and replace all references in the expression tree
     for subnode in list(expr.walk()):
-        _substitute_parameter_node(subnode, object_mapping, param_map, positional_map)
+        _substitute_parameter_node(subnode, None if is_bound else object_mapping, param_map, positional_map)
 
     return expr
 

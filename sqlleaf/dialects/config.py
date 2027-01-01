@@ -34,6 +34,8 @@ class DialectConfig:
     POPULATE_RECORD_FUNCTIONS: list[str] = []
     # Whether the dialect has user-defined composite types, whose fields and function outputs are resolved by type
     SUPPORTS_COMPOSITE_TYPES: bool = False
+    # Whether a column of a FROM source wins over a routine parameter of the same name (the parameter is the fallback)
+    COLUMNS_SHADOW_PARAMETERS: bool = False
     # Whether 'SELECT ... INTO' creates a table (converted to a CTAS). Each dialect must set it, as there is no default
     SUPPORTS_SELECT_INTO_TABLE: bool
     # Whether the dialect allows data-modifying statements inside WITH (e.g. 'WITH m AS (INSERT ... RETURNING ...)')
