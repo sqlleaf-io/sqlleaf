@@ -236,19 +236,16 @@ def _resolve_returning_to_select(
         INSERT INTO people (age) VALUES (5), (2) RETURNING age
         → SELECT people.age FROM people
     """
-    if isinstance(stmt, exp.Insert) and isinstance(stmt.expression, exp.Values):
-        # TODO: is this still needed if the cols are qualified already?
-        # For INSERT ... VALUES ... RETURNING, select the RETURNING columns from the target table.
-        table = ex.get_table(stmt)
-        returning_select = exp.select(*[r.copy() for r in returning.expressions]).from_(table.copy())
-        return substitute_parameters(returning_select, query.object_mapping, param_map, positional_map)
+    # Select from the target so a column of it wins over a parameter of the same name
+    returning_select = exp.select(*[r.copy() for r in returning.expressions]).from_(ex.get_table(stmt).copy())
+    returning_select = substitute_parameters(returning_select, query.object_mapping, param_map, positional_map)
 
-    resolved = []
-    for ret_col in returning.expressions:
-        # Apply parameter substitution on the returned expression
-        resolved.append(substitute_parameters(ret_col.copy(), query.object_mapping, param_map, positional_map))
+    # For INSERT ... VALUES ... RETURNING, the target table is always kept; otherwise it is dropped if unused
+    is_insert_values = isinstance(stmt, exp.Insert) and isinstance(stmt.expression, exp.Values)
+    if not is_insert_values and not returning_select.find(exp.Column):
+        returning_select.set("from_", None)
 
-    return exp.select(*resolved)
+    return returning_select
 
 
 def _transform_inner_query(

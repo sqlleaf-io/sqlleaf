@@ -88,6 +88,10 @@ class LineageHolderDummy:
         return self._collected_queries
 
     @property
+    def unsupported_queries(self) -> int:
+        return len(self._collected_queries.unsupported)
+
+    @property
     def query_types(self) -> list[type[Query]]:
         types = [type(h.original) for h in self.holders]
         return types

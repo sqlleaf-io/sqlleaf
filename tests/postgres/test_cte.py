@@ -6,6 +6,7 @@ from tests.new_fixtures import holder as holder
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 import pytest
+import sqlglot
 
 from sqlleaf.exception import SqlLeafException
 from sqlleaf.models.query import DeleteQuery, InsertQuery, MergeQuery, SelectQuery, UpdateQuery
@@ -914,3 +915,14 @@ def test__cte_writable_update_from_writable_cte(holder):
             "column[public.out_t.last_name]",
         ],
     ]
+
+
+# Bug in sqlglot
+def test__insert_values_with_cte_fails(holder):
+    with pytest.raises(sqlglot.errors.ParseError) as e:
+        sql = """
+        INSERT INTO public.target (first_name) WITH c AS (SELECT first_name FROM users) VALUES ((SELECT max(first_name) FROM c));
+        """
+        holder(sql=sql, dialect=DIALECT)
+
+    assert e.value.args[0].startswith("values does not support CTE.")

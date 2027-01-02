@@ -248,7 +248,11 @@ def _is_shadowed_by_table_column(node: exp.Column, object_mapping: mappings.Obje
         Parameter `id`, query `SELECT id FROM people` where `people` has column `id`
         Result: True
     """
-    parent_select = node.find_ancestor(exp.Select)
+    parent_select = node.find_ancestor(exp.Select, exp.DML)
+    if isinstance(parent_select, exp.Update) and not parent_select.this:
+        # The UPDATE of a MERGE's WHEN clause has no tables of its own; the sources are the MERGE's
+        parent_select = parent_select.find_ancestor(exp.Merge)
+
     if not parent_select:
         return False
 
@@ -257,6 +261,16 @@ def _is_shadowed_by_table_column(node: exp.Column, object_mapping: mappings.Obje
         if table_query and node.this.name.lower() in [c.name for c in table_query.get_column_defs()]:
             return True
     return False
+
+
+def _is_target_of_update_set(expr: exp.Expr) -> bool:
+    """
+    Checks if an expression is the column being assigned in the SET clause of an UPDATE.
+
+    Example:
+        The left `x` in `UPDATE src SET x = x + 1` -> True
+    """
+    return isinstance(expr.parent, exp.EQ) and expr.arg_key == "this" and isinstance(expr.parent.parent, exp.Update)
 
 
 def _substitute_parameter_node(
@@ -274,6 +288,10 @@ def _substitute_parameter_node(
     """
     # 1. Determine if this node is a parameter reference and find its replacement
     replacement = find_parameter_replacement(node, param_map, positional_map)
+    if replacement is not None and _is_target_of_update_set(node):
+        # The target of a SET is a column of the updated table, never a parameter
+        return
+
     if isinstance(node, exp.Column) and replacement is not None and object_mapping:
         # In Postgres, if a param name matches a column name in a query with a
         # FROM clause, the column takes precedence.

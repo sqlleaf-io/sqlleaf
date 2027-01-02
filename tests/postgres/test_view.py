@@ -26,6 +26,23 @@ def test__view_materialized(holder):
     assert h.queries_transformed[0].statement.sql() == "CREATE MATERIALIZED VIEW fruit.one AS SELECT -1 AS number"
 
 
+def test__cte_correlated_materialized_read(holder):
+    sql = """
+    CREATE TABLE users(a INT); CREATE TABLE target(a INT);
+    INSERT INTO target WITH cte AS MATERIALIZED (SELECT a FROM users) SELECT (SELECT cte.a LIMIT 1) FROM cte;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.paths == [["column[public.users.a]", "column[cte.a]", "column[public.target.a]"]]
+    assert h.paths_full == [
+        [
+            "column[name=a type=INT properties=[kind=table table=users schema=public]]",
+            "column[name=a type=INT properties=[kind=cte subkind=materialized table=cte] position=[statement=2]]",
+            "column[name=a type=INT properties=[kind=table table=target schema=public]]",
+        ]
+    ]
+
+
 def test__view_no_schema_adds_default_schema(holder):
     sql = """
     CREATE VIEW new AS SELECT 1 AS name;
@@ -275,3 +292,13 @@ def test__view_permanent_not_temporary(holder):
     query = h.queries_original[0]
     assert query.target_info.expression.sql() == "public.pv"
     assert not query.temporary
+
+
+def test__materialized_view_with_data_is_unsupported(holder):
+    sql = """
+    CREATE TABLE users (first_name TEXT);
+    CREATE MATERIALIZED VIEW mv AS SELECT first_name FROM users WITH DATA;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert h.unsupported_queries == 1

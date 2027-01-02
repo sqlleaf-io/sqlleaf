@@ -1,6 +1,5 @@
 import os
 import sys
-import typing as t
 
 import pytest
 from sqlglot import exp
@@ -98,9 +97,7 @@ def test__udf_nested_invocation(holder):
     assert query.language == "sql"
 
     insert_query = h.holders[2]
-    insert_after = [
-        "INSERT INTO public.target (age) SELECT 'Hello ' || 'Hello There' AS age"
-    ]
+    insert_after = ["INSERT INTO public.target (age) SELECT 'Hello ' || 'Hello There' AS age"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after
 
@@ -224,8 +221,16 @@ def test__udf_table_join_same_table(holder):
     assert to_sql(actual_after_1) == insert_after_1
 
 
-def test__udf_table_parameter(holder):
-    sql = """
+@pytest.mark.parametrize(
+    "case",
+    [
+        "INSERT INTO public.target (age) SELECT hello(people) FROM people;",
+        "INSERT INTO public.target (age) SELECT hello(people.*) FROM people;",
+        "INSERT INTO public.target (age) SELECT hello(people) AS double_people FROM people;",
+    ],
+)
+def test__udf_table_parameter(holder, case: str):
+    sql = f"""
     CREATE TABLE people(age INT);
 
     CREATE FUNCTION hello(people) RETURNS integer AS $$
@@ -233,9 +238,7 @@ def test__udf_table_parameter(holder):
     $$ LANGUAGE SQL;
 
     CREATE TABLE target(age INT);
-    INSERT INTO public.target (age) SELECT hello(people) FROM people;
-    --INSERT INTO public.target (age) SELECT hello(people.*) FROM people;
-    --INSERT INTO public.target (age) SELECT hello(people) AS double_people FROM people;
+    {case}
     """
     h = holder(sql=sql, dialect=DIALECT)
 
@@ -251,14 +254,6 @@ def test__udf_table_parameter(holder):
     insert_query_1 = h.holders[3]
     actual_after_1 = [insert_query_1.transformed.statement]
     assert to_sql(actual_after_1) == insert_after
-
-    # insert_query_2 = h.holders[4]
-    # actual_after_2 = [insert_query_2.transformed.statement]
-    # assert to_sql(actual_after_2) == insert_after
-    #
-    # insert_query_alias = h.holders[5]
-    # actual_after_alias = [insert_query_alias.transformed.statement]
-    # assert to_sql(actual_after_alias) == insert_after
 
     assert sorted(h.paths) == [
         ["column[public.people.age]", "function[MUL]", "column[public.target.age]"],
@@ -294,9 +289,7 @@ def test__udf_row_parameter(holder):
     actual_after_1 = [h.holders[3].transformed.statement]
     assert to_sql(actual_after_1) == insert_after
 
-    insert_after_from = [
-        "INSERT INTO public.target (age) SELECT 6 AS age FROM public.people AS people"
-    ]
+    insert_after_from = ["INSERT INTO public.target (age) SELECT 6 AS age FROM public.people AS people"]
     actual_after_from = [h.holders[4].transformed.statement]
     assert to_sql(actual_after_from) == insert_after_from
 
@@ -350,7 +343,7 @@ def test__udf_delete_returning_positional(holder):
     assert isinstance(query, UserDefinedFunctionQuery)
 
     insert_query = h.holders[3]
-    insert_after_2 = ['INSERT INTO public.target (age) SELECT 6 AS age']
+    insert_after_2 = ["INSERT INTO public.target (age) SELECT 6 AS age"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after_2
 
@@ -382,3 +375,27 @@ def test__udf_merge_returning(holder):
     insert_after_2 = ["INSERT INTO public.target (age) SELECT MERGE_ACTION() AS age"]
     actual_after = [insert_query.transformed.statement]
     assert to_sql(actual_after) == insert_after_2
+
+
+def test__udf_update_returning_column_wins_over_parameter(holder):
+    sql = """
+    CREATE TABLE src(x INT);
+
+    CREATE OR REPLACE FUNCTION g(x INT) RETURNS INT AS $$
+        UPDATE src SET x = x + 1 WHERE x > 0 RETURNING x;
+    $$ LANGUAGE sql;
+
+    CREATE TABLE target(v INT);
+    INSERT INTO target SELECT g(100);
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    insert_query = h.holders[3]
+    actual_after = [insert_query.transformed.statement]
+    assert to_sql(actual_after) == ["INSERT INTO public.target (v) SELECT src.x AS v FROM public.src AS src"]
+
+    assert h.paths == [
+        ["literal[1]", "function[ADD]", "column[public.src.x]", "column[public.target.v]"],
+        ["literal[1]", "function[ADD]", "column[public.src.x]", "function[ADD]"],
+        ["column[public.src.x]", "function[ADD]", "column[public.src.x]"],
+    ]

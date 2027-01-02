@@ -977,11 +977,16 @@ class BaseQueryTransformer(Generic[E]):
         """
         Rename the view's column references inside an expression to the matching base table columns.
         """
+        view_names = {view_table.name, view_table.alias_or_name}
         for col in expr.find_all(exp.Column):
+            if col.table and col.table not in view_names:
+                # A column of another source that happens to share a name with a view column
+                continue
+
             base_name = column_names.get(col.name)
             if base_name is None:
                 continue
 
             col.set("this", exp.to_identifier(base_name))
-            if col.table == view_table.name:
+            if col.table:
                 col.set("table", exp.to_identifier(base_table.name))
