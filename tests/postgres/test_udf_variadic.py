@@ -1,8 +1,6 @@
 import os
 import sys
 
-import pytest
-import sqlglot
 from sqlglot import exp
 
 from sqlleaf.models.query import UserDefinedFunctionQuery
@@ -112,13 +110,44 @@ def test__udf_variadic_parameter(holder):
     ]
 
 
-def test__udf_variadic_parameter_unaliased_stringagg_fails(holder):
-    with pytest.raises(sqlglot.errors.OptimizeError) as e:
-        sql = """
-        INSERT INTO target SELECT 'Hi' || ' ' || STRING_AGG(unpacked_name, ' and ') FROM UNNEST(ARRAY['Alice', 'Bob', 'Charlie']) AS unpacked_name;
-        """
-        holder(sql=sql, dialect=DIALECT)
-    assert e.value.args[0].startswith("Column 'unpacked_name' could not be resolved.")
+def test__udf_variadic_parameter_unaliased_stringagg(holder):
+    sql = """
+    CREATE TABLE target(name1 VARCHAR);
+    INSERT INTO target SELECT 'Hi' || ' ' || STRING_AGG(unpacked_name, ' and ') FROM UNNEST(ARRAY['Alice', 'Bob', 'Charlie']) AS unpacked_name;
+    """
+    h = holder(sql=sql, dialect=DIALECT)
+
+    assert sorted(h.paths) == sorted([
+        ['literal["Hi "]', "function[DPIPE]", "column[public.target.name1]"],
+        ['literal[" and "]', "function[STRING_AGG]", "function[DPIPE]", "column[public.target.name1]"],
+        [
+            'literal["Alice"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Bob"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+        [
+            'literal["Charlie"]',
+            "array[]",
+            "function[UNNEST]",
+            "column[unpacked_name.unpacked_name]",
+            "function[STRING_AGG]",
+            "function[DPIPE]",
+            "column[public.target.name1]",
+        ],
+    ])
 
 
 common_objects = """
@@ -151,10 +180,38 @@ def test__udf_mleast_variadic_parameter_cte(holder):
     assert to_sql(actual_after, dialect=DIALECT) == insert_after
 
     assert h.paths == [
-        ["literal[10]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
-        ["literal[-1]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
-        ["literal[5]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
-        ["literal[4.4]", "array[]", "function[CAST]", "column[data_source.my_array]", "function[MIN]", "column[public.target.age]"],
+        [
+            "literal[10]",
+            "array[]",
+            "function[CAST]",
+            "column[data_source.my_array]",
+            "function[MIN]",
+            "column[public.target.age]",
+        ],
+        [
+            "literal[-1]",
+            "array[]",
+            "function[CAST]",
+            "column[data_source.my_array]",
+            "function[MIN]",
+            "column[public.target.age]",
+        ],
+        [
+            "literal[5]",
+            "array[]",
+            "function[CAST]",
+            "column[data_source.my_array]",
+            "function[MIN]",
+            "column[public.target.age]",
+        ],
+        [
+            "literal[4.4]",
+            "array[]",
+            "function[CAST]",
+            "column[data_source.my_array]",
+            "function[MIN]",
+            "column[public.target.age]",
+        ],
     ]
     assert h.nodes_full == [
         "array[type=ARRAY<DOUBLE> position=[query_depth=1 query_width=1 statement=2 select=0 func_depth=0 func_arg=0]]",

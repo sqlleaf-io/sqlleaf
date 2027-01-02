@@ -131,8 +131,9 @@ def _get_alias_columns(
     select = source.find_ancestor(exp.Select)
     reads_fields = _selects_source_columns(select, name.name)
     reads_row = _selects_whole_row(select, name.name)
+    reads_ordinality = function.args.get("offset") is True and _selects_whole_row(select, "ordinality")
 
-    if isinstance(function, exp.Unnest) and not (reads_fields or reads_row):
+    if isinstance(function, exp.Unnest) and not (reads_fields or reads_row or reads_ordinality):
         return []
 
     is_populate_record = (
@@ -143,16 +144,6 @@ def _get_alias_columns(
         _rewrite_lateral_whole_row_arguments(function, resolver)
 
     columns = columns or _get_function_columns_by_type(source, function, name, resolver, annotator, mapping)
-    if (
-        isinstance(function, exp.Unnest)
-        and not reads_fields
-        and [c.name for c in columns] == [name.name]
-        and select
-        and not select.find_ancestor(exp.Subquery)
-    ):
-        # A bare reference to a scalar element is the element's value, which sqlglot resolves itself,
-        # except inside a subquery, where sqlglot treats the unnest as an unknown source
-        return []
 
     if columns and isinstance(function, exp.Unnest) and function.args.get("offset") is True:
         function.set("offset", exp.to_identifier("ordinality"))
