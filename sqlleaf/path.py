@@ -306,17 +306,20 @@ def _get_cycles(graph: MultiDiGraph) -> t.Generator:
     """
     Find all cycles in a graph.
     """
-    errors = 0
-
     from networkx import simple_cycles
 
     for cycle in simple_cycles(graph):
+        errors = 0
         columns = [col for col in cycle if col.startswith("column")]
+        # A CTE column may loop back to a table column (e.g. a CTE that reads the table that the statement writes),
+        # so only the non-CTE columns need to be unique
+        cycle_columns = [col for col in columns if "kind=cte" not in col] or columns
 
-        if len(helpers.unique(columns)) >= 1:
+        if len(helpers.unique(cycle_columns)) == 1:
             # A valid cycle. This is a selfloop that passes through another node, e.g. a function,
             # or a loop across columns, e.g. a CTE that reads the table that the statement writes.
-            first_column = next((col for col in columns if "kind=cte" not in col), columns[0])
+            # TODO: look up attrs from graph rather than string
+            first_column = cycle_columns[0]
             idx = cycle.index(first_column)
             new_cycle = cycle[idx:] + cycle[:idx] + [first_column]
             logger.debug(f"Found valid cycle in graph: {new_cycle}")
@@ -325,8 +328,8 @@ def _get_cycles(graph: MultiDiGraph) -> t.Generator:
             if len(columns) == 0:
                 logger.error(f"A cycle must contain 1 column node: {cycle}")
                 errors = 1
-            elif len(helpers.unique(columns)) > 1:
-                cyc = len(helpers.unique(columns))
+            elif len(helpers.unique(cycle_columns)) > 1:
+                cyc = len(helpers.unique(cycle_columns))
                 logger.error(f"A cycle cannot contain more than 1 column (found {cyc}): {cycle}")
                 errors = 1
 
